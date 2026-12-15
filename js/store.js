@@ -1,0 +1,225 @@
+// Daybook data layer.
+//
+// Every object (task, project, area, heading, tag) is a "record" in one
+// IndexedDB store. Records are built to sync later (step 2):
+//   - ids are random UUIDs, so two devices never collide
+//   - every field change stamps clock[field] with a timestamp, so a sync
+//     server can merge two edited copies field by field (last writer wins
+//     per field, not per record)
+//   - deletes are tombstones (deleted: true) so a delete can sync too
+//   - updatedAt lets a sync pull "everything changed since X"
+// The same functions (create/update/remove/list) are what a Claude/MCP
+// connector will call in step 3.
+
+const DB_NAME = 'daybook';
+const DB_VERSION = 1;
+
+let db;
+let deviceId;
+let lastStamp = 0;
+const records = new Map();
+const listeners = new Set();
+
+function uuid() {
+  return crypto.randomUUID ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+}
+
+// Monotonic timestamp: never goes backwards on this device, even if the
+// clock does. Ties between devices are broken by deviceId during merge.
+function stamp() {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return lastStamp;
+}
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('records')) {
+        const s = d.createObjectStore('records', { keyPath: 'id' });
+        s.createIndex('type', 'type');
+        s.createIndex('updatedAt', 'updatedAt');
+      }
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function tx(storeName, mode = 'readonly') {
+  return db.transaction(storeName, mode).objectStore(storeName);
+}
+
+function reqP(req) {
+  return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+}
+
+async function getMeta(key) { return reqP(tx('meta').get(key)); }
+async function setMeta(key, val) { return reqP(tx('meta', 'readwrite').put(val, key)); }
+
+function persist(rec) {
+  return reqP(tx('records', 'readwrite').put(rec));
+}
+
+function emit() { listeners.forEach(fn => fn()); }
+
+export async function init() {
+  db = await openDB();
+  deviceId = await getMeta('deviceId');
+  if (!deviceId) { deviceId = uuid(); await setMeta('deviceId', deviceId); }
+  const all = await reqP(tx('records').getAll());
+  for (const r of all) { records.set(r.id, r); lastStamp = Math.max(lastStamp, r.updatedAt || 0); }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if (!(await getMeta('seeded'))) { await seed(); await setMeta('seeded', true); }
+}
+
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+
+const DEFAULTS = {
+  task: {
+    title: '', notes: '',
+    when: null,          // null | 'YYYY-MM-DD' | 'someday'
+    deadline: null,      // null | 'YYYY-MM-DD'
+    projectId: null, headingId: null, areaId: null,
+    tagIds: [],
+    checklist: [],       // [{id, title, done}]
+    waitingOn: null,     // null | {who, since: 'YYYY-MM-DD'}
+    status: 'open',      // 'open' | 'done' | 'canceled'
+    completedAt: null,
+    order: 0,
+  },
+  project: { title: '', notes: '', areaId: null, when: null, deadline: null, tagIds: [], status: 'open', completedAt: null, order: 0, color: '#2f6fe4' },
+  area: { title: '', order: 0 },
+  heading: { title: '', projectId: null, order: 0 },
+  tag: { title: '', order: 0 },
+};
+
+export function create(type, fields = {}) {
+  const t = stamp();
+  const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
+  if (rec.order === 0) rec.order = t;
+  for (const k of Object.keys(DEFAULTS[type])) rec.clock[k] = t;
+  records.set(rec.id, rec);
+  persist(rec);
+  emit();
+  return rec;
+}
+
+export function update(id, patch) {
+  const rec = records.get(id);
+  if (!rec) return null;
+  const t = stamp();
+  let changed = false;
+  for (const [k, v] of Object.entries(patch)) {
+    if (JSON.stringify(rec[k]) === JSON.stringify(v)) continue;
+    rec[k] = v; rec.clock[k] = t; changed = true;
+  }
+  if (!changed) return rec;
+  rec.updatedAt = t; rec.deviceId = deviceId;
+  persist(rec);
+  emit();
+  return rec;
+}
+
+export function remove(id) {
+  const rec = records.get(id);
+  if (!rec) return;
+  // Removing a project/area/heading also removes or detaches what is in it.
+  if (rec.type === 'project') {
+    for (const r of records.values()) {
+      if (r.deleted) continue;
+      if (r.projectId === id && (r.type === 'task' || r.type === 'heading')) remove(r.id);
+    }
+  }
+  if (rec.type === 'area') {
+    for (const r of records.values()) if (!r.deleted && r.areaId === id) update(r.id, { areaId: null });
+  }
+  if (rec.type === 'heading') {
+    for (const r of records.values()) if (!r.deleted && r.headingId === id) update(r.id, { headingId: null });
+  }
+  if (rec.type === 'tag') {
+    for (const r of records.values()) if (!r.deleted && r.tagIds && r.tagIds.includes(id)) update(r.id, { tagIds: r.tagIds.filter(x => x !== id) });
+  }
+  update(id, { deleted: true });
+}
+
+export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
+
+export function list(type, filter) {
+  const out = [];
+  for (const r of records.values()) if (r.type === type && !r.deleted && (!filter || filter(r))) out.push(r);
+  return out.sort((a, b) => a.order - b.order);
+}
+
+export function tagByName(name, createIfMissing = true) {
+  const n = name.trim().toLowerCase();
+  const found = list('tag').find(t => t.title.toLowerCase() === n);
+  if (found || !createIfMissing) return found;
+  return create('tag', { title: name.trim() });
+}
+
+// Merge a record that came from another device (used by sync in step 2).
+// Field-level last-writer-wins using the per-field clocks.
+export function mergeRemote(remote) {
+  const local = records.get(remote.id);
+  if (!local) { records.set(remote.id, remote); persist(remote); emit(); return; }
+  let changed = false;
+  for (const [k, rt] of Object.entries(remote.clock || {})) {
+    const lt = local.clock[k] || 0;
+    if (rt > lt || (rt === lt && remote.deviceId > local.deviceId)) {
+      local[k] = remote[k]; local.clock[k] = rt; changed = true;
+    }
+  }
+  if (changed) {
+    local.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
+    lastStamp = Math.max(lastStamp, remote.updatedAt);
+    persist(local); emit();
+  }
+}
+
+export function changedSince(ts) {
+  return [...records.values()].filter(r => r.updatedAt > ts);
+}
+
+export function exportAll() {
+  return { app: 'daybook', version: 1, exportedAt: new Date().toISOString(), records: [...records.values()] };
+}
+
+export async function importAll(data) {
+  if (!data || data.app !== 'daybook' || !Array.isArray(data.records)) throw new Error('Not a Daybook backup file');
+  for (const r of data.records) mergeRemote(r);
+}
+
+// ---------- dates ----------
+export function iso(d) {
+  const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+export function today() { return iso(new Date()); }
+export function addDays(isoStr, n) { const d = new Date(isoStr + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
+
+// ---------- first-run sample data ----------
+async function seed() {
+  const ministry = create('area', { title: 'Ministry' });
+  const home = create('area', { title: 'Home' });
+  const sermon = create('tag', { title: 'Sermon' });
+  const errand = create('tag', { title: 'Errand' });
+  create('tag', { title: 'Phone' });
+  const p = create('project', { title: 'Welcome to Daybook', areaId: null, notes: 'A few sample tasks to show how things work. Delete this project when you are ready.' });
+  const h1 = create('heading', { title: 'Try these', projectId: p.id });
+  create('task', { title: 'Tap a task to open it', projectId: p.id, headingId: h1.id, notes: 'Add notes, a date, a deadline, tags, a checklist, or mark it as waiting on someone.' });
+  create('task', { title: 'Check this one off', projectId: p.id, headingId: h1.id, when: today() });
+  create('task', { title: 'Add the app to your Home Screen', projectId: p.id, headingId: h1.id, notes: 'iPhone: open in Safari, tap Share, then "Add to Home Screen".\nMac: in Safari, File > Add to Dock. In Chrome, the install icon in the address bar.' });
+  create('task', { title: 'Back up your tasks now and then', projectId: p.id, notes: 'Until sync arrives, tasks live only on this device. Settings > Export backup saves a file.' });
+  create('project', { title: 'Sermon series: John', areaId: ministry.id });
+  create('project', { title: 'Christmas at home', areaId: home.id });
+  create('task', { title: 'Outline John 3', when: today(), tagIds: [sermon.id] });
+  create('task', { title: 'Pick up printer ink', tagIds: [errand.id] });
+  create('task', { title: 'Hear back about the van repair quote', waitingOn: { who: 'Mechanic', since: addDays(today(), -3) } });
+}

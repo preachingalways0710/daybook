@@ -1,0 +1,41 @@
+# Daybook
+
+A calm, Things-style task manager that works offline and installs on iPhone and Mac as a home-screen app (PWA). Plain HTML, CSS and JavaScript: no build step, no dependencies.
+
+**Live app:** https://preachingalways0710.github.io/daybook/
+
+## What's in step 1
+
+- Inbox, Today, Upcoming, Next 7 Days, Anytime, Someday, Waiting On, Logbook
+- Areas, projects, and headings inside projects
+- Tags (type `#tag` while adding) with a filter bar on every list
+- Waiting On: who you are waiting on and since when
+- To-do details: notes, checklist, when date, deadline, tags, cancel, delete
+- Works offline; data is stored on the device (IndexedDB)
+- Backup export/import in Settings
+
+## Install
+
+- **iPhone/iPad:** open the link in Safari, Share, *Add to Home Screen*.
+- **Mac:** Safari, File, *Add to Dock*. Or Chrome's install icon in the address bar.
+
+## Run locally
+
+```
+python3 -m http.server 8000
+```
+then open http://localhost:8000.
+
+## Code map
+
+- `js/store.js` — data layer (records, IndexedDB, merge for future sync). See [docs/data-model.md](docs/data-model.md).
+- `js/app.js` — views and interactions.
+- `css/app.css` — styles (desktop sidebar layout; phone uses a Things-like lists home screen).
+- `sw.js` — offline cache. **Bump `VERSION` when shipping changes.**
+
+## Roadmap
+
+1. Core app (this)
+2. Accounts, sync across devices with conflict resolution, shared projects
+3. Claude connector (read, add, complete tasks) and Ramble capture
+4. Attachments, focus timer, templates, daily top 3, weekly review
