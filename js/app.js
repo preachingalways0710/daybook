@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.10.3';
+export const APP_VERSION = '1.11.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -927,12 +927,13 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
+  if (r.value === 'duplicate') duplicateProject(p);
   if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'share') shareProject(p);
@@ -1363,10 +1364,28 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- right-click or long-press a project in the sidebar: quick menu ----------
+// Copy a project as a fresh start: headings, to-dos (all open again), notes,
+// tags and checklists (unchecked). Dates, deadlines, waiting-on and assignees are dropped.
+function duplicateProject(p) {
+  const copy = S.create('project', { title: `${p.title || 'New Project'} copy`, notes: p.notes, areaId: p.areaId, tagIds: [...(p.tagIds || [])], color: p.color, order: p.order + 0.5 });
+  const headMap = {};
+  for (const h of S.list('heading', h => h.projectId === p.id)) headMap[h.id] = S.create('heading', { title: h.title, projectId: copy.id, order: h.order }).id;
+  let n = 0;
+  for (const t of S.list('task', t => t.projectId === p.id && t.status !== 'canceled')) {
+    S.create('task', { title: t.title, notes: t.notes, projectId: copy.id, headingId: headMap[t.headingId] || null, tagIds: [...t.tagIds],
+      checklist: t.checklist.map(c => ({ id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), title: c.title, done: false })), order: t.order });
+    n++;
+  }
+  go('#/project/' + copy.id);
+  toast(`Duplicated with ${n} to-do${n === 1 ? '' : 's'}`);
+  setTimeout(() => { const i = $('[data-field="ptitle"]'); if (i) { i.focus(); i.select(); } }, 60);
+}
+
 async function sidebarProjectMenu(p) {
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
-    { value: 'area', label: 'Move to area…', primary: true }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
+    { value: 'area', label: 'Move to area…', primary: true }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
   if (!r) return;
+  if (r.value === 'duplicate') duplicateProject(p);
   if (r.value === 'share') shareProject(p);
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'area') {
