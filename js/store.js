@@ -47,33 +47,50 @@ function openDB() {
       }
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const d = req.result;
+      // iOS closes IndexedDB connections when the app sits in the background.
+      // Forget the handle so the next read or write opens a fresh one.
+      d.onclose = () => { if (db === d) db = null; };
+      d.onversionchange = () => { d.close(); if (db === d) db = null; };
+      resolve(d);
+    };
     req.onerror = () => reject(req.error);
   });
 }
 
-function tx(storeName, mode = 'readonly') {
-  return db.transaction(storeName, mode).objectStore(storeName);
+// An object store in a fresh transaction. Reopens the database if the old
+// connection was closed (Safari: "The database connection is closing").
+let opening = null;
+const reopen = () => (opening ||= openDB().then(d => { db = d; return d; }).finally(() => { opening = null; }));
+async function tx(storeName, mode = 'readonly') {
+  if (!db) await reopen();
+  try { return db.transaction(storeName, mode).objectStore(storeName); }
+  catch (e) {
+    if (e.name !== 'InvalidStateError') throw e;
+    db = null; await reopen();
+    return db.transaction(storeName, mode).objectStore(storeName);
+  }
 }
 
 function reqP(req) {
   return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
 }
 
-async function getMeta(key) { return reqP(tx('meta').get(key)); }
-async function setMeta(key, val) { return reqP(tx('meta', 'readwrite').put(val, key)); }
+async function getMeta(key) { return reqP((await tx('meta')).get(key)); }
+async function setMeta(key, val) { return reqP((await tx('meta', 'readwrite')).put(val, key)); }
 
-function persist(rec) {
-  return reqP(tx('records', 'readwrite').put(rec));
+async function persist(rec) {
+  return reqP((await tx('records', 'readwrite')).put(rec));
 }
 
 function emit() { listeners.forEach(fn => fn()); }
 
 export async function init() {
-  db = await openDB();
+  await reopen();
   deviceId = await getMeta('deviceId');
   if (!deviceId) { deviceId = uuid(); await setMeta('deviceId', deviceId); }
-  const all = await reqP(tx('records').getAll());
+  const all = await reqP((await tx('records')).getAll());
   for (const r of all) { records.set(r.id, r); lastStamp = Math.max(lastStamp, r.updatedAt || 0); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!(await getMeta('seeded'))) { await seed(); await setMeta('seeded', true); }
