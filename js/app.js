@@ -26,6 +26,8 @@ const I = {
   move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10H3z"/><path d="M11 14h6M14 11l3 3-3 3"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   cancel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 18L18 6"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 
@@ -198,7 +200,7 @@ function render() {
 
 function navItem(key, label, icon, count, href) {
   const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key;
-  return `<a class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
+  return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
 }
 
 function renderSidebar() {
@@ -213,7 +215,7 @@ function renderSidebar() {
   for (const k of ['upcoming', 'week', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
-  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', I.project(p.color), projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
+  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
   const loose = projects.filter(p => !p.areaId || !S.get(p.areaId));
   h += `<div class="drop-loose" data-drop-area="">${loose.length ? '' : '<span>Drop here to remove from area</span>'}`;
   for (const p of loose) h += projItem(p);
@@ -231,6 +233,49 @@ function renderSidebar() {
   $('#sidebar').innerHTML = h;
 }
 
+function pie(p, size = 18) {
+  const all = S.list('task', t => t.projectId === p.id);
+  const done = all.filter(t => t.status !== 'open').length;
+  const f = p.status !== 'open' ? 1 : all.length ? done / all.length : 0;
+  const c = p.color || '#2f6fe4', r = 7.5, a = f * 2 * Math.PI;
+  const x = 12 + r * Math.sin(a), y = 12 - r * Math.cos(a);
+  const wedge = f >= 1 ? `<circle cx="12" cy="12" r="${r}" fill="${c}"/>` : f > 0 ? `<path d="M12 12V${12 - r}A${r} ${r} 0 ${f > .5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)}z" fill="${c}"/>` : '';
+  return `<svg class="pie" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="${c}" stroke-width="2.2"/>${wedge}</svg>`;
+}
+
+// Notes show as text with clickable links; click anywhere else to edit.
+const LINK_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)/g;
+function linkify(text) {
+  let out = '', last = 0;
+  for (const m of text.matchAll(LINK_RE)) {
+    out += esc(text.slice(last, m.index));
+    if (m[1]) out += `<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[1])}</a>`;
+    else out += `<a href="#" class="file-link" data-path="${esc(m[2].trim())}" title="Copy this path for Finder">${I.folder}${esc(m[2].trim())}</a>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(text.slice(last));
+}
+function filePath(raw) {
+  let p = raw.replace(/^file:\/\//, '');
+  try { p = decodeURI(p); } catch {}
+  return p.replace(/\\ /g, ' ').replace(/\\(?=\S)/g, ' ').trim();
+}
+function notesBlock(field, text) {
+  return text && text.trim()
+    ? `<div class="notes-view" data-edit-notes="${field}" tabindex="0" role="button" aria-label="Edit notes">${linkify(text)}</div>`
+    : `<button class="notes-empty" data-edit-notes="${field}">Notes</button>`;
+}
+function editNotes(el) {
+  const field = el.dataset.editNotes;
+  const cur = field === 'pnotes' ? S.get(state.route.id).notes : S.get(state.openTask).notes;
+  const ta = document.createElement('textarea');
+  ta.className = field === 'pnotes' ? 'p-notes' : 'sh-notes';
+  if (field === 'pnotes') ta.dataset.field = 'pnotes'; else ta.dataset.f = 'notes';
+  ta.placeholder = 'Notes'; ta.value = cur;
+  el.replaceWith(ta); autoGrow(ta); ta.focus();
+  ta.addEventListener('blur', () => { if (field !== 'pnotes') setTimeout(() => { if (state.openTask && !document.activeElement?.closest('.sh-notes')) renderSheet(); }, 0); }, { once: true });
+}
+
 function projCount(p) { return S.list('task', t => t.projectId === p.id && t.status === 'open').length || ''; }
 
 function taskRow(t, ctx) {
@@ -244,7 +289,7 @@ function taskRow(t, ctx) {
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
-  return `<div class="task${state.sel === t.id ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
+  return `<div draggable="true" class="task${state.sel === t.id ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
     <button class="cb" data-act="toggle" aria-label="${done ? 'Mark open' : 'Complete'}: ${esc(t.title)}">${I.check}</button>
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
@@ -271,32 +316,28 @@ function renderMain() {
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head">`;
   if (v.project) {
-    h += `<button class="p-dot" data-act="color" style="--c:${v.color}" aria-label="Change color"></button>
-      <input class="h1-input" data-field="ptitle" value="${esc(v.project.title)}" placeholder="New Project" aria-label="Project name">`;
+    h += `<button class="pie-btn" data-act="close-project" data-id="${v.project.id}" aria-label="Complete, cancel or archive project" title="Complete, cancel or archive">${pie(v.project, 26)}</button>
+      <input class="h1-input" data-field="ptitle" value="${esc(v.project.title)}" placeholder="New Project" aria-label="Project name">
+      <button class="icon-btn more" data-act="project-menu" aria-label="Project options" title="Project options">${I.more}</button>`;
   } else if (v.area) {
-    h += `<span class="v-ic">${I.area}</span><input class="h1-input" data-field="atitle" value="${esc(v.area.title)}" placeholder="New Area" aria-label="Area name">`;
+    h += `<span class="v-ic">${I.area}</span><input class="h1-input" data-field="atitle" value="${esc(v.area.title)}" placeholder="New Area" aria-label="Area name">
+      <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
   }
   h += `</header>`;
 
   if (v.project) {
-    const areaOpts = S.list('area').map(a => `<option value="${a.id}"${a.id === v.project.areaId ? ' selected' : ''}>${esc(a.title)}</option>`).join('');
-    h += `<textarea class="p-notes" data-field="pnotes" rows="1" placeholder="Notes">${esc(v.project.notes)}</textarea>
-      <div class="p-bar">
-        <label class="p-area">Area <select data-field="parea"><option value="">None</option>${areaOpts}</select></label>
-        ${v.project.deadline ? `<span class="chip chip-dl${v.project.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(v.project.deadline))}</span>` : ''}
-        <label class="p-area">Deadline <input type="date" data-field="pdeadline" value="${v.project.deadline || ''}"></label>
-        <span class="flex"></span>
-        <button class="btn-small" data-act="add-heading">${I.plus}Heading</button>
-        <button class="btn-small" data-act="complete-project">Complete project</button>
-        <button class="btn-small danger" data-act="delete-project">Delete</button>
-      </div>`;
+    const pr = v.project;
+    if (pr.status !== 'open') h += `<div class="banner">This project is ${pr.status === 'done' ? 'completed' : pr.status}. <button class="btn-small" data-act="reopen-project">Reopen</button></div>`;
+    const meta = [];
+    if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
+    if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
+    h += notesBlock('pnotes', pr.notes);
   }
   if (v.area) {
     const projects = S.list('project', p => p.areaId === v.area.id && p.status === 'open');
-    h += `<div class="p-bar"><span class="flex"></span><button class="btn-small" data-act="new-project-in-area">${I.plus}Project</button><button class="btn-small danger" data-act="delete-area">Delete area</button></div>`;
-    if (projects.length) h += `<div class="area-projects">${projects.map(p => `<a class="area-proj" href="#/project/${p.id}"><span class="ic">${I.project(p.color)}</span>${esc(p.title || 'New Project')}<span class="cnt">${projCount(p)}</span></a>`).join('')}</div>`;
+    if (projects.length) h += `<div class="area-projects">${projects.map(p => `<a class="area-proj" href="#/project/${p.id}"><span class="ic">${pie(p)}</span>${esc(p.title || 'New Project')}<span class="cnt">${projCount(p)}</span></a>`).join('')}</div>`;
   }
   if (v.note) h += `<p class="v-note">${esc(v.note)}</p>`;
 
@@ -307,10 +348,12 @@ function renderMain() {
     </div>`;
   }
 
-  if (!v.noAdd) {
-    h += `<form class="quick" data-act="quick"><span class="q-plus">${I.plus}</span><input name="q" placeholder="New To-Do${state.tag ? ' tagged ' + esc(S.get(state.tag).title) : ''}  (#tag to tag it)" aria-label="New to-do" autocomplete="off" enterkeyhint="done"></form>`;
-  }
 
+
+  if (r.name === 'logbook') {
+    const closed = S.list('project', p => p.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+    if (closed.length) h += `<section class="group"><h2 class="g-head">Projects</h2>${closed.map(p => `<a class="area-proj" href="#/project/${p.id}"><span class="ic">${pie(p)}</span>${esc(p.title || 'New Project')}<span class="cnt">${p.status === 'done' ? 'Completed' : p.status === 'canceled' ? 'Canceled' : 'Archived'}</span></a>`).join('')}</section>`;
+  }
   if (r.name === 'someday' && allTasks.length) {
     h += `<button class="show-done" data-act="someday-toggle">${prefs.somedayHidden ? `Show ${allTasks.length} parked item${allTasks.length > 1 ? 's' : ''}` : 'Hide items'}</button>`;
     if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
@@ -320,8 +363,9 @@ function renderMain() {
     const tasks = g.tasks.filter(pass);
     if (!tasks.length && !g.always) continue;
     if (!tasks.length && state.tag && !g.heading) continue;
+    if (!tasks.length && !g.heading && !g.title && v.project) { h += `<section class="group empty-drop" data-drop-heading=""></section>`; continue; }
     shown += tasks.length;
-    h += `<section class="group">`;
+    h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}>`;
     if (g.heading) {
       h += `<div class="g-head heading"><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
         <button class="icon-btn" data-act="add-in-heading" data-heading="${g.heading.id}" aria-label="Add to-do under ${esc(g.heading.title)}">${I.plus}</button>
@@ -338,9 +382,9 @@ function renderMain() {
   if (v.project && v.doneCount) {
     h += `<button class="show-done" data-act="show-done">${state.showDone ? 'Hide' : 'Show'} ${v.doneCount} completed</button>`;
   }
+  if (!v.noAdd) h += `<button class="fab" data-act="new-todo" aria-label="New to-do" title="New to-do (N)">${I.plus}</button>`;
   h += `</div>`;
   main.innerHTML = h;
-  const pn = $('.p-notes', main); if (pn) autoGrow(pn);
 }
 
 function settingsView() {
@@ -374,7 +418,7 @@ function settingsView() {
       <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
-    <p class="muted small">Daybook v0.2</p>
+    <p class="muted small">Daybook v0.3</p>
   </div>`;
 }
 
@@ -388,7 +432,7 @@ function openSheet(id, panel = null) {
   if (!d.open) d.showModal();
   if (panel) focusPanel();
   else if (!S.get(id).title) $('#sheet [data-f="title"]').focus();
-  else { const n = $('#sheet .sh-notes'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+  else $('#sheet .sh-title').blur();
 }
 function setPanel(p) {
   state.panel = state.panel === p ? null : p;
@@ -442,7 +486,7 @@ function renderSheet() {
       <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
       <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off">
     </div>
-    <textarea class="sh-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
+    ${notesBlock('notes', t.notes)}
     ${showCl ? `<div class="cl">
       ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
       <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
@@ -462,7 +506,6 @@ function renderSheet() {
       <button class="btn-done" value="close">Done</button>
     </div>
   </form>`;
-  autoGrow($('.sh-notes', d));
 }
 
 // ---------- actions ----------
@@ -506,8 +549,8 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
     const d = $('#prompt');
     d.innerHTML = `<form method="dialog" class="pr">
       <h2>${esc(title)}</h2>${extra}
-      ${fields.map(f => f.type === 'choice'
-        ? `<div class="pr-choice">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
+      ${fields.map(f => f.type === 'date' ? `<input type="date" name="${f.name}" value="${esc(f.value || '')}" aria-label="${esc(f.name)}">` : f.type === 'choice'
+        ? `<div class="pr-choice${f.stack ? ' stack' : ''}">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
         : `<input name="${f.name}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" aria-label="${esc(f.placeholder || f.name)}">`).join('')}
       <div class="pr-foot">${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}</div>
     </form>`;
@@ -522,6 +565,49 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
     d.showModal();
     const first = d.querySelector('input'); if (first) first.focus();
   });
+}
+
+async function closeProject(id) {
+  const p = S.get(id); if (!p) return;
+  const open = S.list('task', t => t.projectId === id && t.status === 'open');
+  const r = await ask({ title: p.title || 'New Project', extra: open.length ? `<p class="muted">${open.length} open to-do${open.length > 1 ? 's' : ''}. Completing or canceling marks them the same way. Archive keeps them as they are, out of sight.</p>` : '',
+    fields: [{ type: 'choice', stack: true, options: [{ value: 'done', label: 'Mark as Completed', primary: true }, { value: 'canceled', label: 'Mark as Canceled' }, { value: 'archived', label: 'Archive' }] }] });
+  if (!r) return;
+  const now = Date.now();
+  if (r.value !== 'archived') open.forEach(t => S.update(t.id, { status: r.value, completedAt: now }));
+  S.update(id, { status: r.value, completedAt: now });
+  toast(`Project ${r.value === 'done' ? 'completed' : r.value}`, () => {
+    open.forEach(t => S.update(t.id, { status: 'open', completedAt: null }));
+    S.update(id, { status: 'open', completedAt: null });
+  });
+}
+function reopenProject(id) { S.update(id, { status: 'open', completedAt: null }); }
+
+async function projectMenu() {
+  const p = S.get(state.route.id);
+  const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
+    { value: 'heading', label: 'Add heading' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
+    { value: 'area', label: 'Move to area' }, { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+  if (!r) return;
+  if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
+  if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
+  if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
+  if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
+  if (r.value === 'close') closeProject(p.id);
+  if (r.value === 'delete') {
+    if (!(await ask({ title: `Delete "${p.title || 'this project'}"?`, extra: '<p class="muted">Its to-dos are deleted too.</p>', ok: 'Delete', danger: true }))) return;
+    S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
+  }
+}
+async function areaMenu() {
+  const a = S.get(state.route.id);
+  const r = await ask({ title: a.title || 'New Area', fields: [{ type: 'choice', stack: true, options: [{ value: 'project', label: 'New project in this area' }, { value: 'delete', label: 'Delete area' }] }] });
+  if (!r) return;
+  if (r.value === 'project') { const p = S.create('project', { title: '', areaId: a.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] }); go('#/project/' + p.id); setTimeout(() => $('[data-field="ptitle"]')?.focus(), 40); }
+  if (r.value === 'delete') {
+    if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) return;
+    S.remove(a.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
+  }
 }
 
 async function newList() {
@@ -552,14 +638,20 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act;
   const row = el.closest('.task');
   const tid = state.openTask;
+  if (act === 'close-project') e.preventDefault();
   switch (act) {
+    case 'close-project': closeProject(el.dataset.id); break;
+    case 'project-menu': projectMenu(); break;
+    case 'area-menu': areaMenu(); break;
+    case 'reopen-project': reopenProject(state.route.id); break;
     case 'toggle': toggleTask(row.dataset.id); break;
     case 'open': openSheet(row.dataset.id); break;
     case 'tag': state.tag = el.dataset.tag || null; renderMain(); break;
     case 'new-list': newList(); break;
     case 'show-done': state.showDone = !state.showDone; renderMain(); break;
     case 'add-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`[data-heading="${hd.id}"]`)?.focus(), 30); break; }
-    case 'add-in-heading': { const t = quickAdd('', { headingId: el.dataset.heading }); openSheet(t.id); break; }
+    case 'add-in-heading': newTodo({ headingId: el.dataset.heading }); break;
+    case 'new-todo': newTodo(); break;
     case 'del-heading': {
       const hd = S.get(el.dataset.heading);
       const n = S.list('task', t => t.headingId === hd.id && t.status === 'open').length;
@@ -633,6 +725,20 @@ document.addEventListener('click', async e => {
   }
 });
 
+document.addEventListener('click', e => {
+  const fl = e.target.closest('.file-link');
+  if (fl) {
+    e.preventDefault(); e.stopPropagation();
+    const path = filePath(fl.dataset.path);
+    navigator.clipboard?.writeText(path).then(() => toast('Path copied. In Finder press ⇧⌘G and paste.'), () => toast(path));
+    return;
+  }
+  if (e.target.closest('.notes-view a')) return;
+  const nv = e.target.closest('[data-edit-notes]');
+  if (nv) editNotes(nv);
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.notes-view')) { e.preventDefault(); editNotes(e.target); } });
+
 document.addEventListener('submit', e => {
   const f = e.target.closest('[data-act]');
   if (!f) return;
@@ -693,10 +799,23 @@ function moveSel(dir) {
   const i = ids.indexOf(state.sel);
   select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
 }
-function newTodo() {
-  const q = $('.quick input');
-  if (q) { q.focus(); return; }
-  const t = S.create('task', {}); go('#/inbox'); openSheet(t.id);
+function newTodo(extra = {}) {
+  const v = viewData(state.route);
+  if (!v || v.noAdd) { const t = S.create('task', {}); toast('Added to Inbox'); openSheet(t.id); return; }
+  const fields = { ...structuredClone(v.defaults || {}), tagIds: state.tag ? [state.tag] : [], ...extra };
+  const sel = state.sel && S.get(state.sel);
+  if (v.project && sel && sel.projectId === v.project.id && !('headingId' in extra)) { fields.headingId = sel.headingId; fields.order = sel.order + 0.5; }
+  if (state.route.name === 'week' && sel && isDated(sel)) fields.when = sel.when;
+  const t = S.create('task', fields);
+  if (state.route.name === 'anytime') toast('Added to Inbox');
+  openSheet(t.id);
+}
+// "#word" in a title becomes a tag
+function pullTags(id) {
+  const t = S.get(id); if (!t || !/#[\p{L}\p{N}]/u.test(t.title)) return;
+  const tagIds = [...t.tagIds];
+  const title = t.title.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { const tg = S.tagByName(name); if (!tagIds.includes(tg.id)) tagIds.push(tg.id); return sp; }).replace(/\s+/g, ' ').trim();
+  S.update(id, { title, tagIds });
 }
 function setWhen(id, when) {
   S.update(id, { when });
@@ -772,6 +891,62 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// ---------- drag to-dos ----------
+document.addEventListener('dragstart', e => {
+  const row = e.target.closest && e.target.closest('#main .task');
+  if (!row) return;
+  e.dataTransfer.setData('text/x-daybook-task', row.dataset.id);
+  e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => { row.classList.add('dragging-row'); document.body.classList.add('dragging-task'); });
+});
+document.addEventListener('dragend', () => { document.body.classList.remove('dragging-task'); document.querySelectorAll('.dragging-row, .drop-before').forEach(x => x.classList.remove('dragging-row', 'drop-before')); });
+function taskTarget(e) {
+  const t = e.target.closest && e.target.closest('#main .task, #main [data-drop-heading], #main .g-head.heading, #sidebar [data-proj], #sidebar [data-drop-area]:not([data-drop-area=""]), #sidebar [data-drop-list]');
+  if (t && t.matches('[data-drop-list]') && !TASK_LIST_DROPS[t.dataset.dropList]) return null;
+  return t;
+}
+const TASK_LIST_DROPS = {
+  inbox: () => ({ projectId: null, areaId: null, headingId: null, when: null }),
+  today: () => ({ when: T() }),
+  upcoming: () => ({ when: S.addDays(T(), 1) }),
+  week: () => ({ when: T() }),
+  someday: () => ({ when: 'someday' }),
+  logbook: () => ({ status: 'done', completedAt: Date.now() }),
+};
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/x-daybook-task')) return;
+  const t = taskTarget(e); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on, .drop-before').forEach(x => x !== t && x.classList.remove('drop-on', 'drop-before'));
+  t.classList.add(t.matches('.task') ? 'drop-before' : 'drop-on');
+});
+document.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/x-daybook-task');
+  const t = taskTarget(e);
+  if (!id || !t) return;
+  e.preventDefault();
+  const task = S.get(id); if (!task) return;
+  if (t.matches('.task')) {
+    if (t.dataset.id === id) return;
+    const target = S.get(t.dataset.id);
+    const prevEl = t.previousElementSibling && t.previousElementSibling.matches('.task') ? t.previousElementSibling : null;
+    const prev = prevEl && prevEl.dataset.id !== id ? S.get(prevEl.dataset.id) : null;
+    const patch = { order: prev ? (prev.order + target.order) / 2 : target.order - 1000 };
+    if (state.route.name === 'project') patch.headingId = target.headingId || null;
+    S.update(id, patch);
+  } else if (t.dataset.proj) {
+    S.update(id, { projectId: t.dataset.proj, areaId: null, headingId: null }); toast(`Moved to ${S.get(t.dataset.proj).title}`);
+  } else if (t.dataset.dropArea) {
+    S.update(id, { areaId: t.dataset.dropArea, projectId: null, headingId: null }); toast(`Moved to ${S.get(t.dataset.dropArea).title}`);
+  } else if (t.dataset.dropList) {
+    S.update(id, TASK_LIST_DROPS[t.dataset.dropList]()); toast(`Moved to ${LISTS[t.dataset.dropList].title}`);
+  } else {
+    const hid = t.dataset.dropHeading ?? t.closest('[data-drop-heading]')?.dataset.dropHeading ?? '';
+    const last = S.list('task', x => x.projectId === task.projectId && (x.headingId || '') === hid && x.id !== id).pop();
+    S.update(id, { headingId: hid || null, order: last ? last.order + 1000 : task.order });
+  }
+});
+
 // ---------- drag projects between areas (sidebar) ----------
 document.addEventListener('dragstart', e => {
   const p = e.target.closest && e.target.closest('[data-proj]');
@@ -814,7 +989,7 @@ document.addEventListener('change', async e => {
   const tid = state.openTask;
   if (el.dataset.f) {
     const f = el.dataset.f;
-    if (f === 'title' || f === 'notes') S.update(tid, { [f]: el.value });
+    if (f === 'title' || f === 'notes') { S.update(tid, { [f]: el.value }); if (f === 'title') pullTags(tid); }
     else if (f === 'when') { S.update(tid, { when: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'deadline') { S.update(tid, { deadline: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'headingId') S.update(tid, { headingId: el.value || null });

@@ -226,3 +226,27 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 }
 .sh-panel .seg button, .sh-panel .tagf { background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
 .sh-panel .tagf.on { background: var(--ink2); color: #fff; box-shadow: none; }
+
+/* ---------- round 2 ---------- */
+.pie-btn { display: grid; place-items: center; flex: none; border-radius: 50%; cursor: pointer; }
+.pie-btn:hover .pie { transform: scale(1.12); }
+.pie { display: block; transition: transform .12s; }
+.v-head .more { margin-left: auto; }
+.banner { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #f2f6fe; font-size: 14px; display: flex; align-items: center; gap: 10px; }
+.p-meta { display: flex; gap: 6px; margin-top: 8px; }
+.notes-view { margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; border-radius: 6px; }
+.sheet .notes-view { margin-top: 0; min-height: 24px; }
+.notes-empty { display: block; width: 100%; margin-top: 6px; padding: 2px 0; font-size: 15px; color: #a7abb3; cursor: text; }
+.sheet .notes-empty { margin-top: 0; min-height: 40px; text-align: left; }
+.file-link { display: inline-flex; align-items: baseline; gap: 4px; }
+.file-link svg { width: 14px; height: 14px; align-self: center; }
+.fab { position: fixed; right: 28px; bottom: calc(28px + var(--safe-bottom)); width: 52px; height: 52px; border-radius: 26px; background: var(--blue); color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(47,111,228,.35); }
+.fab svg { width: 24px; height: 24px; }
+@media (min-width: 761px) and (hover: hover) { .fab { width: 40px; height: 40px; opacity: .85; } .fab:hover { opacity: 1; } .fab svg { width: 20px; height: 20px; } }
+.task.drop-before { box-shadow: inset 0 2px 0 var(--blue); border-radius: 0; }
+.task.dragging-row { opacity: .4; }
+.empty-drop { min-height: 8px; }
+body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; border-radius: 8px; }
+.group.drop-on, .g-head.drop-on { border-radius: 8px; }
+.pr-choice.stack { flex-direction: column; }
+.pr-choice.stack .btn { justify-content: flex-start; }
