@@ -415,3 +415,22 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .cw .ci-cb, .cw .ci-flag, .cw .ci-dot { margin-top: 2px; }
 .cw .ci-dot { margin-top: 5px; }
 .cw .ci-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+
+/* year */
+.cy { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 32px; }
+.cy-name { font-weight: 700; font-size: 15px; color: var(--red); padding: 2px 4px 6px; border-radius: 6px; }
+.cy-name:hover { background: var(--hover); }
+.cy-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cy-dow { font-size: 10px; font-weight: 600; color: var(--ink3); padding-bottom: 2px; }
+.cy-day { position: relative; text-align: center; font-size: 12px; aspect-ratio: 1; max-height: 30px; border-radius: 50%; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
+.cy-day:hover { background: var(--hover); }
+.cy-day.past { color: var(--ink3); }
+.cy-day.has::after { content: ''; position: absolute; bottom: 1px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 2px; background: var(--blue); }
+.cy-day.busy { font-weight: 700; }
+.cy-day.dl::after { background: var(--red); }
+.cy-day.today { background: var(--red); color: #fff; }
+.cy-day.today::after { background: #fff; }
+.cy-day.cursor:not(.today) { background: var(--ink2); color: #fff; }
+.cy-day.drop-day { border-radius: 50%; }
+@media (max-width: 1000px) { .cy { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .cy { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 18px; } .cy-day { font-size: 13px; } }
