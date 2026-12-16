@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.18.0';
+export const APP_VERSION = '1.19.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,6 +108,15 @@ function parseRoute() {
 }
 
 function go(hash) { location.hash = hash; }
+// #/project/<id>/<taskId> (from a notification) opens that to-do; it may still be on its way from the server.
+function openFromHash(tries = 4) {
+  const [name, pid, tid] = location.hash.replace(/^#\/?/, '').split('/');
+  if (name !== 'project' || !tid) return;
+  const t = S.get(tid);
+  if (t && !t.deleted) { history.replaceState(null, '', `#/project/${pid}`); openSheet(tid); }
+  else if (tries > 0) setTimeout(() => openFromHash(tries - 1), 1500);
+  else history.replaceState(null, '', `#/project/${pid}`);
+}
 
 // ---------- dates ----------
 const T = () => S.today();
@@ -327,7 +336,7 @@ function syncCard() {
 // ---------- Notifications (Web Push): shared-list alerts ----------
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 let pushState = null, pushLoading = false;   // { sub: PushSubscription|null }
-const pushPrefs = () => Object.assign({ added: true, completed: true, moved: true }, JSON.parse(localStorage.getItem('daybook.pushPrefs') || '{}'));
+const pushPrefs = () => Object.assign({ added: true, completed: true, moved: true, mentions: true }, JSON.parse(localStorage.getItem('daybook.pushPrefs') || '{}'));
 async function loadPush() {
   if (pushLoading) return; pushLoading = true;
   try { const reg = await navigator.serviceWorker.ready; pushState = { sub: await reg.pushManager.getSubscription() }; }
@@ -348,7 +357,7 @@ function notifyCard() {
       ${Notification.permission === 'denied' ? '<p class="muted small">Notifications are blocked for Daybook. Turn them on in your device’s Settings › Notifications, then try again.</p>' : ''}
       <div class="row"><button class="btn primary" data-act="push-on">Turn on notifications</button></div>`;
   else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
-      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
+      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me or assigns me a to-do']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
       <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
   return `<section class="card"><h2>Notifications</h2>${body}</section>`;
 }
@@ -541,6 +550,28 @@ function pie(p, size = 18) {
 
 // Notes show as text with clickable links; click anywhere else to edit.
 const LINK_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)/g;
+// Comment text with @Name in bold accent for people in the project.
+function mentionFmt(pid) {
+  const names = [...Team.people(pid).map(Team.plainName)];
+  return text => names.reduce((h, n) => h.replace(new RegExp(`(^|[^\\p{L}\\p{N}_])@(${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\p{L}\\p{N}_])`, 'giu'), '$1<span class="mention">@$2</span>'), esc(text));
+}
+// The @ picker under the comment box.
+function mentionQuery(el) {
+  const m = el.value.slice(0, el.selectionStart).match(/(^|\s)@([\p{L}\p{N}_.-]*)$/u);
+  return m ? m[2] : null;
+}
+function updateMentionPop(el) {
+  const pop = el.parentElement.querySelector('.mention-pop'); if (!pop) return;
+  const t = S.get(state.openTask); const q = t ? mentionQuery(el) : null;
+  const hits = q === null ? [] : Team.mentionable(t.projectId).filter(e => Team.plainName(e).toLowerCase().startsWith(q.toLowerCase()) || e.toLowerCase().startsWith(q.toLowerCase()));
+  pop.hidden = !hits.length;
+  pop.innerHTML = hits.map((e, i) => `<button type="button" class="mention-opt${i ? '' : ' on'}" data-act="mention-pick" data-email="${esc(e)}">${Team.avatar(e, esc)}<b>${esc(Team.plainName(e))}</b> <span class="muted small">${esc(e)}</span></button>`).join('');
+}
+function pickMention(el, email) {
+  const pos = el.selectionStart, before = el.value.slice(0, pos).replace(/@[\p{L}\p{N}_.-]*$/u, '@' + Team.plainName(email) + ' ');
+  el.value = before + el.value.slice(pos); el.focus(); el.setSelectionRange(before.length, before.length);
+  updateMentionPop(el);
+}
 function linkify(text, fmt = esc) {
   let out = '', last = 0;
   for (const m of text.matchAll(LINK_RE)) {
@@ -1000,8 +1031,8 @@ ${attBlock(t)}
     ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
     ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
     ${team ? `<div class="comments">
-      ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body)}</div></div></div>`).join('')}
-      <input class="cmt-new" data-act="comment-new" placeholder="Add a comment" aria-label="Add a comment" enterkeyhint="send" autocomplete="off">
+      ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body, mentionFmt(t.projectId))}</div></div></div>`).join('')}
+      <div class="cmt-wrap"><input class="cmt-new" data-act="comment-new" placeholder="${Team.mentionable(t.projectId).length ? 'Add a comment, @ to mention' : 'Add a comment'}" aria-label="Add a comment" enterkeyhint="send" autocomplete="off"><div class="mention-pop" hidden></div></div>
     </div>` : ''}
     ${isPhone() ? `<div class="sh-foot">
       ${tool('more', I.more, 'More', '')}
@@ -1666,6 +1697,15 @@ document.addEventListener('submit', e => {
 
 document.addEventListener('keydown', e => {
   const el = e.target;
+  if (el.matches('[data-act="comment-new"]')) {
+    const pop = el.parentElement.querySelector('.mention-pop');
+    if (pop && !pop.hidden) {
+      const opts = [...pop.querySelectorAll('.mention-opt')]; let i = opts.findIndex(o => o.classList.contains('on'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); opts[i]?.classList.remove('on'); i = (i + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length; opts[i].classList.add('on'); return; }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(el, opts[Math.max(i, 0)].dataset.email); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pop.hidden = true; return; }
+    }
+  }
   if (e.key === 'Enter' && el.matches('[data-act="comment-new"]')) {
     e.preventDefault();
     const t = S.get(state.openTask); if (!t || !el.value.trim()) return;
@@ -2301,6 +2341,12 @@ document.addEventListener('change', async e => {
   }
 });
 
+document.addEventListener('input', e => { if (e.target.matches?.('[data-act="comment-new"]')) updateMentionPop(e.target); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.mention-opt')) e.preventDefault(); });
+document.addEventListener('click', e => {
+  const o = e.target.closest('[data-act="mention-pick"]'); if (!o) return;
+  const el = o.closest('.cmt-wrap').querySelector('.cmt-new'); pickMention(el, o.dataset.email);
+});
 document.addEventListener('input', e => {
   if (e.target.matches('textarea')) autoGrow(e.target);
   if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; refreshNoteList(); }
@@ -2331,7 +2377,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; openFromHash(); });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
@@ -2365,13 +2411,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.
-if (!location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
+const fromAlert = /^#\/project\/[^/]+\/./.test(location.hash);
+if (!fromAlert && !location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
 sessionStorage.setItem('daybook-session', '1');
 // Coming back to the app after 30+ minutes away also returns to Today (the home-screen app often resumes instead of relaunching).
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
+  if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && !/^#\/project\/[^/]+\/./.test(location.hash) && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
 });
 await S.init();
 if (prefs.sideHidden) $('#app').classList.add('no-side');
@@ -2383,6 +2430,7 @@ const authRedirect = await Y.init();
 Y.onStatus(st => { if (st.state === 'ok') uploadSoon(); renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
 quickEntryFromHash();
+openFromHash();
 if (authRedirect?.error) toast(authRedirect.error);
 else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
 // ---------- updates ----------

@@ -869,3 +869,11 @@ body.picking .fab { display: none; }
 :root[data-palette] .timer-view .fv-lens button.on { background: var(--ink); color: var(--card); }
 :root[data-palette] .timer-view a.back { color: var(--ink2); }
 :root[data-palette] .main:has(.timer-view) { color: var(--ink); }
+/* @mentions in comments */
+.cmt-wrap { position: relative; display: flex; flex-direction: column; }
+.mention { color: var(--blue); font-weight: 600; }
+.mention-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.15); padding: 4px; z-index: 5; max-height: 220px; overflow-y: auto; }
+.mention-opt { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; padding: 7px 8px; border-radius: 7px; cursor: pointer; min-width: 0; }
+.mention-opt .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mention-opt.on, .mention-opt:hover { background: var(--sel); }
+.mention-opt .avatar { width: 22px; height: 22px; font-size: 11px; flex: none; }

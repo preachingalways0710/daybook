@@ -121,7 +121,7 @@ function push_sub(PDO $db, array $u, array $in): array {
   push_table($db);
   $e = (string)($in['endpoint'] ?? ''); $p = (string)($in['keys']['p256dh'] ?? ''); $a = (string)($in['keys']['auth'] ?? '');
   if (!push_endpoint_ok($e) || strlen(b64u_dec($p)) !== 65 || strlen(b64u_dec($a)) < 16) fail(400, 'Bad subscription');
-  $prefs = json_encode(array_map('boolval', array_intersect_key((array)($in['prefs'] ?? []), ['added' => 1, 'completed' => 1, 'moved' => 1])) ?: new stdClass());
+  $prefs = json_encode(array_map('boolval', array_intersect_key((array)($in['prefs'] ?? []), ['added' => 1, 'completed' => 1, 'moved' => 1, 'mentions' => 1])) ?: new stdClass());
   $db->prepare('REPLACE INTO #__push_subs (endpoint_hash, user_id, endpoint, p256dh, auth, prefs, label) VALUES (?, ?, ?, ?, ?, ?, ?)')
      ->execute([hash('sha256', $e), $u['id'], $e, $p, $a, $prefs, substr((string)($in['label'] ?? ''), 0, 100)]);
   return ['ok' => true];
@@ -133,7 +133,7 @@ function push_unsub(PDO $db, array $u, array $in): array {
 }
 function push_prefs(PDO $db, array $u, array $in): array {
   push_table($db);
-  $prefs = json_encode(array_map('boolval', array_intersect_key((array)($in['prefs'] ?? []), ['added' => 1, 'completed' => 1, 'moved' => 1])) ?: new stdClass());
+  $prefs = json_encode(array_map('boolval', array_intersect_key((array)($in['prefs'] ?? []), ['added' => 1, 'completed' => 1, 'moved' => 1, 'mentions' => 1])) ?: new stdClass());
   $db->prepare('UPDATE #__push_subs SET prefs = ? WHERE endpoint_hash = ? AND user_id = ?')->execute([$prefs, hash('sha256', (string)($in['endpoint'] ?? '')), $u['id']]);
   return ['ok' => true];
 }
@@ -147,7 +147,19 @@ function push_test(PDO $db, array $u): array {
 // has gone out, the people in that shared project (not the one who made the
 // change) get one notification per project.
 $GLOBALS['daybook_changes'] = [];
+$GLOBALS['daybook_direct'] = [];
 function note_change(array $u, ?object $before, object $after): void {
+  $type = $after->type ?? '';
+  if (!$before && $type === 'comment' && !empty($after->projectId) && empty($after->deleted) && !empty($after->mentions) && is_array($after->mentions)) {
+    $body = trim(preg_replace('/\s+/', ' ', (string)($after->body ?? '')));
+    if (mb_strlen($body) > 140) $body = mb_substr($body, 0, 139) . '…';
+    foreach (array_slice(array_unique(array_map('strval', $after->mentions)), 0, 10) as $to)
+      $GLOBALS['daybook_direct'][] = ['to' => $to, 'by' => $u, 'project' => (string)$after->projectId, 'task' => (string)($after->taskId ?? ''),
+        'kind' => 'mentioned', 'text' => display_name($u['email']) . ' mentioned you: ' . $body];
+  }
+  if ($type === 'task' && !empty($after->projectId) && empty($after->deleted) && !empty($after->assignee) && ($before->assignee ?? null) !== $after->assignee)
+    $GLOBALS['daybook_direct'][] = ['to' => (string)$after->assignee, 'by' => $u, 'project' => (string)$after->projectId, 'task' => (string)$after->id,
+      'kind' => 'assigned', 'text' => display_name($u['email']) . ' assigned you “' . ((string)($after->title ?? '') ?: 'a to-do') . '”'];
   if (($after->type ?? '') !== 'task' || empty($after->projectId) || !empty($after->deleted)) return;
   $kind = null;
   if (!$before) $kind = 'added';
@@ -189,10 +201,26 @@ function send_shared_alerts(PDO $db): void {
     }
   }
 }
+// @mentions in comments and "assigned to you": straight to that person, if they are in the project.
+function send_direct_alerts(PDO $db): void {
+  $list = $GLOBALS['daybook_direct'] ?? []; $GLOBALS['daybook_direct'] = [];
+  foreach ($list as $d) {
+    if ($d['to'] === $d['by']['email']) continue;
+    $proj = one($db, "SELECT r.data, u.email FROM #__records r JOIN #__users u ON u.id = r.owner_id WHERE r.id = ? AND r.type = 'project'", [$d['project']]);
+    if (!$proj) continue;
+    $in = $proj['email'] === $d['to'] || one($db, 'SELECT 1 AS x FROM #__project_members WHERE project_id = ? AND email = ?', [$d['project'], $d['to']]);
+    if (!$in) continue;
+    $usr = one($db, 'SELECT id FROM #__users WHERE email = ?', [$d['to']]);
+    if (!$usr) continue;
+    $ptitle = (string)(json_decode($proj['data'])->title ?? '') ?: 'Daybook';
+    push_to_user($db, $usr['id'], ['title' => $ptitle, 'body' => $d['text'], 'url' => '#/project/' . $d['project'] . ($d['task'] ? '/' . $d['task'] : ''), 'tag' => $d['kind'] . '-' . $d['task']], 'mentions');
+  }
+}
 // Send after the reply has reached the app, so syncing never waits on Apple or Google.
 register_shutdown_function(function () {
-  if (empty($GLOBALS['daybook_changes']) || empty($GLOBALS['daybook_db'])) return;
+  if ((empty($GLOBALS['daybook_changes']) && empty($GLOBALS['daybook_direct'])) || empty($GLOBALS['daybook_db'])) return;
   if (function_exists('litespeed_finish_request')) litespeed_finish_request();
   elseif (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+  try { send_direct_alerts($GLOBALS['daybook_db']); } catch (Throwable $e) { error_log('daybook mentions: ' . $e->getMessage()); }
   try { send_shared_alerts($GLOBALS['daybook_db']); } catch (Throwable $e) { error_log('daybook alerts: ' . $e->getMessage()); }
 });
