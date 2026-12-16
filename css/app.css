@@ -484,3 +484,14 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .tok-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line, #e6e7ea); }
 .card .row input[readonly] { flex: 1; min-width: 0; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px; background: rgba(0,0,0,.05); border-radius: 6px; user-select: all; }
+
+/* Organize panel (js/organize.js) */
+.org-btn { margin-left: auto; }
+.org.card { margin: 4px 0 18px; }
+.org h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3); margin: 6px 0 4px; }
+.org-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.org-t { min-width: 0; }
+.org-b { display: flex; gap: 6px; flex-shrink: 0; }
+.btn-small.primary { background: #2f6fe4; color: #fff; }
+.btn-small.ghost { background: none; }
+@media (max-width: 760px) { .org-row { flex-direction: column; align-items: flex-start; } }

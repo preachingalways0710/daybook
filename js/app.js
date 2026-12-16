@@ -4,9 +4,10 @@ import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
 import { API_URL } from './config.js';
+import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -300,6 +301,24 @@ function syncCard() {
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
     <p class="muted small">Share a project from its ••• menu. People you invite see only that project.</p></section>`;
 }
+// ---------- Organize (suggestions you accept or skip; see js/organize.js) ----------
+let orgList = [];
+function organizePanel(view) {
+  if (state.orgOpen === undefined && view === 'today' && O.morningDue()) state.orgOpen = O.suggestions().length > 0;
+  if (!state.orgOpen) return '';
+  orgList = O.suggestions();
+  const row = (s, i) => `<div class="org-row"><span class="org-t"><b>${esc(s.task.title || 'New To-Do')}</b><span class="muted small"> · ${esc(s.why)}</span></span>
+      <span class="org-b"><button class="btn-small primary" data-act="org-yes" data-i="${i}">${esc(s.yes[0])}</button>${s.alt ? `<button class="btn-small" data-act="org-alt" data-i="${i}">${esc(s.alt[0])}</button>` : ''}<button class="btn-small ghost" data-act="org-skip" data-i="${i}">Skip</button></span></div>`;
+  const top = orgList.map((s, i) => s.group === 'top' ? row(s, i) : '').join('');
+  const tidy = orgList.map((s, i) => s.group === 'tidy' ? row(s, i) : '').join('');
+  return `<section class="org card">
+    ${top ? `<h2>Top 3 for today</h2>${top}` : ''}
+    ${tidy ? `<h2>Tidy up</h2>${tidy}` : ''}
+    ${!top && !tidy ? '<p class="muted">Nothing to suggest. Everything looks in order.</p>' : ''}
+    <div class="row"><button class="btn-small" data-act="org-done">Done for today</button></div>
+  </section>`;
+}
+
 // ---------- Connect an assistant (Claude connector, Duet, Apple Shortcut) ----------
 const MCP_URL = API_URL.replace(/api\/?$/, 'mcp');
 let tokenCache = null, tokenLoading = false;
@@ -490,8 +509,10 @@ function renderMain() {
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
+    if (r.name === 'today' || r.name === 'inbox') h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">Organize</button>`;
   }
   h += `</header>`;
+  if (r.name === 'today' || r.name === 'inbox') h += organizePanel(r.name);
 
   if (v.project) {
     const pr = v.project;
@@ -919,6 +940,19 @@ document.addEventListener('click', async e => {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
     case 'sync-now': Y.syncNow(); break;
+    case 'organize': state.orgOpen = !state.orgOpen; renderMain(); break;
+    case 'org-done': O.doneForToday(); state.orgOpen = false; renderMain(); break;
+    case 'org-yes': case 'org-alt': case 'org-skip': {
+      const sg = orgList[+el.dataset.i]; if (!sg) break;
+      if (act === 'org-skip') O.skip(sg.key);
+      else {
+        const [label, patch] = act === 'org-yes' ? sg.yes : sg.alt, id = sg.task.id;
+        const before = Object.fromEntries(Object.keys(patch).map(k => [k, sg.task[k]]));
+        O.skip(sg.key); S.update(id, patch);
+        toast(`${label}: ${sg.task.title}`, () => { S.update(id, before); renderMain(); });
+      }
+      renderMain(); break;
+    }
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
     case 'tok-new': newToken(); break;
     case 'tok-revoke':
