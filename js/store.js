@@ -193,6 +193,7 @@ export function remove(id) {
   update(id, { deleted: true });
 }
 
+export const exists = id => records.has(id);   // tombstones too
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
 
 export function list(type, filter) {

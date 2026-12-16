@@ -892,3 +892,5 @@ body.picking .fab { display: none; }
 .feed-dot { width: 16px; height: 16px; border-radius: 50%; border: 0; flex: none; cursor: pointer; padding: 0; }
 .feed-err { color: var(--red); }
 .feed-help p { margin: 6px 0; }
+.pr-label { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink2); }
+.pr-label input { flex: 1; min-width: 0; }

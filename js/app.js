@@ -9,7 +9,7 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.22.0';
+export const APP_VERSION = '1.23.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -757,7 +757,8 @@ function renderMain() {
 
   if (v.project) {
     const pr = v.project;
-    if (pr.status !== 'open') h += `<div class="banner">This project is ${pr.status === 'done' ? 'completed' : pr.status}. <button class="btn-small" data-act="reopen-project">Reopen</button></div>`;
+    if (pr.status === 'template') h += `<div class="banner">This is a template. Edit it here; new projects made from it copy these to-dos. <button class="btn-small" data-act="use-template">Use template</button></div>`;
+    else if (pr.status !== 'open') h += `<div class="banner">This project is ${pr.status === 'done' ? 'completed' : pr.status}. <button class="btn-small" data-act="reopen-project">Reopen</button></div>`;
     const meta = [];
     if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
     if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
@@ -781,7 +782,7 @@ function renderMain() {
 
 
   if (r.name === 'logbook') {
-    const closed = S.list('project', p => p.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
+    const closed = S.list('project', p => p.status !== 'open' && p.status !== 'template').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
     if (closed.length) h += `<section class="group"><h2 class="g-head">Projects</h2>${closed.map(p => `<a class="area-proj" href="#/project/${p.id}"><span class="ic">${pie(p)}</span>${esc(p.title || 'New Project')}<span class="cnt">${p.status === 'done' ? 'Completed' : p.status === 'canceled' ? 'Canceled' : 'Archived'}</span></a>`).join('')}</section>`;
   }
   if (r.name === 'someday' && allTasks.length) {
@@ -1512,7 +1513,7 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
     const d = $('#prompt');
     d.innerHTML = `<form method="dialog" class="pr">
       <h2>${esc(title)}</h2>${extra}
-      ${fields.map(f => f.type === 'date' ? `<input type="date" name="${f.name}" value="${esc(f.value || '')}" aria-label="${esc(f.name)}">` : f.type === 'choice'
+      ${fields.map(f => f.type === 'date' ? (f.label ? `<label class="pr-label">${esc(f.label)}<input type="date" name="${f.name}" value="${esc(f.value || '')}"></label>` : `<input type="date" name="${f.name}" value="${esc(f.value || '')}" aria-label="${esc(f.name)}">`) : f.type === 'choice'
         ? `<div class="pr-choice${f.stack ? ' stack' : ''}">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
         : `<input name="${f.name}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" aria-label="${esc(f.placeholder || f.name)}">`).join('')}
       <div class="pr-foot">${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}</div>
@@ -1550,13 +1551,14 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, ...(p.status === 'template' ? [] : [{ value: 'save-tpl', label: 'Save as template' }]), { value: 'duplicate', label: 'Duplicate project' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'duplicate') duplicateProject(p);
+  if (r.value === 'save-tpl') { const { copy } = copyProject(p, { title: p.title || 'New template', status: 'template', areaId: null, deadline: null }); toast(`Saved as a template. New List › From template uses it`); go('#/project/' + copy.id); }
   if (r.value === 'color') { const c = await pickColor('Project color', PROJECT_COLORS, p.color); if (c) S.update(p.id, { color: c }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'share') shareProject(p);
@@ -1583,9 +1585,10 @@ async function areaMenu() {
 }
 
 async function newList() {
-  const r = await ask({ title: 'New list', fields: [{ type: 'choice', options: [{ value: 'project', label: 'Project', primary: true }, { value: 'area', label: 'Area' }] }],
+  const r = await ask({ title: 'New list', fields: [{ type: 'choice', options: [{ value: 'project', label: 'Project', primary: true }, { value: 'area', label: 'Area' }, { value: 'template', label: 'From template…' }] }],
     extra: '<p class="muted">A project is something with an end, like "Prayer letter". An area is a part of life you keep up, like "Ministry" or "Home", and can hold projects.</p>' });
   if (!r) return;
+  if (r.value === 'template') return fromTemplate();
   if (r.value === 'project') {
     const areaId = state.route.name === 'area' ? state.route.id : null;
     const p = S.create('project', { title: '', areaId, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] });
@@ -1638,6 +1641,7 @@ document.addEventListener('click', async e => {
     case 'tok-new': newToken(); break;
     case 'siri-setup': siriSetup(el); break;
     case 'feed-add': addFeed(); break;
+    case 'use-template': useTemplate(S.get(state.route.id)); break;
     case 'feed-del': { const f = S.get(el.dataset.id); if (f && await ask({ title: `Remove “${f.title}”?`, extra: '<p class="muted">Its events leave your Calendar. The calendar itself is not touched.</p>', ok: 'Remove', danger: true })) { S.remove(f.id); renderMain(); } break; }
     case 'feed-color': { const f = S.get(el.dataset.id); const c = f && await pickColor('Calendar color', PROJECT_COLORS, f.color); if (c) { S.update(f.id, { color: c }); renderMain(); } break; }
     case 'tok-revoke':
@@ -2014,7 +2018,7 @@ function findItems(q) {
   const hit = s => (s || '').toLowerCase().includes(n);
   const out = [];
   for (const k of NAV_LISTS) if (hit(LISTS[k].title)) out.push({ kind: 'List', label: LISTS[k].title, go: '#/' + k });
-  for (const p of S.list('project')) if (hit(p.title)) out.push({ kind: p.status === 'open' ? 'Project' : 'Closed project', label: p.title, go: '#/project/' + p.id });
+  for (const p of S.list('project')) if (hit(p.title)) out.push({ kind: p.status === 'open' ? 'Project' : p.status === 'template' ? 'Template' : 'Closed project', label: p.title, go: '#/project/' + p.id });
   for (const a of S.list('area')) if (hit(a.title)) out.push({ kind: 'Area', label: a.title, go: '#/area/' + a.id });
   for (const t of S.list('tag')) if (hit(t.title)) out.push({ kind: 'Tag', label: '#' + t.title, tag: t.id });
   for (const t of S.list('task', t => hit(t.title) || hit(t.notes)).sort((a, b) => (a.status !== 'open') - (b.status !== 'open')).slice(0, 40))
@@ -2196,8 +2200,9 @@ document.addEventListener('keydown', e => {
 // ---------- right-click or long-press a project in the sidebar: quick menu ----------
 // Copy a project as a fresh start: headings, to-dos (all open again), notes,
 // tags and checklists (unchecked). Dates, deadlines, waiting-on and assignees are dropped.
-function duplicateProject(p) {
-  const copy = S.create('project', { title: `${p.title || 'New Project'} copy`, notes: p.notes, areaId: p.areaId, tagIds: [...(p.tagIds || [])], color: p.color, order: p.order + 0.5 });
+// Copy a project's headings, notes and open to-dos (fresh, undated) into a new project.
+function copyProject(p, fields) {
+  const copy = S.create('project', { title: `${p.title || 'New Project'} copy`, notes: p.notes, areaId: p.areaId, tagIds: [...(p.tagIds || [])], color: p.color, order: p.order + 0.5, ...fields });
   const headMap = {};
   for (const h of S.list('heading', h => h.projectId === p.id)) headMap[h.id] = S.create('heading', { title: h.title, projectId: copy.id, order: h.order }).id;
   let n = 0;
@@ -2206,6 +2211,59 @@ function duplicateProject(p) {
       checklist: t.checklist.map(c => ({ id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), title: c.title, done: false })), order: t.order });
     n++;
   }
+  return { copy, n };
+}
+
+// ---------- templates ----------
+// A template is a project with status 'template': hidden from lists, copied by "New List › From template".
+// The built-in ones have fixed ids, so every device makes the same records and deleting one keeps it gone.
+const BUILTIN_TEMPLATES = [
+  { id: 'tpl-sermon', title: 'Sermon prep', color: '#7a5bd6', groups: [
+    ['Study', ['Read the passage several times', 'Note key words, repeated ideas and questions', 'Study the context and cross-references', 'Check commentaries', 'Write the big idea in one sentence']],
+    ['Write', ['Outline the main points', 'Find illustrations', 'Write the applications', 'Write the introduction and conclusion']],
+    ['Prepare', ['Make slides or notes', 'Preach it out loud once', 'Pray over the message']]] },
+  { id: 'tpl-letter', title: 'Prayer letter', color: '#c07a12', groups: [
+    ['', ['Gather news and prayer requests', 'Pick photos', 'Write the first draft', 'Read it over and edit', 'Put it into Mailchimp', 'Send a test to myself', 'Schedule or send', 'Post it on the website']]] },
+  { id: 'tpl-lesson', title: 'Bible lesson', color: '#1f9e95', groups: [
+    ['', ['Read the passage', 'Write the main point', 'Write discussion questions', 'Plan an activity or visual', 'Print handouts', 'Review the lesson']]] },
+];
+function ensureBuiltinTemplates() {
+  for (const tp of BUILTIN_TEMPLATES) {
+    if (S.exists(tp.id)) continue;
+    S.create('project', { id: tp.id, title: tp.title, color: tp.color, status: 'template', order: 0 });
+    let o = 1;
+    tp.groups.forEach(([head, items], g) => {
+      const hid = head ? S.create('heading', { id: `${tp.id}-h${g}`, title: head, projectId: tp.id, order: o++ }).id : null;
+      items.forEach((title, i) => S.create('task', { id: `${tp.id}-t${g}-${i}`, title, projectId: tp.id, headingId: hid, order: o++ }));
+    });
+  }
+}
+const templates = () => S.list('project', p => p.status === 'template').sort((a, b) => (a.title || '').localeCompare(b.title || ''));
+async function fromTemplate() {
+  ensureBuiltinTemplates();
+  const list = templates();
+  const r = await ask({ title: 'New from template', fields: [{ type: 'choice', stack: true, options: [...list.map(p => ({ value: p.id, label: p.title || 'Untitled template' })), { value: 'edit', label: 'Edit templates…' }] }],
+    extra: '<p class="muted">Any project can become a template: ••• › Save as template.</p>' });
+  if (!r) return;
+  if (r.value === 'edit') {
+    const e = await ask({ title: 'Edit a template', fields: [{ type: 'choice', stack: true, options: list.map(p => ({ value: p.id, label: p.title || 'Untitled template' })) }] });
+    if (e) go('#/project/' + e.value);
+    return;
+  }
+  useTemplate(S.get(r.value));
+}
+async function useTemplate(tp) {
+  if (!tp) return;
+  const f = await ask({ title: tp.title || 'New project', ok: 'Create', fields: [{ name: 'name', value: tp.title ? tp.title + ': ' : '', placeholder: 'Project name' }, { type: 'date', name: 'd', label: 'Due (optional)' }] });
+  if (!f) return;
+  const areaId = state.route.name === 'area' ? state.route.id : null;
+  const { copy, n } = copyProject(tp, { title: (f.name || '').trim() || tp.title, status: 'open', areaId, deadline: f.d || null, order: Date.now() });
+  go('#/project/' + copy.id);
+  toast(`Made from "${tp.title}" with ${n} to-do${n === 1 ? '' : 's'}`);
+}
+
+function duplicateProject(p) {
+  const { copy, n } = copyProject(p, {});
   go('#/project/' + copy.id);
   toast(`Duplicated with ${n} to-do${n === 1 ? '' : 's'}`);
   setTimeout(() => { const i = $('[data-field="ptitle"]'); if (i) { i.focus(); i.select(); } }, 60);
