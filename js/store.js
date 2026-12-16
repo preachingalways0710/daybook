@@ -90,6 +90,8 @@ const DEFAULTS = {
     tagIds: [],
     checklist: [],       // [{id, title, done}]
     waitingOn: null,     // null | {who, since: 'YYYY-MM-DD'}
+    assignee: null,      // email of the person doing it (shared projects)
+    focusMin: 0,         // minutes of focus (Pomodoro) logged on it
     status: 'open',      // 'open' | 'done' | 'canceled'
     completedAt: null,
     order: 0,
@@ -100,7 +102,10 @@ const DEFAULTS = {
   tag: { title: '', order: 0 },
   // Markdown note, filed under a project or area (or neither), optionally linked to a to-do.
   note: { title: '', body: '', folderId: null, projectId: null, areaId: null, taskId: null, pinned: false, order: 0 },
-  folder: { title: '', order: 0 },   // a notes folder (Notes tab), separate from projects
+  folder: { title: '', order: 0 },
+  // Shared projects: a comment on a to-do, and an activity entry ("who changed what").
+  comment: { taskId: null, projectId: null, body: '', author: '', order: 0 },
+  activity: { taskId: null, projectId: null, text: '', by: '', order: 0 },   // a notes folder (Notes tab), separate from projects
 };
 
 export function create(type, fields = {}) {
@@ -111,22 +116,28 @@ export function create(type, fields = {}) {
   rec._dirty = true;
   records.set(rec.id, rec);
   persist(rec);
+  hooks.forEach(fn => fn(rec, Object.keys(fields), true));
   emit();
   return rec;
 }
+
+// Called after each local create/update: fn(record, changedKeys, isNew).
+const hooks = [];
+export function onLocalChange(fn) { hooks.push(fn); }
 
 export function update(id, patch) {
   const rec = records.get(id);
   if (!rec) return null;
   const t = stamp();
-  let changed = false;
+  const keys = [];
   for (const [k, v] of Object.entries(patch)) {
     if (JSON.stringify(rec[k]) === JSON.stringify(v)) continue;
-    rec[k] = v; rec.clock[k] = t; changed = true;
+    rec[k] = v; rec.clock[k] = t; keys.push(k);
   }
-  if (!changed) return rec;
+  if (!keys.length) return rec;
   rec.updatedAt = t; rec.deviceId = deviceId; rec._dirty = true;
   persist(rec);
+  hooks.forEach(fn => fn(rec, keys, false));
   emit();
   return rec;
 }
