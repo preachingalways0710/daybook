@@ -801,3 +801,11 @@ body.picking .fab { display: none; }
   .ned .b-title { font-size: 26px; }
   .n-col-list { background: var(--bg); }
 }
+/* Find and Settings at the top right */
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand-name { flex: 1; min-width: 0; }
+.brand-tools { display: flex; align-items: center; gap: 2px; margin: -6px -6px -6px 0; }
+.top-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--ink2); }
+.top-btn:hover { background: var(--hover); }
+.top-btn svg { width: 21px; height: 21px; }
+@media (max-width: 760px) { .top-btn { width: 44px; height: 44px; } .top-btn svg { width: 25px; height: 25px; } }
