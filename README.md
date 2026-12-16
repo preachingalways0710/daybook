@@ -13,6 +13,7 @@ A calm, Things-style task manager that works offline and installs on iPhone and 
 - To-do details: notes, checklist, when date, deadline, tags, cancel, delete
 - Works offline; data is stored on the device (IndexedDB)
 - Backup export/import in Settings
+- **Notes tab** (switch at the top of the sidebar, or press `\`): Markdown notes filed by area/project, pinning, accent-insensitive search, links to to-dos, and "Turn into note" for a to-do
 
 ## Install
 
@@ -30,6 +31,7 @@ then open http://localhost:8000.
 
 - `js/store.js` — data layer (records, IndexedDB, merge for future sync). See [docs/data-model.md](docs/data-model.md).
 - `js/app.js` — views and interactions.
+- `js/notes.js` — Notes tab: folders, search, Markdown rendering.
 - `css/app.css` — styles (desktop sidebar layout; phone uses a Things-like lists home screen).
 - `sw.js` — offline cache. **Bump `VERSION` when shipping changes.**
 
