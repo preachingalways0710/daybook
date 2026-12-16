@@ -22,9 +22,17 @@ export function initFocus(d) {
   const el = document.createElement('div');
   el.id = 'focus'; el.className = 'focus'; el.setAttribute('role', 'timer');
   document.body.appendChild(el);
+  // Always-there timer button, above the + button. Starts focus on the
+  // selected to-do, or a plain focus session when nothing is selected.
+  const fab = document.createElement('button');
+  fab.id = 'focus-fab'; fab.className = 'focus-fab';
+  fab.setAttribute('aria-label', 'Start focus timer'); fab.title = 'Start focus timer (F)';
+  fab.innerHTML = d.icon;
+  fab.addEventListener('click', () => start(d.selected()));
+  document.body.appendChild(fab);
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-f-act]'); if (!b) return;
-    ({ pause, resume, stop, skip, next: () => start(st.taskId), open: () => d.openTask(st.taskId) })[b.dataset.fAct]?.();
+    ({ pause, resume, stop, skip, next: () => start(st.taskId), open: () => st.taskId && d.openTask(st.taskId) })[b.dataset.fAct]?.();
   });
   setInterval(tick, 1000);
   tick();
@@ -51,7 +59,7 @@ function logFocus() {
   const worked = Math.min(prefs.focus * 60000, prefs.focus * 60000 - left());
   const m = mins(worked);
   const t = S.get(st.taskId);
-  if (t && m >= 1) S.update(t.id, { focusMin: (t.focusMin || 0) + m });
+  if (t && m >= 1 && st.taskId) S.update(t.id, { focusMin: (t.focusMin || 0) + m });
   return m;
 }
 
@@ -76,9 +84,10 @@ function fmt(ms) { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}
 
 function render() {
   const el = document.getElementById('focus'); if (!el) return;
+  document.getElementById('focus-fab')?.classList.toggle('hide', !!st);
   if (!st) { el.classList.remove('on'); el.innerHTML = ''; return; }
   const t = S.get(st.taskId), esc = deps.esc, paused = st.left != null && st.phase !== 'done';
-  const title = t ? t.title || 'New To-Do' : 'To-do';
+  const title = !st.taskId ? 'Focus session' : t ? t.title || 'New To-Do' : 'To-do';
   const btn = (act, label, icon) => `<button data-f-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
   const P = { pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',

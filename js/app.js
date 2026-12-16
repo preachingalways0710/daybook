@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.8.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1180,7 +1180,7 @@ function notesKey(e) {
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
   ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
-  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
@@ -1283,11 +1283,11 @@ document.addEventListener('keydown', e => {
     case 'Escape': select(null); return;
   }
   if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) go('#/' + l); return; }
+  if (k === 'f') { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null); return; }
   if (!sel) return;
   switch (k) {
     case 'Enter': e.preventDefault(); openSheet(sel); break;
     case 'x': toggleTask(sel); break;
-    case 'f': F.start(sel); break;
     case 't': setWhen(sel, T()); break;
     case 'T': setWhen(sel, S.addDays(T(), 1)); break;
     case 's': setWhen(sel, 'someday'); break;
@@ -1520,7 +1520,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
-F.initFocus({ esc, toast, openTask: id => { if (S.get(id)) openSheet(id); } });
+F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : null), icon: I.timer, openTask: id => { if (S.get(id)) openSheet(id); } });
 const authRedirect = await Y.init();
 Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
