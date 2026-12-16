@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity'];
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',
@@ -157,7 +157,7 @@ function token_revoke(PDO $db, array $u, string $id): array {
 function scope_of(object $r): ?string {
   $t = $r->type ?? '';
   if ($t === 'project') return (string)$r->id;
-  if (in_array($t, ['task', 'heading', 'comment', 'activity'], true)) return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
+  if (in_array($t, ['task', 'heading', 'comment', 'activity', 'attachment'], true)) return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
   return null;
 }
 
@@ -361,3 +361,51 @@ function unshare(PDO $db, array $u, string $project, string $email): array {
   $db->prepare('DELETE FROM #__project_members WHERE project_id = ? AND email = ?')->execute([$project, $email]);
   return ['ok' => true];
 }
+
+// ---------- attachment files ----------
+// The attachment record (type 'attachment') syncs like any record; the file itself
+// is kept on disk, outside the website folder when possible. Access follows the
+// record: its owner, or anyone in the shared project it belongs to.
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+function files_dir(): string {
+  foreach ([dirname(__DIR__, 3) . '/daybook-files', __DIR__ . '/files'] as $d) {
+    if (is_dir($d) || @mkdir($d, 0750, true)) {
+      if (str_starts_with($d, __DIR__) && !is_file($d . '/.htaccess')) file_put_contents($d . '/.htaccess', "Require all denied\n");
+      if (is_writable($d)) return $d;
+    }
+  }
+  fail(500, 'No folder to keep files in');
+}
+function file_record(PDO $db, array $u, string $id): object {
+  if (!preg_match('/^[a-zA-Z0-9-]{8,64}$/', $id)) fail(400, 'Bad file id');
+  $row = one($db, "SELECT owner_id, scope, data FROM #__records WHERE id = ? AND type = 'attachment'", [$id]);
+  if (!$row) fail(404, 'Not synced yet');
+  if ($row['owner_id'] !== $u['id'] && !can_access($db, $u, $row['scope'])) fail(403, 'Not yours');
+  return json_decode($row['data'], false);
+}
+function file_put(PDO $db, array $u, string $id): array {
+  $rec = file_record($db, $u, $id);
+  $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+  if ($len <= 0) fail(400, 'Empty file');
+  if ($len > MAX_FILE_BYTES) fail(413, 'File is over 25 MB');
+  $tmp = files_dir() . '/' . $id . '.part';
+  $src = fopen('php://input', 'rb'); $dst = fopen($tmp, 'wb');
+  $n = stream_copy_to_stream($src, $dst, MAX_FILE_BYTES + 1); fclose($src); fclose($dst);
+  if ($n === false || $n === 0 || $n > MAX_FILE_BYTES) { @unlink($tmp); fail(400, 'Upload failed'); }
+  rename($tmp, files_dir() . '/' . $id);
+  return ['ok' => true, 'size' => $n];
+}
+function file_get(PDO $db, array $u, string $id): never {
+  $rec = file_record($db, $u, $id);
+  $path = files_dir() . '/' . $id;
+  if (!is_file($path)) fail(404, 'File not uploaded yet');
+  $mime = preg_match('#^[\w.+-]+/[\w.+-]+$#', (string)($rec->mime ?? '')) ? $rec->mime : 'application/octet-stream';
+  header('Content-Type: ' . $mime);
+  header('Content-Length: ' . filesize($path));
+  header('Cache-Control: private, max-age=31536000');
+  header('X-Content-Type-Options: nosniff');
+  header("Content-Disposition: attachment");
+  readfile($path);
+  exit;
+}
+

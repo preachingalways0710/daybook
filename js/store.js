@@ -125,7 +125,9 @@ const DEFAULTS = {
   folder: { title: '', order: 0 },
   // Shared projects: a comment on a to-do, and an activity entry ("who changed what").
   comment: { taskId: null, projectId: null, body: '', author: '', order: 0 },
-  activity: { taskId: null, projectId: null, text: '', by: '', order: 0 },   // a notes folder (Notes tab), separate from projects
+  activity: { taskId: null, projectId: null, text: '', by: '', order: 0 },
+  // A photo or file on a to-do. The file itself is kept on the device (IndexedDB) and on the server's disk (api file_put), not in the record. projectId follows the to-do so shared projects get it.
+  attachment: { taskId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
 };
 
 export function create(type, fields = {}) {
