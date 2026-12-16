@@ -65,6 +65,7 @@ try {
     case 'push_sub': out(push_sub($db, auth($db), $in)); break;
     case 'push_unsub': out(push_unsub($db, auth($db), $in)); break;
     case 'push_prefs': out(push_prefs($db, auth($db), $in)); break;
+    case 'nudge': out(push_nudge($db, auth($db), $in)); break;
     case 'push_test': out(push_test($db, auth($db))); break;
     case 'file_put': out(file_put($db, auth($db), (string)($_GET['id'] ?? ''))); break;
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));

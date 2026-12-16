@@ -852,11 +852,11 @@ body.picking .fab { display: none; }
 .pal-dots i { width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 
 /* Sidebar icon colors (Settings › Appearance › Sidebar icons) */
-:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-week: #b9a3ee; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
-:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-week: #5b2fa8; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
-:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-week: #7d6a8f; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
-:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-week: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
-:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-week: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
+:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-mine: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-week: #b9a3ee; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
+:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-mine: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-week: #5b2fa8; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
+:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-mine: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-week: #7d6a8f; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
+:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-week: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
+:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-week: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
 :root[data-icons="mono"] .sidebar { --ic-today: var(--ink2); }
 .ap-h { margin: 16px 0 0; color: var(--ink2); font-weight: 600; }
 .ap-h:first-of-type { margin-top: 14px; }
