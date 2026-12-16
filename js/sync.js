@@ -10,7 +10,7 @@ import * as S from './store.js';
 import { API_URL } from './config.js';
 
 const SESSION_KEY = 'daybook-session';
-const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'attachment', 'note'];
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'attachment', 'note', 'feed'];
 
 export const configured = () => !!API_URL;
 
@@ -55,6 +55,12 @@ export async function uploadFile(id, blob) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(data.error || `Server error ${res.status}`, res.status);
   return data;
+}
+// A calendar subscription's .ics text, fetched by the server (see feeds.js).
+export async function icalText(id) {
+  const res = await fetch(`${API_URL}index.php?a=ical&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session.token}` } });
+  if (!res.ok) { const data = await res.json().catch(() => ({})); throw new ApiError(data.error || `Server error ${res.status}`, res.status); }
+  return res.text();
 }
 export async function downloadFile(id) {
   const res = await fetch(`${API_URL}index.php?a=file&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session.token}` } });

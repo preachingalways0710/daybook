@@ -18,6 +18,7 @@
 //   GET  tokens                          signed-in devices, assistants and connectors
 //   POST token   {name}                  new assistant token (shown once)
 //   POST revoke  {id}                    sign one of them out
+//   GET  ical     &id=<feed id>         a calendar subscription's .ics, fetched by the server
 //   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
@@ -67,6 +68,7 @@ try {
     case 'push_test': out(push_test($db, auth($db))); break;
     case 'file_put': out(file_put($db, auth($db), (string)($_GET['id'] ?? ''))); break;
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
+    case 'ical': $txt = ical_get($db, auth($db), (string)($_GET['id'] ?? '')); header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store'); echo $txt; exit;
     case 'capture': out(capture($db, auth($db), $in)); break;
     default: fail(404, 'Unknown action');
   }

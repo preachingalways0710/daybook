@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment'];
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',
@@ -369,6 +369,38 @@ function unshare(PDO $db, array $u, string $project, string $email): array {
 // is kept on disk, outside the website folder when possible. Access follows the
 // record: its owner, or anyone in the shared project it belongs to.
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
+// ---------- calendar subscriptions ----------
+// The app can't read Google's or Apple's .ics files itself (browsers block it), so the
+// server fetches the address saved in one of the user's `feed` records. Only public
+// http(s) hosts; 10-minute cache on disk; 5 MB at most.
+function ical_get(PDO $db, array $u, string $id): string {
+  $row = one($db, "SELECT data FROM #__records WHERE id = ? AND type = 'feed' AND owner_id = ?", [$id, $u['id']]);
+  if (!$row) fail(404, 'No such calendar');
+  $f = json_decode($row['data']);
+  if (!empty($f->deleted)) fail(404, 'No such calendar');
+  $url = preg_replace('#^webcals?://#i', 'https://', trim((string)($f->url ?? '')));
+  $p = parse_url($url);
+  if (!$p || !in_array(strtolower($p['scheme'] ?? ''), ['http', 'https'], true) || empty($p['host'])) fail(400, 'That calendar address doesn’t look right');
+  $ip = gethostbyname($p['host']);
+  if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) fail(400, 'That calendar address can’t be reached');
+  $cache = files_dir() . '/ical-' . sha1($url) . '.ics';
+  if (is_file($cache) && time() - filemtime($cache) < 600) return (string)file_get_contents($cache);
+  $ch = curl_init($url);
+  $body = '';
+  curl_setopt_array($ch, [CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 3, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS, CURLOPT_USERAGENT => 'Daybook calendar',
+    CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$body) { $body .= $chunk; return strlen($body) > 5 * 1024 * 1024 ? 0 : strlen($chunk); }]);
+  curl_exec($ch);
+  $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+  curl_close($ch);
+  if ($code !== 200 || !str_contains($body, 'BEGIN:VCALENDAR')) {
+    if (is_file($cache)) return (string)file_get_contents($cache);   // keep showing the last good copy
+    fail(502, $code === 404 || $code === 403 ? 'The calendar address no longer works' : 'Couldn’t load that calendar');
+  }
+  file_put_contents($cache, $body);
+  return $body;
+}
+
 function files_dir(): string {
   foreach ([dirname(__DIR__, 3) . '/daybook-files', __DIR__ . '/files'] as $d) {
     if (is_dir($d) || @mkdir($d, 0750, true)) {

@@ -4,8 +4,8 @@
 // projects). Drag an item to another day to reschedule it (mouse: just drag;
 // touch: press and hold, then drag). Everything is keyboard-driven too.
 //
-// Real calendar events (Google / Apple) come later: anything registered with
-// addEventSource() is drawn read-only next to the to-dos.
+// Google / Apple / .ics events (js/feeds.js, Settings › Calendars) come in through
+// addEventSource() and are drawn read-only next to the to-dos.
 
 import * as S from './store.js';
 
@@ -67,7 +67,7 @@ function itemHtml(it, day) {
   const late = it.kind === 'when' && !it.done && day < S.today();
   const cls = ['ci', 'k-' + it.kind, it.done && 'done', it.canceled && 'canceled', late && 'late', cal.sel === key(it) && 'sel'].filter(Boolean).join(' ');
   const dot = it.color ? `<span class="ci-dot" style="background:${esc(it.color)}"></span>` : '';
-  if (it.kind === 'ev') return `<div class="${cls}">${it.time ? `<span class="ci-time">${esc(it.time)}</span>` : ''}<span class="ci-t">${esc(it.title)}</span></div>`;
+  if (it.kind === 'ev') return `<div class="${cls}" title="${esc((it.time ? it.time + ' ' : '') + it.title)}"${it.color ? ` style="--ev:${esc(it.color)}"` : ''}>${it.time ? `<span class="ci-time">${esc(it.time)}</span>` : ''}<span class="ci-t">${esc(it.title)}</span></div>`;
   const lead = it.kind === 'when' ? `<button class="ci-cb" data-cal="toggle" aria-label="${it.done ? 'Mark open' : 'Complete'}: ${esc(it.title)}">${I.check}</button>`
     : `<span class="ci-flag" title="Deadline">${I.flag}</span>`;
   const label = it.kind === 'pdl' ? `Project deadline: ${it.title}` : it.kind === 'dl' ? `Deadline: ${it.title}` : it.title;
