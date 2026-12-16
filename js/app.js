@@ -1,9 +1,10 @@
 import * as S from './store.js';
 import * as N from './notes.js';
 import * as Y from './sync.js';
+import * as Team from './team.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +23,8 @@ const I = {
   project: c => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4"><circle cx="12" cy="12" r="9"/></svg>`,
   area: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
+  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -255,6 +258,11 @@ function renderSidebar() {
   $('#sidebar').innerHTML = h + sideFoot();
 }
 // ---------- sync UI ----------
+function whenText(ms) {
+  const d = new Date(ms), day = S.iso(d);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return day === T() ? time : `${fmtDate(day)}, ${time}`;
+}
 function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60000);
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
@@ -400,6 +408,11 @@ function taskRow(t, ctx) {
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
+  if (Team.shared(t.projectId)) {
+    const nc = Team.comments(t.id).length;
+    if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
+    if (t.assignee) meta.push(Team.avatar(t.assignee, esc));
+  }
   return `<div draggable="true" class="task${state.sel === t.id ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
     <button class="cb" data-act="toggle" aria-label="${done ? 'Mark open' : 'Complete'}: ${esc(t.title)}">${I.check}</button>
     <button class="t-body" data-act="open">
@@ -654,6 +667,8 @@ function renderSheet() {
   if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
+  const team = Team.shared(t.projectId);
+  if (team && t.assignee) chips.push(chip('assign', `${Team.avatar(t.assignee, esc)}${esc(Team.nameOf(t.assignee))}`));
   for (const n of S.list('note', n => n.taskId === t.id)) chips.push(`<button type="button" class="sc-note" data-act="goto-note" data-id="${n.id}" title="Open note">${N.NOTE_ICON}${esc(N.noteTitle(n))}</button>`);
 
   let panel = '';
@@ -663,6 +678,8 @@ function renderSheet() {
       <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
       <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
     </div>`;
+  if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
+      <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
   if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
   if (P === 'wait') panel = `<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.who || '')}" placeholder="Waiting on who?" aria-label="Waiting on who">
       <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
@@ -677,7 +694,7 @@ function renderSheet() {
       ${hs.length ? `<select data-f="headingId" aria-label="Heading">${opt('', 'No heading', !t.headingId)}${hs.map(h => opt(h.id, h.title || 'Heading', h.id === t.headingId)).join('')}</select>` : ''}</div>`;
   }
   const showCl = t.checklist.length || P === 'checklist';
-  const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label} (${key})">${icon}</button>`;
+  const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 
   d.innerHTML = `<form method="dialog" class="sh">
     <div class="sh-top">
@@ -691,12 +708,17 @@ function renderSheet() {
     </div>` : ''}
     ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
     ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
+    ${team ? `<div class="comments">
+      ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body)}</div></div></div>`).join('')}
+      <input class="cmt-new" data-act="comment-new" placeholder="Add a comment" aria-label="Add a comment" enterkeyhint="send" autocomplete="off">
+    </div>` : ''}
     <div class="sh-foot">
       <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
       ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
       <button type="button" class="tb" data-act="s-to-note" aria-label="Turn into note" title="Turn into note (⇧⌘E)">${I.toNote}</button>
       <span class="flex"></span>
       ${t.when ? '' : tool('when', I.upcoming, 'When', 'T / S')}
+      ${team && !t.assignee ? tool('assign', I.person, 'Assign', '') : ''}
       ${tool('tags', I.tag, 'Tags', '#')}
       ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
@@ -787,7 +809,7 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
@@ -796,6 +818,10 @@ async function projectMenu() {
   if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'share') shareProject(p);
+  if (r.value === 'activity') {
+    const list = Team.activity(p.id).slice(0, 60);
+    await ask({ title: 'Activity', info: true, ok: 'Close', extra: `<div class="activity">${list.length ? list.map(a => `<div class="act">${Team.avatar(a.by, esc)}<div><b>${esc(Team.nameOf(a.by))}</b> ${esc(a.text)}<div class="muted small">${esc(whenText(a.createdAt))}</div></div></div>`).join('') : '<p class="muted">Nothing yet. Changes either of you make to to-dos show up here.</p>'}</div>` });
+  }
   if (r.value === 'delete') {
     if (!(await ask({ title: `Delete "${p.title || 'this project'}"?`, extra: '<p class="muted">Its to-dos are deleted too.</p>', ok: 'Delete', danger: true }))) return;
     S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
@@ -919,10 +945,11 @@ document.addEventListener('click', async e => {
     case 'panel': setPanel(el.dataset.p); break;
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'when' ? { when: null } : k === 'deadline' ? { deadline: null } : { waitingOn: null });
+      S.update(tid, k === 'when' ? { when: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
+    case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
@@ -978,6 +1005,11 @@ document.addEventListener('submit', e => {
 
 document.addEventListener('keydown', e => {
   const el = e.target;
+  if (e.key === 'Enter' && el.matches('[data-act="comment-new"]')) {
+    e.preventDefault();
+    const t = S.get(state.openTask); if (!t || !el.value.trim()) return;
+    Team.addComment(t, el.value); renderSheet(); $('#sheet [data-act="comment-new"]')?.focus(); return;
+  }
   if (e.key === 'Enter' && el.matches('[data-act="cl-new"]')) {
     e.preventDefault();
     const title = el.value.trim(); if (!title) return;

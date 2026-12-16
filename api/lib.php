@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder'];
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',
@@ -116,7 +116,7 @@ function auth(PDO $db): array {
 function scope_of(object $r): ?string {
   $t = $r->type ?? '';
   if ($t === 'project') return (string)$r->id;
-  if ($t === 'task' || $t === 'heading') return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
+  if (in_array($t, ['task', 'heading', 'comment', 'activity'], true)) return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
   return null;
 }
 
@@ -230,6 +230,23 @@ function members(PDO $db, array $u, string $project): array {
   $st = $db->prepare('SELECT email FROM #__project_members WHERE project_id = ? ORDER BY created_at');
   $st->execute([$project]);
   return ['members' => $st->fetchAll(PDO::FETCH_COLUMN)];
+}
+
+// Every shared project this user can see, with everyone in it (owner first).
+function shared(PDO $db, array $u): array {
+  $st = $db->prepare(
+    "SELECT m.project_id, m.email, o.email AS owner FROM #__project_members m
+     JOIN #__records r ON r.id = m.project_id AND r.type = 'project'
+     JOIN #__users o ON o.id = r.owner_id
+     WHERE r.owner_id = ? OR m.project_id IN (SELECT project_id FROM #__project_members WHERE email = ?)
+     ORDER BY m.created_at");
+  $st->execute([$u['id'], $u['email']]);
+  $out = [];
+  foreach ($st->fetchAll() as $row) {
+    $out[$row['project_id']] ??= [$row['owner']];
+    if (!in_array($row['email'], $out[$row['project_id']], true)) $out[$row['project_id']][] = $row['email'];
+  }
+  return ['projects' => (object)$out];
 }
 
 function share(PDO $db, array $u, string $project, string $email): array {

@@ -13,9 +13,12 @@ Daybook stays offline-first: the app reads and writes IndexedDB, and `js/sync.js
 - Passwords are hashed (`password_hash`). Sign-in returns a random token, stored server-side only as a SHA-256 hash; it lasts until sign-out.
 - Share a project from its ••• menu. Members see that project, its headings and its to-dos, nothing else. Tags and areas stay private.
 
+## Working together (v1.5.0)
+In a shared project each to-do can be **assigned** to a person (person button in the to-do, `task.assignee` = email) and gets **comments** (`comment` records: taskId, projectId, body, author). The ••• menu has **Activity**: `activity` records (projectId, taskId, text, by) written by `js/team.js` when someone adds, completes, cancels, reopens, assigns, schedules, moves in or deletes a to-do, or comments. All three sync like any record, scoped to the project. The API's `shared` action lists the shared projects and their people.
+
 ## API (for the Claude connector and Apple Shortcuts later)
 `api/index.php?a=…`, JSON, `Authorization: Bearer <token>`:
-`signup`, `login`, `logout`, `me`, `push {records}`, `pull &since=`, `members &project=`, `share {project,email}`, `unshare {project,email}`. See the top of `api/index.php`.
+`signup`, `login`, `logout`, `me`, `push {records}`, `pull &since=`, `shared`, `members &project=`, `share {project,email}`, `unshare {project,email}`. See the top of `api/index.php`.
 
 ## Deploying the API
 Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `public_html/todo/api/`. `api/config.php` (not in git) holds the database settings; `api/setup.php` can write it from a form if needed. Tables are created on the first request.

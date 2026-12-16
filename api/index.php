@@ -11,6 +11,7 @@
 //   GET  me
 //   POST push    {records: [...]}       merge records field by field
 //   GET  pull    &since=<seq>            records changed after seq (1000 at a time)
+//   GET  shared                          shared projects I'm in, with their people
 //   GET  members &project=<id>
 //   POST share   {project, email}       owner only
 //   POST unshare {project, email}       owner, or the member leaving
@@ -39,6 +40,7 @@ try {
     case 'me': $u = auth($db); out(['user' => ['id' => $u['id'], 'email' => $u['email']]]); break;
     case 'push': out(push($db, auth($db), $in['records'] ?? null)); break;
     case 'pull': out(pull($db, auth($db), (int)($_GET['since'] ?? 0))); break;
+    case 'shared': out(shared($db, auth($db))); break;
     case 'members': out(members($db, auth($db), (string)($_GET['project'] ?? ''))); break;
     case 'share': out(share($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;
     case 'unshare': out(unshare($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;

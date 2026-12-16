@@ -63,6 +63,7 @@ export async function signUp(email, password) {
 export async function signOut() {
   if (session) api('logout', { body: {} }).catch(() => {});
   saveSession(null);
+  shared = {}; localStorage.removeItem('daybook-shared');
   await S.setMeta('syncCursor', null);
   await S.setMeta('syncUser', null);
   setStatus({ state: 'off', error: '' });
@@ -97,6 +98,7 @@ export function syncNow() {
     setStatus({ state: 'syncing' });
     try {
       do { again = false; await push(); await pull(); } while (again);
+      await refreshShared();
       setStatus({ state: 'ok', at: Date.now(), error: '' });
     } catch (e) {
       const offline = !navigator.onLine || e instanceof TypeError;
@@ -131,13 +133,28 @@ export async function init() {
 }
 
 // ---------- sharing ----------
+// Shared projects and their people ({projectId: [ownerEmail, ...members]}), kept for offline use.
+let shared = {};
+try { shared = JSON.parse(localStorage.getItem('daybook-shared') || '{}'); } catch {}
+export const people = projectId => shared[projectId] || [];
+export const isShared = projectId => !!projectId && people(projectId).length > 1;
+async function refreshShared() {
+  const next = (await api('shared')).projects || {};
+  if (JSON.stringify(next) !== JSON.stringify(shared)) {
+    shared = next; localStorage.setItem('daybook-shared', JSON.stringify(shared));
+    setStatus({});   // re-render
+  }
+}
+
 export async function members(projectId) {
   return (await api('members', { query: `&project=${encodeURIComponent(projectId)}` })).members.map(email => ({ email }));
 }
 export async function share(projectId, email) {
   await syncNow();   // the project must be on the server first
   await api('share', { body: { project: projectId, email } });
+  await refreshShared();
 }
 export async function unshare(projectId, email) {
   await api('unshare', { body: { project: projectId, email } });
+  await refreshShared();
 }

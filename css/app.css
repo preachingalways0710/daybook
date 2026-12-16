@@ -452,3 +452,14 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .sync-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 360px; }
 .sync-form input { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; }
 .sync-status.error { color: #e0464e; }
+
+/* shared projects: people, comments, activity */
+.avatar { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: #7a5bd6; color: #fff; font-size: 10px; font-weight: 700; flex: none; vertical-align: middle; }
+.sc-main .avatar, .tagf .avatar { margin-right: 4px; }
+.comments { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.cmt, .act { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; line-height: 1.4; }
+.cmt .avatar, .act .avatar { width: 22px; height: 22px; font-size: 11px; margin-top: 1px; }
+.cmt-meta { font-size: 12px; }
+.cmt-body { white-space: pre-wrap; word-break: break-word; }
+.cmt-new { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; background: transparent; color: inherit; }
+.activity { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; text-align: left; }
