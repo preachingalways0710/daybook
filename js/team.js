@@ -8,7 +8,7 @@ export const me = () => (Y.user() && Y.user().email) || '';
 export const shared = pid => Y.isShared(pid) && !!me();
 export const people = pid => Y.people(pid);
 
-function plainName(email) {
+export function plainName(email) {
   const n = email.split('@')[0].split(/[._+-]/)[0];
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
@@ -21,10 +21,15 @@ export const activity = pid => S.list('activity', a => a.projectId === pid).sort
 
 function log(t, text) { S.create('activity', { projectId: t.projectId, taskId: t.id, text, by: me() }); }
 
+// People you can @mention on this to-do: everyone in the project but you.
+export const mentionable = pid => people(pid).filter(e => e !== me());
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export const mentionRe = name => new RegExp(`(^|[^\\p{L}\\p{N}_])@${reEsc(name)}(?![\\p{L}\\p{N}_])`, 'iu');
 export function addComment(t, body) {
   body = body.trim();
   if (!body) return;
-  S.create('comment', { taskId: t.id, projectId: t.projectId, body, author: me() });
+  const mentions = mentionable(t.projectId).filter(e => mentionRe(plainName(e)).test(body));
+  S.create('comment', { taskId: t.id, projectId: t.projectId, body, author: me(), ...(mentions.length ? { mentions } : {}) });
   log(t, `commented on "${t.title || 'New To-Do'}"`);
 }
 
