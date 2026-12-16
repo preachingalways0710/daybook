@@ -542,3 +542,4 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 .fd-row.done span:first-child { text-decoration: line-through; color: var(--ink3); }
 .fd-empty { padding: 10px; }
 .nav-foot .btn-ghost { white-space: nowrap; } .nav-foot .btn-ghost.icon-only { padding: 8px; }
+.notes-view.md { white-space: normal; min-height: 0; font-size: 15px; color: var(--ink2); }
