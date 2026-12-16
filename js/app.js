@@ -1,6 +1,7 @@
 import * as S from './store.js';
+import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.1.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,6 +11,7 @@ const I = {
   inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="#2f6fe4" stroke-width="2"><path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z"/></svg>',
   today: '<svg viewBox="0 0 24 24" fill="#f2b100"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>',
   upcoming: '<svg viewBox="0 0 24 24" fill="none" stroke="#e0464e" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="#e0464e" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="2" fill="#e0464e" stroke="none"/></svg>',
   week: '<svg viewBox="0 0 24 24" fill="none" stroke="#7a5bd6" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M7 14h2M11 14h2M15 14h2M7 17h2M11 17h2"/></svg>',
   anytime: '<svg viewBox="0 0 24 24" fill="none" stroke="#1f9e95" stroke-width="2"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5"/></svg>',
   someday: '<svg viewBox="0 0 24 24" fill="none" stroke="#b8945a" stroke-width="2"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>',
@@ -214,7 +216,9 @@ function renderSidebar() {
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
-  for (const k of ['upcoming', 'week', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  h += navItem('calendar', 'Calendar', I.calendar);
+  for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
@@ -305,6 +309,7 @@ function renderMain() {
   const main = $('#main');
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = settingsView(); return; }
+  if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -779,10 +784,11 @@ document.addEventListener('keydown', e => {
 
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
-  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/W/S/L', 'Go to Inbox, Today, Upcoming, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
+  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
+  CAL_SHORTCUTS,
   ['Help', [['?', 'This list']]],
 ];
 function showShortcuts() {
@@ -860,10 +866,11 @@ document.addEventListener('keydown', e => {
 
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
-    const dest = { i: 'inbox', t: 'today', u: 'upcoming', n: 'week', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
+    const dest = { c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', n: 'week', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
     if (dest) { e.preventDefault(); go('#/' + dest); }
     return;
   }
+  if (state.route.name === 'calendar' && calendarKey(e)) return;
   const sel = state.sel && S.get(state.sel) ? state.sel : null;
   switch (k) {
     case 'g': gPending = Date.now(); return;
@@ -1072,6 +1079,7 @@ setInterval(() => { if (T() !== lastDay) { lastDay = T(); render(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && T() !== lastDay) { lastDay = T(); render(); } });
 
 // ---------- boot ----------
+initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
 render();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
