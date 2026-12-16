@@ -812,3 +812,9 @@ body.picking .fab { display: none; }
 .swatches { display: grid; grid-template-columns: repeat(6, 40px); gap: 12px; justify-content: center; margin: 8px 0 4px; }
 .swatch { width: 40px; height: 40px; border-radius: 20px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
 .swatch.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink2); }
+/* The sidebar footer (+ New List …) stays at the bottom while the lists scroll */
+.nav-foot { position: sticky; bottom: calc(-10px - var(--safe-bottom)); z-index: 2; background: inherit; margin: 12px -12px calc(-10px - var(--safe-bottom)); padding: 8px 12px calc(8px + var(--safe-bottom)); }
+@media (max-width: 760px) { .nav-foot { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; } }
+.brand-tools .top-btn + .top-btn { margin-left: -2px; }
+.brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 761px) { .brand .ver { font-size: 10px; } .brand-tools .top-btn { width: 32px; height: 32px; } .brand-tools .top-btn svg { width: 19px; height: 19px; } .brand { padding-right: 4px; } }
