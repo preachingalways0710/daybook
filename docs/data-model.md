@@ -1,6 +1,6 @@
 # Data model
 
-Everything is a **record** in one IndexedDB store (`records`, key `id`). Types: `task`, `project`, `area`, `heading`, `tag`.
+Everything is a **record** in one IndexedDB store (`records`, key `id`). Types: `task`, `project`, `area`, `heading`, `tag`, `note`.
 
 Common fields on every record:
 
@@ -19,6 +19,11 @@ Common fields on every record:
 
 ## Project
 `title, notes, areaId, when, deadline, tagIds, status, completedAt, color`
+
+## Note
+`title, body (Markdown text), projectId, areaId, taskId (linked to-do or null), pinned`
+
+Filed like a task: in a project, directly in an area, or Unfiled (neither). Deleting a project keeps its notes and moves them to the project's area. Backups and imports carry notes as ordinary records, so older backup files (without notes) still import unchanged.
 
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)

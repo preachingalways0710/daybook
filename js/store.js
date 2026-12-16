@@ -1,6 +1,6 @@
 // Daybook data layer.
 //
-// Every object (task, project, area, heading, tag) is a "record" in one
+// Every object (task, project, area, heading, tag, note) is a "record" in one
 // IndexedDB store. Records are built to sync later (step 2):
 //   - ids are random UUIDs, so two devices never collide
 //   - every field change stamps clock[field] with a timestamp, so a sync
@@ -98,6 +98,8 @@ const DEFAULTS = {
   area: { title: '', order: 0 },
   heading: { title: '', projectId: null, order: 0 },
   tag: { title: '', order: 0 },
+  // Markdown note, filed under a project or area (or neither), optionally linked to a to-do.
+  note: { title: '', body: '', projectId: null, areaId: null, taskId: null, pinned: false, order: 0 },
 };
 
 export function create(type, fields = {}) {
@@ -135,6 +137,8 @@ export function remove(id) {
     for (const r of records.values()) {
       if (r.deleted) continue;
       if (r.projectId === id && (r.type === 'task' || r.type === 'heading')) remove(r.id);
+      // notes are kept: they move up to the project's area (or Unfiled)
+      if (r.projectId === id && r.type === 'note') update(r.id, { projectId: null, areaId: rec.areaId || null });
     }
   }
   if (rec.type === 'area') {
