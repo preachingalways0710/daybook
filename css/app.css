@@ -352,3 +352,7 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
   .cm-dots i.done { opacity: .35; }
   .cm-agenda .ci { font-size: 16px; padding: 9px 6px; }
 }
+.cw .ci { align-items: flex-start; }
+.cw .ci-cb, .cw .ci-flag, .cw .ci-dot { margin-top: 2px; }
+.cw .ci-dot { margin-top: 5px; }
+.cw .ci-t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
