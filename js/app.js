@@ -1,6 +1,7 @@
 import * as S from './store.js';
+import * as N from './notes.js';
 
-export const APP_VERSION = '1.0.1';
+export const APP_VERSION = '1.1.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,6 +32,7 @@ const I = {
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  toNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5M9 14h6M12 11l3 3-3 3"/></svg>',
 };
 
 const LISTS = {
@@ -55,7 +57,14 @@ const state = {
   showDone: false,
   sel: null,              // keyboard-selected task
   panel: null,            // open panel in the task editor
+  mode: 'tasks',          // 'tasks' | 'notes' (the switch at the top of the sidebar)
+  noteQuery: '',          // notes search text
+  noteEdit: false,        // note body in edit mode
+  noteSel: null,          // keyboard-selected note in a notes list
+  lastTasks: '#/today',   // where the Tasks switch returns to
+  lastNotes: '#/notes',
 };
+const NOTE_ROUTES = ['notes', 'note'];
 
 // Per-device display preferences (not synced).
 const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
@@ -194,7 +203,10 @@ function viewData(r) {
 function render() {
   state.route = parseRoute();
   const narrow = matchMedia('(max-width: 760px)').matches;
-  if (state.route.name === 'home' && !narrow) state.route = { name: 'today', id: null };
+  const rn = state.route.name;
+  if (NOTE_ROUTES.includes(rn)) { state.mode = 'notes'; state.lastNotes = location.hash; }
+  else if (rn !== 'home' && rn !== 'settings') { state.mode = 'tasks'; state.lastTasks = location.hash; }
+  if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : { name: 'today', id: null };
   $('#app').classList.toggle('on-home', state.route.name === 'home');
   renderSidebar();
   renderMain();
@@ -209,7 +221,15 @@ function renderSidebar() {
   const c = counts();
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
-  let h = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span></div>`;
+  const brand = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span></div>`;
+  const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
+    <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
+    <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button></div>`;
+  if (state.mode === 'notes') {
+    $('#sidebar').innerHTML = N.sidebar({ route: state.route, esc, navItem, I, pie, brand, switcher }) + sideFoot();
+    return;
+  }
+  let h = brand + switcher;
   const show = k => !prefs.hidden[k];
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
@@ -227,12 +247,15 @@ function renderSidebar() {
       <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
     for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
-  h += `<div class="flex"></div><div class="nav-foot">
-    <button class="btn-ghost" data-act="new-list" title="New project or area (Shift+N)">${I.plus}<span>New List</span></button>
+  $('#sidebar').innerHTML = h + sideFoot();
+}
+function sideFoot() {
+  const notes = state.mode === 'notes';
+  return `<div class="flex"></div><div class="nav-foot">
+    <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     <a class="btn-ghost icon-only" href="#/settings" aria-label="Settings">${I.settings}</a>
   </div>`;
-  $('#sidebar').innerHTML = h;
 }
 
 function pie(p, size = 18) {
@@ -247,15 +270,15 @@ function pie(p, size = 18) {
 
 // Notes show as text with clickable links; click anywhere else to edit.
 const LINK_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)/g;
-function linkify(text) {
+function linkify(text, fmt = esc) {
   let out = '', last = 0;
   for (const m of text.matchAll(LINK_RE)) {
-    out += esc(text.slice(last, m.index));
+    out += fmt(text.slice(last, m.index));
     if (m[1]) out += `<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[1])}</a>`;
     else out += `<a href="#" class="file-link" data-path="${esc(m[2].trim())}" title="Copy this path for Finder">${I.folder}${esc(m[2].trim())}</a>`;
     last = m.index + m[0].length;
   }
-  return out + esc(text.slice(last));
+  return out + fmt(text.slice(last));
 }
 function filePath(raw) {
   let p = raw.replace(/^file:\/\//, '');
@@ -305,6 +328,7 @@ function renderMain() {
   const main = $('#main');
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = settingsView(); return; }
+  if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -336,10 +360,12 @@ function renderMain() {
     if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
     if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
     h += notesBlock('pnotes', pr.notes);
+    h += linkedNotes(N.notesIn('project:' + pr.id), 'project:' + pr.id);
   }
   if (v.area) {
     const projects = S.list('project', p => p.areaId === v.area.id && p.status === 'open');
     if (projects.length) h += `<div class="area-projects">${projects.map(p => `<a class="area-proj" href="#/project/${p.id}"><span class="ic">${pie(p)}</span>${esc(p.title || 'New Project')}<span class="cnt">${projCount(p)}</span></a>`).join('')}</div>`;
+    h += linkedNotes(S.list('note', n => n.areaId === v.area.id && !n.projectId).sort((a, b) => b.updatedAt - a.updatedAt), 'area:' + v.area.id);
   }
   if (v.note) h += `<p class="v-note">${esc(v.note)}</p>`;
 
@@ -387,6 +413,69 @@ function renderMain() {
   if (!v.noAdd) h += `<button class="fab" data-act="new-todo" aria-label="New to-do" title="New to-do (N)">${I.plus}</button>`;
   h += `</div>`;
   main.innerHTML = h;
+}
+
+// Notes filed in a project/area show as a short list under its title.
+function linkedNotes(notes, key) {
+  if (!notes.length) return '';
+  return `<div class="linked-notes">${notes.slice(0, 6).map(n => `<a class="ln" href="#/note/${n.id}">${N.NOTE_ICON}<span>${esc(N.noteTitle(n))}</span></a>`).join('')}${notes.length > 6 ? `<a class="ln more" href="#/notes/${key}">All ${notes.length} notes</a>` : ''}</div>`;
+}
+
+function notesMain(r) {
+  if (r.name === 'note') {
+    const n = S.get(r.id);
+    if (!n || n.type !== 'note') return `<div class="view"><p class="muted">This note no longer exists.</p><a href="#/notes">All Notes</a></div>`;
+    const back = state.lastNotesList || '#/notes';
+    return N.editorView({ n, editing: state.noteEdit || (!n.body.trim() && !n.title.trim()), back, esc, linkify, I });
+  }
+  state.lastNotesList = '#/notes' + (r.id ? '/' + r.id : '');
+  return N.listView({ key: r.id || 'all', query: state.noteQuery, sel: state.noteSel, esc, I });
+}
+function refreshNoteList() {
+  const box = $('#n-list'); if (!box) return;
+  const key = state.route.id || 'all', q = state.noteQuery.trim();
+  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel: state.noteSel, showFolder: !!q || !key.startsWith('project:'), q, key });
+}
+function newNote(fields = {}) {
+  const key = state.route.name === 'notes' ? state.route.id : state.route.name === 'project' ? 'project:' + state.route.id : state.route.name === 'area' ? 'area:' + state.route.id : null;
+  const n = S.create('note', { ...N.folderFields(key), ...fields });
+  state.noteEdit = true;
+  go('#/note/' + n.id);
+  setTimeout(() => $('[data-note-title]')?.focus(), 30);
+  return n;
+}
+function editNote() {
+  state.noteEdit = true; renderMain();
+  const ta = $('[data-note-body]'); if (!ta) return;
+  autoGrow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+let noteSaveTimer;
+function saveNoteBody(now) {
+  clearTimeout(noteSaveTimer);
+  const ta = $('[data-note-body]'); if (!ta || state.route.name !== 'note') return;
+  const id = state.route.id, val = ta.value;
+  const run = () => S.update(id, { body: val });
+  if (now) run(); else noteSaveTimer = setTimeout(run, 400);
+}
+function deleteNote(id) {
+  const n = S.get(id); if (!n) return;
+  S.update(id, { deleted: true });
+  toast('Note deleted', () => S.update(id, { deleted: false }));
+}
+function turnIntoNote(tid) {
+  const t = S.get(tid); if (!t) return;
+  $('#sheet').close();
+  const n = S.create('note', N.noteFromTask(t));
+  S.update(tid, { deleted: true });
+  state.noteEdit = false;
+  go('#/note/' + n.id);
+  toast('Turned into a note', () => { S.update(tid, { deleted: false }); S.update(n.id, { deleted: true }); history.back(); });
+}
+function switchMode(mode) {
+  if (mode === state.mode && !matchMedia('(max-width: 760px)').matches) return;
+  state.mode = mode;
+  if (matchMedia('(max-width: 760px)').matches && state.route.name === 'home') { render(); return; }
+  go(mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
 function settingsView() {
@@ -459,6 +548,7 @@ function renderSheet() {
   if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
+  for (const n of S.list('note', n => n.taskId === t.id)) chips.push(`<button type="button" class="sc-note" data-act="goto-note" data-id="${n.id}" title="Open note">${N.NOTE_ICON}${esc(N.noteTitle(n))}</button>`);
 
   let panel = '';
   if (P === 'when') panel = `<div class="seg">
@@ -498,6 +588,7 @@ function renderSheet() {
     <div class="sh-foot">
       <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
       ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
+      <button type="button" class="tb" data-act="s-to-note" aria-label="Turn into note" title="Turn into note (⇧⌘E)">${I.toNote}</button>
       <span class="flex"></span>
       ${t.when ? '' : tool('when', I.upcoming, 'When', 'T / S')}
       ${tool('tags', I.tag, 'Tags', '#')}
@@ -505,6 +596,7 @@ function renderSheet() {
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
+      <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
       <button class="btn-done" value="close">Done</button>
     </div>
   </form>`;
@@ -588,12 +680,13 @@ function reopenProject(id) { S.update(id, { status: 'open', completedAt: null })
 async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
-    { value: 'heading', label: 'Add heading' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
+    { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
     { value: 'area', label: 'Move to area' }, { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
+  if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'delete') {
@@ -603,8 +696,9 @@ async function projectMenu() {
 }
 async function areaMenu() {
   const a = S.get(state.route.id);
-  const r = await ask({ title: a.title || 'New Area', fields: [{ type: 'choice', stack: true, options: [{ value: 'project', label: 'New project in this area' }, { value: 'delete', label: 'Delete area' }] }] });
+  const r = await ask({ title: a.title || 'New Area', fields: [{ type: 'choice', stack: true, options: [{ value: 'project', label: 'New project in this area' }, { value: 'note', label: 'New note in this area' }, { value: 'delete', label: 'Delete area' }] }] });
   if (!r) return;
+  if (r.value === 'note') newNote({ areaId: a.id, projectId: null });
   if (r.value === 'project') { const p = S.create('project', { title: '', areaId: a.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] }); go('#/project/' + p.id); setTimeout(() => $('[data-field="ptitle"]')?.focus(), 40); }
   if (r.value === 'delete') {
     if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) return;
@@ -724,6 +818,17 @@ document.addEventListener('click', async e => {
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
     case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
+    // notes
+    case 'mode': switchMode(el.dataset.mode); break;
+    case 'new-note': newNote(); break;
+    case 'note-edit': if (!e.target.closest('a, [data-act="md-check"]')) editNote(); break;
+    case 'md-check': { e.stopPropagation(); const n = S.get(state.route.id); S.update(n.id, { body: N.toggleCheck(n.body, +el.dataset.line) }); break; }
+    case 'note-pin': { const n = S.get(state.route.id); S.update(n.id, { pinned: !n.pinned }); break; }
+    case 'note-delete': { const id = state.route.id; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
+    case 'open-task': openSheet(el.dataset.id); break;
+    case 'goto-note': $('#sheet').close(); state.noteEdit = false; go('#/note/' + el.dataset.id); break;
+    case 's-note': { const t = S.get(tid); $('#sheet').close(); newNote({ title: t.title, taskId: t.id, projectId: t.projectId, areaId: t.projectId ? null : t.areaId }); setTimeout(() => editNote(), 40); break; }
+    case 's-to-note': turnIntoNote(tid); break;
   }
 });
 
@@ -774,8 +879,66 @@ document.addEventListener('keydown', e => {
     renderSheet(); $('#sheet [data-act="tag-new"]').focus();
     return;
   }
+  if (el.matches('[data-note-title]') && (e.key === 'Enter' || e.key === 'ArrowDown')) { e.preventDefault(); editNote(); return; }
+  if (el.matches('[data-note-body]')) { noteBodyKey(e, el); return; }
+  if (el.matches('[data-note-search]')) {
+    if (e.key === 'Escape') { e.preventDefault(); if (el.value) { el.value = ''; state.noteQuery = ''; refreshNoteList(); } else el.blur(); }
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); el.blur(); const first = $('#n-list .note-row'); if (first) { if (e.key === 'Enter') first.click(); else selectNote(first.dataset.nid); } }
+    return;
+  }
   if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"]')) { e.preventDefault(); el.blur(); return; }
 });
+
+// Lists keep going when you press Enter: "- ", "1. ", "- [ ] ". Enter on an empty item ends the list.
+function noteBodyKey(e, ta) {
+  if (e.key === 'Escape') { e.preventDefault(); ta.blur(); return; }
+  if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || e.isComposing) return;
+  const v = ta.value, pos = ta.selectionStart;
+  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
+  const line = v.slice(lineStart, pos);
+  const m = line.match(/^(\s*)([-*•]\s+\[[ xX]\]\s|[-*•]\s+|(\d+)[.)]\s+)/);
+  if (!m) return;
+  e.preventDefault();
+  if (line.trim() === m[0].trim()) { ta.setRangeText('', lineStart, pos, 'end'); }
+  else {
+    let marker = m[2];
+    if (m[3]) marker = (+m[3] + 1) + marker.slice(m[3].length);
+    marker = marker.replace(/\[[xX]\]/, '[ ]');
+    ta.setRangeText('\n' + m[1] + marker, pos, ta.selectionEnd, 'end');
+  }
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+function noteRowIds() { return [...document.querySelectorAll('#main .note-row')].map(el => el.dataset.nid); }
+function selectNote(id) {
+  state.noteSel = id;
+  document.querySelectorAll('#main .note-row.sel').forEach(el => el.classList.remove('sel'));
+  const el = id && document.querySelector(`#main .note-row[data-nid="${id}"]`);
+  if (el) { el.classList.add('sel'); el.scrollIntoView({ block: 'nearest' }); }
+}
+// Keys that apply while the Notes tab is showing (not typing). Returns true if handled.
+function notesKey(e) {
+  const k = e.key, r = state.route.name;
+  if (k === 'g' || (gPending && Date.now() - gPending < 1200)) return false;
+  if (k === 'n' || k === 'N') { e.preventDefault(); newNote(); return true; }
+  if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { const s = $('[data-note-search]'); if (s) { e.preventDefault(); s.focus(); s.select(); return true; } if (r === 'note') { e.preventDefault(); go(state.lastNotesList || '#/notes'); setTimeout(() => $('[data-note-search]')?.focus(), 30); return true; } }
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (r === 'note') {
+    if (k === 'Enter' || k === 'e') { e.preventDefault(); editNote(); return true; }
+    if (k === 'Escape') { e.preventDefault(); go(state.lastNotesList || '#/notes'); return true; }
+    if (k === 'p') { const n = S.get(state.route.id); if (n) S.update(n.id, { pinned: !n.pinned }); return true; }
+    return k !== '?' && k !== '\\';
+  }
+  const ids = noteRowIds(), i = ids.indexOf(state.noteSel);
+  if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); if (ids.length) selectNote(ids[i < 0 ? 0 : Math.min(ids.length - 1, i + 1)]); return true; }
+  if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); if (ids.length) selectNote(ids[i < 0 ? ids.length - 1 : Math.max(0, i - 1)]); return true; }
+  if (k === 'Escape') { selectNote(null); return true; }
+  if (state.noteSel && S.get(state.noteSel)) {
+    if (k === 'Enter') { e.preventDefault(); state.noteEdit = false; go('#/note/' + state.noteSel); return true; }
+    if (k === 'p') { const n = S.get(state.noteSel); S.update(n.id, { pinned: !n.pinned }); return true; }
+    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); const id = state.noteSel; state.noteSel = ids[i + 1] || ids[i - 1] || null; deleteNote(id); return true; }
+  }
+  return k !== '?' && k !== '\\' && !/^[1-8]$/.test(k);
+}
 
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
@@ -783,6 +946,7 @@ const SHORTCUTS = [
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
+  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   ['Help', [['?', 'This list']]],
 ];
 function showShortcuts() {
@@ -838,6 +1002,7 @@ document.addEventListener('keydown', e => {
     const panelKey = mod && e.shiftKey ? { t: 'tags', c: 'checklist', m: 'move', d: 'deadline' }[k.toLowerCase()] : mod && k.toLowerCase() === 's' ? 'when' : null;
     if (panelKey) { e.preventDefault(); setPanel(panelKey === 'move' ? 'list' : panelKey); return; }
     if (mod && k.toLowerCase() === 'k') { e.preventDefault(); toggleTask(state.openTask); renderSheet(); return; }
+    if (mod && e.shiftKey && k.toLowerCase() === 'e') { e.preventDefault(); turnIntoNote(state.openTask); return; }
     return;
   }
   if ($('#prompt').open) return;
@@ -847,6 +1012,7 @@ document.addEventListener('keydown', e => {
   }
 
   // ⌘/Ctrl shortcuts outside the editor (some are only catchable in the installed app)
+  if (mod && state.mode === 'notes' && NOTE_ROUTES.includes(state.route.name) && ['f', 'n'].includes(k.toLowerCase()) && !e.shiftKey) { if (k.toLowerCase() === 'n') { e.preventDefault(); newNote(); } else notesKey(e); return; }
   if (mod) {
     const low = k.toLowerCase();
     if (low === 'n' && !e.shiftKey) { e.preventDefault(); newTodo(); return; }
@@ -857,6 +1023,8 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (e.altKey) return;
+  if (k === '\\') { e.preventDefault(); switchMode(state.mode === 'notes' ? 'tasks' : 'notes'); return; }
+  if (state.mode === 'notes' && NOTE_ROUTES.includes(state.route.name) && notesKey(e)) return;
 
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
@@ -1020,6 +1188,7 @@ document.addEventListener('change', async e => {
     const t = S.get(tid);
     S.update(tid, { checklist: t.checklist.map(c => c.id === el.dataset.clTitle ? { ...c, title: el.value } : c) }); return;
   }
+  if (el.matches('[data-note-folder]')) { S.update(state.route.id, N.folderFields(el.value)); el.blur(); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
@@ -1029,7 +1198,17 @@ document.addEventListener('change', async e => {
   }
 });
 
-document.addEventListener('input', e => { if (e.target.matches('textarea')) autoGrow(e.target); });
+document.addEventListener('input', e => {
+  if (e.target.matches('textarea')) autoGrow(e.target);
+  if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; refreshNoteList(); }
+  if (e.target.matches('[data-note-body]')) saveNoteBody();
+  if (e.target.matches('[data-note-title]')) S.update(state.route.id, { title: e.target.value });
+});
+// Leaving the note body: save and show it formatted again.
+document.addEventListener('focusout', e => {
+  if (!e.target.matches || !e.target.matches('[data-note-body]')) return;
+  saveNoteBody(true); state.noteEdit = false; dirty = true;
+});
 
 $('#sheet').addEventListener('close', () => {
   // save whatever field still has focus
@@ -1042,7 +1221,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.tag = null; state.showDone = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.tag = null; state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
@@ -1058,7 +1237,7 @@ S.subscribe(() => {
 });
 function typingInMain() {
   const a = document.activeElement;
-  return a && a.closest('#main') && a.matches('input:not([type=date]):not(.quick input), textarea');
+  return a && a.closest('#main') && a.matches('input:not([type=date]):not(.quick input), textarea, select');
 }
 function flush() { if (dirty && !typingInMain()) { dirty = false; renderMain(); } }
 // After typing in the main pane, refresh once focus leaves (after any click finishes).
