@@ -1,0 +1,21 @@
+# Sync (step 2)
+
+Daybook stays offline-first: the app reads and writes IndexedDB, and `js/sync.js` keeps it in step with a small PHP API (`api/`) on Mike's Hostinger server at **https://todo.brazilministry.com/api/** (MariaDB, tables prefixed `daybook_` in the WordPress database).
+
+## How it works
+- Every local change marks the record `_dirty`. Sync uploads dirty records (`push`), then downloads everything changed since the last `seq` it saw (`pull`).
+- Merging is per field: the newer `clock[field]` wins, ties go to the higher `deviceId`. The same rule runs in the browser (`store.js mergeOne`) and on the server (`api/lib.php merge_record`), so two people editing different fields never lose each other's change.
+- Sync runs 2.5 s after a change, every minute while open, when the app comes back to the foreground, and when the device comes back online.
+- First sign-in on a device asks before uploading, offers a backup export, and can remove the first-run sample to-dos.
+
+## Accounts and sharing
+- Sign up is allowed for the first account (Mike) and for emails that someone shared a project with. Nobody else can create an account.
+- Passwords are hashed (`password_hash`). Sign-in returns a random token, stored server-side only as a SHA-256 hash; it lasts until sign-out.
+- Share a project from its ••• menu. Members see that project, its headings and its to-dos, nothing else. Tags and areas stay private.
+
+## API (for the Claude connector and Apple Shortcuts later)
+`api/index.php?a=…`, JSON, `Authorization: Bearer <token>`:
+`signup`, `login`, `logout`, `me`, `push {records}`, `pull &since=`, `members &project=`, `share {project,email}`, `unshare {project,email}`. See the top of `api/index.php`.
+
+## Deploying the API
+Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `public_html/todo/api/`. `api/config.php` (not in git) holds the database settings; `api/setup.php` can write it from a form if needed. Tables are created on the first request.

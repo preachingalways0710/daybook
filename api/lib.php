@@ -1,0 +1,250 @@
+<?php
+// Daybook sync API internals. See index.php for the endpoint list.
+declare(strict_types=1);
+
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder'];
+const ALLOWED_ORIGINS = [
+  'https://todo.brazilministry.com',
+  'https://preachingalways0710.github.io',
+  'http://localhost:8000',
+];
+const MAX_BATCH = 500;
+const MAX_RECORD_BYTES = 1000000;
+
+function cors(): void {
+  $o = $_SERVER['HTTP_ORIGIN'] ?? '';
+  if (in_array($o, ALLOWED_ORIGINS, true)) {
+    header("Access-Control-Allow-Origin: $o");
+    header('Vary: Origin');
+    header('Access-Control-Allow-Headers: Authorization, Content-Type');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Max-Age: 86400');
+  }
+  header('Content-Type: application/json; charset=utf-8');
+  header('Cache-Control: no-store');
+}
+
+function out($data): void { echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); exit; }
+function fail(int $code, string $msg): void { http_response_code($code); out(['error' => $msg]); }
+
+// PDO that writes the table prefix (config 'prefix', e.g. "daybook_") where SQL says #__
+class DB extends PDO {
+  public string $prefix = '';
+  public function prepare(string $q, array $o = []): PDOStatement|false { return parent::prepare(str_replace('#__', $this->prefix, $q), $o); }
+  public function exec(string $q): int|false { return parent::exec(str_replace('#__', $this->prefix, $q)); }
+}
+
+function connect(array $cfg): DB {
+  $dsn = "mysql:host={$cfg['host']};dbname={$cfg['name']};charset=utf8mb4";
+  $db = new DB($dsn, $cfg['user'], $cfg['pass'], [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES => false,
+  ]);
+  $db->prefix = preg_replace('/[^A-Za-z0-9_]/', '', $cfg['prefix'] ?? '');
+  ensure_schema($db);
+  return $db;
+}
+
+// Create the tables the first time (cheap check on every request).
+function ensure_schema(DB $db): void {
+  try { $db->prepare('SELECT 1 FROM #__counter LIMIT 1')->execute(); return; } catch (PDOException $e) {}
+  $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
+  foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $db->exec($q);
+}
+
+function uuid4(): string {
+  $b = random_bytes(16);
+  $b[6] = chr((ord($b[6]) & 0x0f) | 0x40); $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+  return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+}
+
+function one(PDO $db, string $sql, array $args = []) {
+  $st = $db->prepare($sql); $st->execute($args); return $st->fetch();
+}
+
+// ---------- accounts ----------
+function clean_email($e): string { return strtolower(trim((string)$e)); }
+
+function new_session(PDO $db, string $userId, string $label = ''): string {
+  $token = bin2hex(random_bytes(32));
+  $db->prepare('INSERT INTO #__sessions (token_hash, user_id, label) VALUES (?, ?, ?)')
+     ->execute([hash('sha256', $token), $userId, substr($label, 0, 100) ?: null]);
+  return $token;
+}
+
+function signup(PDO $db, array $in): array {
+  $email = clean_email($in['email'] ?? '');
+  $pass = (string)($in['password'] ?? '');
+  if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail(400, 'Enter a valid email');
+  if (strlen($pass) < 8) fail(400, 'Use a password of 8 or more characters');
+  // Only the first account (the owner) or someone invited to a project may join.
+  $anyUser = one($db, 'SELECT 1 FROM #__users LIMIT 1');
+  $invited = one($db, 'SELECT 1 FROM #__project_members WHERE email = ? LIMIT 1', [$email]);
+  if ($anyUser && !$invited) fail(403, 'This Daybook is private. Ask the owner to share a project with this email first.');
+  if (one($db, 'SELECT 1 FROM #__users WHERE email = ?', [$email])) fail(409, 'That email already has an account. Sign in instead.');
+  $id = uuid4();
+  $db->prepare('INSERT INTO #__users (id, email, pass_hash) VALUES (?, ?, ?)')
+     ->execute([$id, $email, password_hash($pass, PASSWORD_DEFAULT)]);
+  return ['token' => new_session($db, $id, (string)($in['label'] ?? '')), 'user' => ['id' => $id, 'email' => $email]];
+}
+
+function login(PDO $db, array $in): array {
+  $email = clean_email($in['email'] ?? '');
+  $u = one($db, 'SELECT id, email, pass_hash FROM #__users WHERE email = ?', [$email]);
+  if (!$u || !password_verify((string)($in['password'] ?? ''), $u['pass_hash'])) {
+    usleep(600000);   // slow down guessing
+    fail(401, 'Wrong email or password');
+  }
+  return ['token' => new_session($db, $u['id'], (string)($in['label'] ?? '')), 'user' => ['id' => $u['id'], 'email' => $u['email']]];
+}
+
+function auth(PDO $db): array {
+  $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+  if (!$h && function_exists('getallheaders')) { foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') $h = $v; }
+  if (!preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($h), $m)) fail(401, 'Please sign in');
+  $th = hash('sha256', strtolower($m[1]));
+  $u = one($db, 'SELECT u.id, u.email, s.token_hash FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
+  if (!$u) fail(401, 'Signed out. Please sign in again.');
+  $db->prepare('UPDATE #__sessions SET last_used = NOW() WHERE token_hash = ?')->execute([$th]);
+  return $u;
+}
+
+// ---------- access rules ----------
+// A record's scope is the project it belongs to (projects, their to-dos and headings).
+// Records with no scope are private to their owner.
+function scope_of(object $r): ?string {
+  $t = $r->type ?? '';
+  if ($t === 'project') return (string)$r->id;
+  if ($t === 'task' || $t === 'heading') return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
+  return null;
+}
+
+function can_access(PDO $db, array $u, ?string $scope): bool {
+  if ($scope === null) return false;
+  if (one($db, "SELECT 1 FROM #__records WHERE id = ? AND type = 'project' AND owner_id = ?", [$scope, $u['id']])) return true;
+  return (bool)one($db, 'SELECT 1 FROM #__project_members WHERE project_id = ? AND email = ?', [$scope, $u['email']]);
+}
+
+// May a record point at this project? Yes if it is not uploaded yet, or the user can access it.
+function scope_ok(PDO $db, array $u, ?string $scope): bool {
+  if ($scope === null) return true;
+  if (!one($db, 'SELECT 1 FROM #__records WHERE id = ?', [$scope])) return true;
+  return can_access($db, $u, $scope);
+}
+
+function is_owner(PDO $db, array $u, string $project): bool {
+  return (bool)one($db, "SELECT 1 FROM #__records WHERE id = ? AND type = 'project' AND owner_id = ?", [$project, $u['id']]);
+}
+
+// ---------- merge ----------
+// Field-level last-writer-wins: for each field, the newer clock wins; ties
+// go to the higher deviceId. Same rule as mergeOne() in js/store.js.
+function merge_record(object $cur, object $in): object {
+  $m = clone $cur;
+  $m->clock = isset($cur->clock) && is_object($cur->clock) ? clone $cur->clock : new stdClass();
+  $inDev = (string)($in->deviceId ?? ''); $curDev = (string)($cur->deviceId ?? '');
+  foreach ((array)($in->clock ?? []) as $k => $rt) {
+    if (!is_int($rt) && !is_float($rt)) continue;
+    $lt = $m->clock->{$k} ?? 0;
+    if ($rt > $lt || ($rt == $lt && strcmp($inDev, $curDev) > 0)) {
+      $m->{$k} = property_exists($in, $k) ? $in->{$k} : null;
+      $m->clock->{$k} = $rt;
+    }
+  }
+  $m->updatedAt = max((int)($cur->updatedAt ?? 0), (int)($in->updatedAt ?? 0));
+  return $m;
+}
+
+function enc(object $r): string { return json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); }
+
+// ---------- push / pull ----------
+function push(PDO $db, array $u, $records): array {
+  if (!is_array($records)) fail(400, 'records must be a list');
+  if (count($records) > MAX_BATCH) fail(400, 'Send at most ' . MAX_BATCH . ' records at a time');
+  $raw = json_decode(file_get_contents('php://input'), false);   // objects keep {} vs []
+  $records = $raw->records;
+  $changed = 0; $skipped = 0;
+  $db->beginTransaction();
+  // One push at a time: the counter row lock keeps seq in commit order.
+  $seq = (int)one($db, 'SELECT seq FROM #__counter WHERE id = 1 FOR UPDATE')['seq'];
+  foreach ($records as $r) {
+    if (!is_object($r) || !is_string($r->id ?? null) || strlen($r->id) > 64 || $r->id === ''
+        || !in_array($r->type ?? '', TYPES, true) || strlen(enc($r)) > MAX_RECORD_BYTES) { $skipped++; continue; }
+    unset($r->_dirty);
+    $row = one($db, 'SELECT owner_id, scope, data FROM #__records WHERE id = ?', [$r->id]);
+    if ($row) {
+      if ($row['owner_id'] !== $u['id'] && !can_access($db, $u, $row['scope'])) { $skipped++; continue; }
+      $cur = json_decode($row['data'], false);
+      $m = merge_record($cur, $r);
+      $m->type = $cur->type;   // type never changes
+      $scope = scope_of($m);
+      if ($scope !== $row['scope'] && !scope_ok($db, $u, $scope)) { $skipped++; continue; }
+      $data = enc($m);
+      if ($data === $row['data']) continue;
+      $db->prepare('UPDATE #__records SET data = ?, scope = ?, seq = ? WHERE id = ?')->execute([$data, $scope, ++$seq, $r->id]);
+      $changed++;
+    } else {
+      if (!isset($r->clock) || !is_object($r->clock)) $r->clock = new stdClass();
+      $scope = scope_of($r);
+      if ($r->type !== 'project' && !scope_ok($db, $u, $scope)) { $skipped++; continue; }
+      $db->prepare('INSERT INTO #__records (id, owner_id, type, scope, seq, data) VALUES (?, ?, ?, ?, ?, ?)')
+         ->execute([$r->id, $u['id'], $r->type, $scope, ++$seq, enc($r)]);
+      $changed++;
+    }
+  }
+  $db->prepare('UPDATE #__counter SET seq = ? WHERE id = 1')->execute([$seq]);
+  $db->commit();
+  return ['changed' => $changed, 'skipped' => $skipped, 'seq' => $seq];
+}
+
+function pull(PDO $db, array $u, int $since): array {
+  $st = $db->prepare(
+    "SELECT data, seq FROM #__records
+     WHERE seq > ? AND (owner_id = ?
+       OR scope IN (SELECT id FROM (SELECT id FROM #__records WHERE type = 'project' AND owner_id = ?) own)
+       OR scope IN (SELECT project_id FROM #__project_members WHERE email = ?))
+     ORDER BY seq LIMIT 1000");
+  $st->execute([$since, $u['id'], $u['id'], $u['email']]);
+  $rows = $st->fetchAll();
+  $last = $rows ? (int)end($rows)['seq'] : $since;
+  // Raw JSON strings are spliced in so objects stay objects.
+  $body = '{"seq":' . $last . ',"more":' . (count($rows) === 1000 ? 'true' : 'false') . ',"records":[' . implode(',', array_column($rows, 'data')) . ']}';
+  echo $body; exit;
+}
+
+// ---------- sharing ----------
+function bump_project(PDO $db, string $project): void {
+  $db->beginTransaction();
+  $seq = (int)one($db, 'SELECT seq FROM #__counter WHERE id = 1 FOR UPDATE')['seq'];
+  $ids = $db->prepare('SELECT id FROM #__records WHERE id = ? OR scope = ? ORDER BY id');
+  $ids->execute([$project, $project]);
+  $up = $db->prepare('UPDATE #__records SET seq = ? WHERE id = ?');
+  foreach ($ids->fetchAll(PDO::FETCH_COLUMN) as $id) $up->execute([++$seq, $id]);
+  $db->prepare('UPDATE #__counter SET seq = ? WHERE id = 1')->execute([$seq]);
+  $db->commit();
+}
+
+function members(PDO $db, array $u, string $project): array {
+  if (!is_owner($db, $u, $project) && !can_access($db, $u, $project)) return ['members' => []];
+  $st = $db->prepare('SELECT email FROM #__project_members WHERE project_id = ? ORDER BY created_at');
+  $st->execute([$project]);
+  return ['members' => $st->fetchAll(PDO::FETCH_COLUMN)];
+}
+
+function share(PDO $db, array $u, string $project, string $email): array {
+  $email = clean_email($email);
+  if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail(400, 'Enter a valid email');
+  if (!is_owner($db, $u, $project)) fail(403, 'Only the person who made this project can share it');
+  if ($email === $u['email']) fail(400, 'That is you');
+  $db->prepare('INSERT IGNORE INTO #__project_members (project_id, email, invited_by) VALUES (?, ?, ?)')->execute([$project, $email, $u['id']]);
+  bump_project($db, $project);   // so the new member's next sync downloads it
+  return ['ok' => true];
+}
+
+function unshare(PDO $db, array $u, string $project, string $email): array {
+  $email = clean_email($email);
+  if (!is_owner($db, $u, $project) && $email !== $u['email']) fail(403, 'Only the owner can remove people');
+  $db->prepare('DELETE FROM #__project_members WHERE project_id = ? AND email = ?')->execute([$project, $email]);
+  return ['ok' => true];
+}

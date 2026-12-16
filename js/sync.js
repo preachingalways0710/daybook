@@ -1,0 +1,143 @@
+// Daybook sync: sign-in and two-way sync with the Daybook API (api/ in this
+// repo, running at todo.brazilministry.com on PHP + MariaDB).
+//
+// Offline-first: the app always reads and writes the local IndexedDB copy.
+// This module uploads records changed here (`_dirty`) and downloads records
+// changed elsewhere, merging field by field (store.js mergeMany here, and
+// merge_record() in api/lib.php on the server).
+
+import * as S from './store.js';
+import { API_URL } from './config.js';
+
+const SESSION_KEY = 'daybook-session';
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'note'];
+
+export const configured = () => !!API_URL;
+
+let session = null;   // { token, user: {id, email} }
+let status = { state: 'off', at: 0, error: '' };   // off | syncing | ok | offline | error
+let running = null, again = false, timer = null;
+const listeners = new Set();
+export function onStatus(fn) { listeners.add(fn); }
+function setStatus(st) { status = { ...status, ...st }; listeners.forEach(fn => fn(status)); }
+export const getStatus = () => status;
+export const user = () => session ? session.user : null;
+
+function saveSession(s) {
+  session = s;
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY);
+}
+
+class ApiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
+
+async function api(action, { body, query = '' } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (session) headers.Authorization = `Bearer ${session.token}`;
+  const res = await fetch(`${API_URL}index.php?a=${action}${query}`, {
+    method: body === undefined ? 'GET' : 'POST', headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && session && action !== 'login') { saveSession(null); }
+    throw new ApiError(data.error || `Server error ${res.status}`, res.status);
+  }
+  return data;
+}
+
+// ---------- auth ----------
+const deviceLabel = () => (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Browser');
+
+export async function signIn(email, password) {
+  const d = await api('login', { body: { email: email.trim(), password, label: deviceLabel() } });
+  saveSession({ token: d.token, user: d.user });
+  return d.user;
+}
+
+export async function signUp(email, password) {
+  const d = await api('signup', { body: { email: email.trim(), password, label: deviceLabel() } });
+  saveSession({ token: d.token, user: d.user });
+  return 'signed-in';
+}
+
+export async function signOut() {
+  if (session) api('logout', { body: {} }).catch(() => {});
+  saveSession(null);
+  await S.setMeta('syncCursor', null);
+  await S.setMeta('syncUser', null);
+  setStatus({ state: 'off', error: '' });
+}
+
+// ---------- sync ----------
+async function push() {
+  const dirty = S.dirtyRecords()
+    .sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type));
+  for (let i = 0; i < dirty.length; i += 400) {
+    const batch = dirty.slice(i, i + 400).map(S.forUpload);
+    await api('push', { body: { records: batch } });
+    S.markClean(batch);
+  }
+}
+
+async function pull() {
+  let since = (await S.getMeta('syncCursor')) || 0;
+  for (;;) {
+    const d = await api('pull', { query: `&since=${since}` });
+    if (d.records.length) S.mergeMany(d.records);
+    since = d.seq;
+    await S.setMeta('syncCursor', since);
+    if (!d.more) break;
+  }
+}
+
+export function syncNow() {
+  if (!configured() || !session) return Promise.resolve();
+  if (running) { again = true; return running; }
+  running = (async () => {
+    setStatus({ state: 'syncing' });
+    try {
+      do { again = false; await push(); await pull(); } while (again);
+      setStatus({ state: 'ok', at: Date.now(), error: '' });
+    } catch (e) {
+      const offline = !navigator.onLine || e instanceof TypeError;
+      setStatus({ state: offline ? 'offline' : 'error', error: offline ? '' : (session ? e.message : 'Signed out. Please sign in again.') });
+    } finally { running = null; }
+  })();
+  return running;
+}
+
+// First sync on this device for this account: upload everything here.
+export async function needsFirstSync() {
+  return !!session && (await S.getMeta('syncUser')) !== session.user.id;
+}
+export async function firstSync({ removeSamples }) {
+  if (removeSamples) S.removeSamples();
+  S.markAllDirty();
+  await S.setMeta('syncCursor', 0);
+  await S.setMeta('syncUser', session.user.id);
+  await syncNow();
+}
+
+function schedule(ms = 2500) { clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+
+export async function init() {
+  try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { session = null; }
+  if (!configured()) return;
+  S.subscribe(() => { if (session && S.dirtyRecords().length) schedule(); });
+  setInterval(() => { if (!document.hidden) syncNow(); }, 60_000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+  addEventListener('online', () => syncNow());
+  if (session && !(await needsFirstSync())) syncNow();
+}
+
+// ---------- sharing ----------
+export async function members(projectId) {
+  return (await api('members', { query: `&project=${encodeURIComponent(projectId)}` })).members.map(email => ({ email }));
+}
+export async function share(projectId, email) {
+  await syncNow();   // the project must be on the server first
+  await api('share', { body: { project: projectId, email } });
+}
+export async function unshare(projectId, email) {
+  await api('unshare', { body: { project: projectId, email } });
+}

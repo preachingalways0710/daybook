@@ -1,8 +1,9 @@
 import * as S from './store.js';
 import * as N from './notes.js';
+import * as Y from './sync.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.3.1';
+export const APP_VERSION = '1.4.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -223,7 +224,7 @@ function renderSidebar() {
   const c = counts();
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
-  const brand = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span></div>`;
+  const brand = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button></div>`;
@@ -253,6 +254,87 @@ function renderSidebar() {
   }
   $('#sidebar').innerHTML = h + sideFoot();
 }
+// ---------- sync UI ----------
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+function syncText() {
+  const st = Y.getStatus();
+  if (st.state === 'syncing') return 'Syncing…';
+  if (st.state === 'offline') return 'Offline. Changes will sync when you are back online.';
+  if (st.state === 'error') return 'Sync problem: ' + st.error;
+  if (st.state === 'ok') return 'Synced ' + ago(st.at);
+  return 'Not synced yet';
+}
+function syncDot() {
+  if (!Y.configured() || !Y.user()) return '';
+  const st = Y.getStatus().state;
+  return `<a href="#/settings" class="sync-dot ${st}" title="${esc(syncText())}" aria-label="${esc(syncText())}"></a>`;
+}
+function syncCard() {
+  if (!Y.configured()) return `<section class="card"><h2>Sync</h2><p>Sync between your devices is being set up. Until then, tasks live only on this device.</p></section>`;
+  const u = Y.user();
+  if (!u) return `<section class="card"><h2>Sync</h2>
+      <p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>
+      <form class="sync-form" data-act="sync-auth">
+        <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
+        <input name="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
+        <div class="row"><button class="btn primary" name="mode" value="in">Sign in</button><button class="btn" name="mode" value="up">Create account</button></div>
+      </form></section>`;
+  const st = Y.getStatus();
+  return `<section class="card"><h2>Sync</h2>
+    <p>Signed in as <b>${esc(u.email)}</b>.</p>
+    <p class="sync-status ${st.state}">${esc(syncText())}</p>
+    <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
+    <p class="muted small">Share a project from its ••• menu. People you invite see only that project.</p></section>`;
+}
+async function syncAuth(form, mode) {
+  const email = form.email.value, password = form.password.value;
+  if (!email || password.length < 8) { toast('Enter your email and a password of 8+ characters'); return; }
+  try {
+    if (mode === 'up') {
+      const r = await Y.signUp(email, password);
+      if (r === 'confirm-email') { await ask({ title: 'Check your email', extra: `<p>We sent a link to <b>${esc(email)}</b>. Open it on this device to finish, then you are signed in.</p>`, ok: 'OK', info: true }); return; }
+    } else await Y.signIn(email, password);
+    await afterSignIn();
+  } catch (err) { toast(err.message); }
+}
+async function afterSignIn() {
+  render();
+  if (!(await Y.needsFirstSync())) { Y.syncNow(); return; }
+  const n = S.count();
+  const hasSamples = S.list('project', p => p.title === 'Welcome to Daybook' && p.id[14] !== '5').length > 0;
+  const r = await ask({ title: 'Turn on sync for this device',
+    extra: `<p>This device has <b>${n}</b> item${n === 1 ? '' : 's'}. They will be uploaded and merged with what is already in your account. Nothing is deleted.</p>
+      <p class="muted">To be safe, export a backup first. <button type="button" class="btn-small" data-act="export">Export backup</button></p>
+      ${hasSamples ? '<label class="chk"><input type="checkbox" name="samples" value="1" checked> Remove the sample to-dos Daybook added on first launch</label>' : ''}`,
+    ok: 'Upload and sync' });
+  if (!r) { await Y.signOut(); render(); toast('Sync not turned on. You are signed out.'); return; }
+  const removeSamples = !!$('#prompt input[name="samples"]')?.checked;
+  toast('Syncing…');
+  await Y.firstSync({ removeSamples });
+  const st = Y.getStatus();
+  toast(st.state === 'ok' ? 'Sync is on' : syncText());
+}
+async function shareProject(p) {
+  if (!Y.configured() || !Y.user()) { await ask({ title: 'Share project', extra: '<p>Sign in under Settings › Sync first. Then you can invite someone by email.</p>', ok: 'OK', info: true }); return; }
+  let list = [];
+  try { list = await Y.members(p.id); } catch (err) { toast(err.message); return; }
+  const r = await ask({ title: `Share "${p.title || 'New Project'}"`,
+    extra: `<p class="muted">They sign in to Daybook with this email and see only this project and its to-dos.</p>
+      ${list.length ? `<div class="pr-choice stack">${list.map(m => `<button value="rm:${esc(m.email)}" class="btn">${esc(m.email)} · Remove</button>`).join('')}</div>` : ''}`,
+    fields: [{ name: 'email', placeholder: 'Email to invite' }], ok: 'Invite' });
+  if (!r) return;
+  try {
+    if (r.value.startsWith('rm:')) { await Y.unshare(p.id, r.value.slice(3)); toast('Removed'); return shareProject(p); }
+    const email = (r.email || '').trim();
+    if (!/^\S+@\S+\.\S+$/.test(email)) { toast('Enter an email address'); return; }
+    await Y.share(p.id, email);
+    toast(`Shared with ${email}`);
+  } catch (err) { toast(/row-level security/i.test(err.message) ? 'Only the person who made this project can share it' : err.message); }
+}
+
 function sideFoot() {
   const notes = state.mode === 'notes';
   return `<div class="flex"></div><div class="nav-foot">
@@ -506,9 +588,10 @@ function settingsView() {
   return `<div class="view settings">
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
+    ${syncCard()}
     <section class="card">
       <h2>Backup</h2>
-      <p>Your tasks are stored only on this device for now. Sync between your phone and Mac comes in the next step. Until then, export a backup now and then.</p>
+      <p>Exports everything on this device to a file. Worth doing now and then, and before turning on sync.</p>
       <div class="row"><button class="btn" data-act="export">Export backup</button>
       <label class="btn">Import backup<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
     </section>
@@ -704,7 +787,7 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, { value: 'color', label: 'Change color' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
@@ -712,6 +795,7 @@ async function projectMenu() {
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
   if (r.value === 'close') closeProject(p.id);
+  if (r.value === 'share') shareProject(p);
   if (r.value === 'delete') {
     if (!(await ask({ title: `Delete "${p.title || 'this project'}"?`, extra: '<p class="muted">Its to-dos are deleted too.</p>', ok: 'Delete', danger: true }))) return;
     S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
@@ -761,6 +845,8 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
+    case 'sync-now': Y.syncNow(); break;
+    case 'sync-signout': if (await ask({ title: 'Sign out of sync?', extra: '<p class="muted">Your tasks stay on this device. They stop syncing until you sign in again.</p>', ok: 'Sign out' })) { await Y.signOut(); render(); } break;
     case 'area-menu': areaMenu(); break;
     case 'reopen-project': reopenProject(state.route.id); break;
     case 'toggle': toggleTask(row.dataset.id); break;
@@ -879,6 +965,10 @@ document.addEventListener('submit', e => {
     const input = f.q; const text = input.value.trim();
     if (!text) return;
     quickAdd(text); input.value = ''; requestAnimationFrame(() => $('.quick input')?.focus());
+  }
+  if (f.dataset.act === 'sync-auth') {
+    e.preventDefault();
+    syncAuth(f, e.submitter?.value || 'in');
   }
   if (f.dataset.act === 'add-tag') {
     e.preventDefault();
@@ -1307,7 +1397,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
+const authRedirect = await Y.init();
+Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
+if (authRedirect?.error) toast(authRedirect.error);
+else if (authRedirect?.ok || (Y.user() && await Y.needsFirstSync())) { go('#/settings'); afterSignIn(); }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Exposed for debugging and, later, for automation.
