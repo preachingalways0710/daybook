@@ -42,3 +42,30 @@ CREATE TABLE IF NOT EXISTS #__counter (
   seq BIGINT NOT NULL
 ) ENGINE=InnoDB;
 INSERT IGNORE INTO #__counter VALUES (1, 0);
+
+-- Claude connector sign-in (OAuth 2.1 with PKCE). Access tokens are rows in
+-- sessions (label "<client> (connector)"), so revoking one in Settings signs it out.
+CREATE TABLE IF NOT EXISTS #__oauth_clients (
+  client_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  redirect_uris TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS #__oauth_codes (
+  code_hash CHAR(64) NOT NULL PRIMARY KEY,
+  client_id VARCHAR(64) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge VARCHAR(128) NOT NULL,
+  expires_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS #__oauth_refresh (
+  token_hash CHAR(64) NOT NULL PRIMARY KEY,
+  client_id VARCHAR(64) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  session_hash CHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

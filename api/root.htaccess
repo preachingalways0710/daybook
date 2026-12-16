@@ -1,0 +1,8 @@
+# Copy to todo/.htaccess (the site root of todo.brazilministry.com).
+# Routes the Claude connector (MCP) and its OAuth sign-in into api/.
+RewriteEngine On
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteRule ^mcp/?$ api/mcp.php [L,QSA]
+RewriteRule ^\.well-known/oauth-protected-resource(/.*)?$ api/oauth.php?r=prm [L,QSA]
+RewriteRule ^\.well-known/oauth-authorization-server(/.*)?$ api/oauth.php?r=meta [L,QSA]
+RewriteRule ^oauth/(register|authorize|token)$ api/oauth.php?r=$1 [L,QSA]

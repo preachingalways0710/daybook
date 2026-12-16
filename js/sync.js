@@ -154,6 +154,12 @@ export async function share(projectId, email) {
   await api('share', { body: { project: projectId, email } });
   await refreshShared();
 }
+// Assistants and connectors (Settings > Connect an assistant). Every signed-in
+// device, assistant token and Claude connector is one token on the server.
+export const tokens = async () => (await api('tokens')).tokens;
+export const newToken = async name => (await api('token', { body: { name } })).token;
+export const revokeToken = async id => api('revoke', { body: { id } });
+
 export async function unshare(projectId, email) {
   await api('unshare', { body: { project: projectId, email } });
   await refreshShared();

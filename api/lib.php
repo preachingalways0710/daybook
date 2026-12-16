@@ -24,8 +24,8 @@ function cors(): void {
   header('Cache-Control: no-store');
 }
 
-function out($data): void { echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); exit; }
-function fail(int $code, string $msg): void { http_response_code($code); out(['error' => $msg]); }
+function out($data): never { echo json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); exit; }
+function fail(int $code, string $msg): never { http_response_code($code); out(['error' => $msg]); }
 
 // PDO that writes the table prefix (config 'prefix', e.g. "daybook_") where SQL says #__
 class DB extends PDO {
@@ -46,9 +46,10 @@ function connect(array $cfg): DB {
   return $db;
 }
 
-// Create the tables the first time (cheap check on every request).
+// Create the tables the first time (cheap check on every request). schema.sql
+// only uses IF NOT EXISTS / INSERT IGNORE, so re-running it adds new tables.
 function ensure_schema(DB $db): void {
-  try { $db->prepare('SELECT 1 FROM #__counter LIMIT 1')->execute(); return; } catch (PDOException $e) {}
+  try { $db->prepare('SELECT 1 FROM #__oauth_refresh LIMIT 1')->execute(); return; } catch (PDOException $e) {}
   $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
   foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $db->exec($q);
 }
@@ -99,15 +100,50 @@ function login(PDO $db, array $in): array {
   return ['token' => new_session($db, $u['id'], (string)($in['label'] ?? '')), 'user' => ['id' => $u['id'], 'email' => $u['email']]];
 }
 
-function auth(PDO $db): array {
+function bearer(): string {
   $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
   if (!$h && function_exists('getallheaders')) { foreach (getallheaders() as $k => $v) if (strtolower($k) === 'authorization') $h = $v; }
-  if (!preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($h), $m)) fail(401, 'Please sign in');
-  $th = hash('sha256', strtolower($m[1]));
+  return preg_match('/^Bearer\s+([a-f0-9]{64})$/i', trim($h), $m) ? strtolower($m[1]) : '';
+}
+
+// The signed-in user for a token, or null. Tokens come from sign-in, from
+// "Connect an assistant" in Settings, or from the Claude connector's OAuth.
+function token_user(PDO $db, string $token): ?array {
+  if ($token === '') return null;
+  $th = hash('sha256', $token);
   $u = one($db, 'SELECT u.id, u.email, s.token_hash FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
-  if (!$u) fail(401, 'Signed out. Please sign in again.');
+  if (!$u) return null;
   $db->prepare('UPDATE #__sessions SET last_used = NOW() WHERE token_hash = ?')->execute([$th]);
   return $u;
+}
+
+function auth(PDO $db): array {
+  $t = bearer();
+  if ($t === '') fail(401, 'Please sign in');
+  return token_user($db, $t) ?? fail(401, 'Signed out. Please sign in again.');
+}
+
+// ---------- assistant tokens (Settings > Connect an assistant) ----------
+// Every token is a row in sessions; `label` says what it is for. Assistant
+// tokens end in "(token)", Claude connector ones in "(connector)".
+function token_list(PDO $db, array $u): array {
+  $st = $db->prepare('SELECT token_hash, label, created_at, last_used FROM #__sessions WHERE user_id = ? ORDER BY created_at DESC');
+  $st->execute([$u['id']]);
+  $out = [];
+  foreach ($st->fetchAll() as $r) $out[] = ['id' => substr($r['token_hash'], 0, 12), 'label' => $r['label'] ?: 'Daybook app', 'created' => $r['created_at'], 'lastUsed' => $r['last_used'], 'current' => $r['token_hash'] === $u['token_hash']];
+  return ['tokens' => $out];
+}
+
+function token_new(PDO $db, array $u, string $name): array {
+  $name = trim(preg_replace('/\s+/', ' ', $name)) ?: 'Assistant';
+  return ['token' => new_session($db, $u['id'], mb_substr($name, 0, 80) . ' (token)')];
+}
+
+function token_revoke(PDO $db, array $u, string $id): array {
+  if (!preg_match('/^[a-f0-9]{12}$/', $id)) fail(400, 'Unknown token');
+  $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND token_hash LIKE ?')->execute([$u['id'], $id . '%']);
+  $db->prepare('DELETE FROM #__oauth_refresh WHERE user_id = ? AND session_hash LIKE ?')->execute([$u['id'], $id . '%']);
+  return ['ok' => true];
 }
 
 // ---------- access rules ----------
@@ -163,7 +199,11 @@ function push(PDO $db, array $u, $records): array {
   if (!is_array($records)) fail(400, 'records must be a list');
   if (count($records) > MAX_BATCH) fail(400, 'Send at most ' . MAX_BATCH . ' records at a time');
   $raw = json_decode(file_get_contents('php://input'), false);   // objects keep {} vs []
-  $records = $raw->records;
+  return push_records($db, $u, $raw->records);
+}
+
+// Merge a list of record objects (from the app, the MCP server or a Shortcut).
+function push_records(PDO $db, array $u, array $records): array {
   $changed = 0; $skipped = 0;
   $db->beginTransaction();
   // One push at a time: the counter row lock keeps seq in commit order.
