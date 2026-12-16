@@ -31,3 +31,9 @@ Changes are written with `push_records()` and per-field clocks (device id `serve
 1. New shortcut. Add **Find Reminders** where *Is Not Completed* (optionally *List is Reminders*).
 2. Add **Repeat with Each**. Inside: **Get Contents of URL** as above, with JSON `title` = *Repeat Item › Title* and `notes` = *Repeat Item › Notes*; then **Remove Reminders** (*Repeat Item*).
 3. Automation tab › **+** › **App** › Reminders › *Is Closed* › **Run Immediately** › this shortcut. Anything you tell Siri to "remind me" lands in Daybook after you next close Reminders.
+
+## Organize (v1.8.0)
+`js/organize.js`: an **Organize** button on Today and Inbox, and a panel that opens by itself on Today once a day until "Done for today". Built-in rules, no AI key, no network:
+- **Top 3 for today:** overdue and near deadlines first, then what is planned for today, then what has waited longest. Buttons: *Do today* / *Put first*.
+- **Tidy up:** Inbox items whose title names a project (*Move*), Inbox items older than 14 days (*Someday* / *Today*), dates 3+ days past (*Today* / *Someday*), Waiting On for 7+ days (*Follow up today*).
+Nothing changes until a button is tapped; each change has Undo. *Skip* hides a suggestion for 7 days (localStorage). Quick capture is untouched.
