@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.13.0';
+export const APP_VERSION = '1.13.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -768,7 +768,8 @@ function settingsView() {
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
 
 // ---------- task sheet ----------
-function openSheet(id, panel = null) {
+function openSheet(id, panel = null, compose = false) {
+  state.compose = compose;
   state.openTask = id; state.sel = id; state.panel = panel;
   renderSheet();
   const d = $('#sheet');
@@ -838,6 +839,33 @@ function renderSheet() {
   const showCl = t.checklist.length || P === 'checklist';
   const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 
+  d.classList.toggle('compose', !!state.compose);
+  if (state.compose) {
+    const lst = p || a;
+    d.innerHTML = `<form method="dialog" class="sh qa">
+      <div class="qa-card">
+        <div class="sh-top">
+          <button class="cb" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
+          <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">
+          <button type="button" class="qa-x" data-act="qa-cancel" aria-label="Discard">${I.x}</button>
+        </div>
+        <textarea class="sh-notes qa-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
+        ${showCl ? `<div class="cl">
+          ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
+          <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
+        </div>` : ''}
+        ${chips.filter(c => !c.includes('data-p="list"')).length ? `<div class="sh-chips">${chips.filter(c => !c.includes('data-p="list"')).join('')}</div>` : ''}
+        ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
+        <div class="qa-tools">${tool('when', I.upcoming, 'When', '')}${tool('tags', I.tag, 'Tags', '')}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}</div>
+      </div>
+      <div class="qa-foot">
+        <button type="button" class="qa-list" data-act="panel" data-p="list">${lst ? (p ? I.project(p.color) : I.area) : I.inbox}<span>${esc(lst ? lst.title || 'Untitled' : 'Inbox')}</span></button>
+        <button class="qa-save" value="close">Save</button>
+      </div>
+    </form>`;
+    autoGrow($('#sheet .qa-notes'));
+    return;
+  }
   d.innerHTML = `<form method="dialog" class="sh">
     <div class="sh-top">
       <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
@@ -1244,6 +1272,7 @@ document.addEventListener('click', async e => {
     case 's-focus': F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); break;
     case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;
+    case 'qa-cancel': S.remove(tid); $('#sheet').close(); break;
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
     case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
@@ -1418,16 +1447,18 @@ function moveSel(dir) {
   const i = ids.indexOf(state.sel);
   select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
 }
+const isPhone = () => matchMedia('(max-width: 760px)').matches;
 function newTodo(extra = {}) {
+  state.compose = isPhone();
   const v = viewData(state.route);
-  if (!v || v.noAdd) { const t = S.create('task', {}); toast('Added to Inbox'); openSheet(t.id); return; }
+  if (!v || v.noAdd) { const t = S.create('task', {}); if (!state.compose) toast('Added to Inbox'); openSheet(t.id, null, state.compose); return; }
   const fields = { ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
   const sel = state.sel && S.get(state.sel);
   if (v.project && sel && sel.projectId === v.project.id && !('headingId' in extra)) { fields.headingId = sel.headingId; fields.order = sel.order + 0.5; }
   if (state.route.name === 'week' && sel && isDated(sel)) fields.when = sel.when;
   const t = S.create('task', fields);
   if (state.route.name === 'anytime') toast('Added to Inbox');
-  openSheet(t.id);
+  openSheet(t.id, null, state.compose);
 }
 // "#word" in a title becomes a tag
 function pullTags(id) {
@@ -1969,7 +2000,7 @@ $('#sheet').addEventListener('close', () => {
   if (a && a.closest('#sheet') && a.dataset.f) a.dispatchEvent(new Event('change', { bubbles: true }));
   const t = S.get(state.openTask);
   if (t && !t.title.trim() && !t.notes.trim() && !t.checklist.length) S.remove(t.id); // drop empty to-dos
-  state.openTask = null; state.panel = null;
+  state.openTask = null; state.panel = null; state.compose = false;
 });
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
