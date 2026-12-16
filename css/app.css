@@ -495,3 +495,7 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 .btn-small.primary { background: #2f6fe4; color: #fff; }
 .btn-small.ghost { background: none; }
 @media (max-width: 760px) { .org-row { flex-direction: column; align-items: flex-start; } }
+.focus-fab { position: fixed; right: 28px; bottom: calc(92px + var(--safe-bottom)); z-index: 30; width: 52px; height: 52px; border-radius: 26px; border: 0; background: #e0464e; color: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(224,70,78,.35); cursor: pointer; }
+.focus-fab svg { width: 24px; height: 24px; }
+.focus-fab.hide { display: none; }
+@media (min-width: 761px) and (hover: hover) { .focus-fab { right: 34px; bottom: calc(80px + var(--safe-bottom)); width: 40px; height: 40px; opacity: .85; } .focus-fab:hover { opacity: 1; } .focus-fab svg { width: 20px; height: 20px; } }
