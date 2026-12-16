@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.20.0';
+export const APP_VERSION = '1.21.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -50,6 +50,7 @@ const I = {
   caret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="#5b6fd6"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   toNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5M9 14h6M12 11l3 3-3 3"/></svg>',
@@ -109,7 +110,18 @@ function parseRoute() {
 
 function go(hash) { location.hash = hash; }
 // #/project/<id>/<taskId> (from a notification) opens that to-do; it may still be on its way from the server.
+// #/open/<taskId> (a reminder) opens it over Today.
+let openPending = null;
+function takeOpenHash() {
+  const m = location.hash.match(/^#\/open\/([^/?]+)/); if (!m) return false;
+  openPending = m[1]; history.replaceState(null, '', '#/today'); return true;
+}
 function openFromHash(tries = 4) {
+  if (openPending) {
+    const t = S.get(openPending);
+    if (t && !t.deleted) { openPending = null; openSheet(t.id); } else if (tries > 0) setTimeout(() => openFromHash(tries - 1), 1500); else openPending = null;
+    return;
+  }
   const [name, pid, tid] = location.hash.replace(/^#\/?/, '').split('/');
   if (name !== 'project' || !tid) return;
   const t = S.get(tid);
@@ -658,6 +670,7 @@ function taskRow(t, ctx) {
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
+  if (t.remindTime && isDated(t) && t.status === 'open') meta.push(`<span class="m-icon m-remind" aria-label="Reminder at ${esc(fmtTime(t.remindTime))}">${I.bell}${esc(fmtTime(t.remindTime))}</span>`);
   if (Team.shared(t.projectId)) {
     const nc = Team.comments(t.id).length;
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
@@ -970,7 +983,7 @@ function renderSheet() {
   const p = projectOf(t), a = !p && t.areaId ? S.get(t.areaId) : null;
   const chip = (k, html, clear = true) => `<span class="sc"><button type="button" class="sc-main${P === k ? ' on' : ''}" data-act="panel" data-p="${k}">${html}</button>${clear ? `<button type="button" class="sc-x" data-act="clear" data-k="${k}" aria-label="Remove">${I.x}</button>` : ''}</span>`;
   const chips = [];
-  if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}`));
+  if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}${t.remindTime && isDated(t) ? ` ${I.bell}${esc(fmtTime(t.remindTime))}` : ''}`));
   if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
   if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
@@ -987,7 +1000,8 @@ function renderSheet() {
       <button type="button" data-act="when" data-v="tomorrow">Tomorrow</button>
       <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
       <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
-    </div>`;
+    </div>
+    <label class="pn-row remind-row">${I.bell}Reminder <input type="time" data-f="remind" value="${esc(t.remindTime || '')}" aria-label="Reminder time">${t.remindTime ? `<button type="button" class="btn-small" data-act="remind-clear">Remove</button>` : ''}</label>`;
   if (P === 'repeat') {
     const r = t.repeat || {}, base = isDated(t) ? t.when : T(), dow = D(base).getDay(), dom = D(base).getDate();
     const pre = (label, val) => `<button type="button" class="${JSON.stringify(r) === JSON.stringify(val) ? 'on' : ''}" data-act="repeat" data-v='${esc(JSON.stringify(val))}'>${label}</button>`;
@@ -1160,9 +1174,27 @@ function spawnRepeat(t) {
   const id = nextIdFor(t, when || deadline);
   if (S.get(id)) { S.update(t.id, { nextId: id }); return null; }
   const n = S.create('task', { id, title: t.title, notes: t.notes, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
-    checklist: t.checklist.map(c => ({ ...c, done: false })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order });
+    checklist: t.checklist.map(c => ({ ...c, done: false })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order, ...(t.remindTime ? { remindTime: t.remindTime, remindBy: t.remindBy } : {}) });
   S.update(t.id, { nextId: n.id });
   return n;
+}
+// ---------- reminders at a set time ----------
+// task.remindTime "HH:MM" on its When date; remindAt is that moment in ms (this device's time zone),
+// which the server uses to send the notification. Moving the date moves the reminder.
+const remindAtFor = (when, hhmm) => { if (!hhmm || !when || when === 'someday') return null; const [h, m] = hhmm.split(':').map(Number); const d = D(when); d.setHours(h, m, 0, 0); return d.getTime(); };
+S.onLocalChange((r, keys) => {
+  if (r.type !== 'task' || !(keys.includes('when') || keys.includes('remindTime'))) return;
+  if (!r.remindTime && !r.remindAt) return;
+  const at = r.status === 'open' || keys.includes('remindTime') ? remindAtFor(r.when, r.remindTime) : r.remindAt;
+  if (at !== (r.remindAt ?? null)) S.update(r.id, { remindAt: at });
+});
+const fmtTime = hhmm => { const [h, m] = hhmm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+function setReminder(tid, hhmm) {
+  const t = S.get(tid); if (!t) return;
+  if (!hhmm) { S.update(tid, { remindTime: null, remindAt: null }); return; }
+  S.update(tid, { remindTime: hhmm, remindBy: Team.me() || null, ...(isDated(t) ? {} : { when: T(), evening: false }) });
+  if (!S.get(tid).remindAt) S.update(tid, { remindAt: remindAtFor(S.get(tid).when, hhmm) });
+  if (Y.user() && pushOk() && !(pushState && pushState.sub)) toast('Turn on notifications in Settings to get reminders on this device');
 }
 // A repeating to-do completed elsewhere (another device, Claude) gets its next copy here.
 // ---------- light / dark ----------
@@ -1648,6 +1680,7 @@ document.addEventListener('click', async e => {
       S.update(tid, { checklist: t.checklist.filter(c => c.id !== el.dataset.cl) }); renderSheet(); break;
     }
     case 'panel': setPanel(el.dataset.p); break;
+    case 'remind-clear': setReminder(tid, ''); renderSheet(); break;
     case 'repeat': {
       const r = JSON.parse(el.dataset.v), t = S.get(tid);
       S.update(tid, { repeat: { ...r, after: !!t.repeat?.after }, ...(isDated(t) ? {} : { when: T() }) });
@@ -1655,7 +1688,7 @@ document.addEventListener('click', async e => {
     }
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
+      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
@@ -2337,6 +2370,7 @@ document.addEventListener('change', async e => {
       S.update(tid, { repeat: r, ...(isDated(t) ? {} : { when: T() }) }); renderSheet();
     }
     else if (f === 'when') { S.update(tid, { when: el.value || null }); state.panel = null; renderSheet(); }
+    else if (f === 'remind') { setReminder(tid, el.value); renderSheet(); }
     else if (f === 'deadline') { S.update(tid, { deadline: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'headingId') S.update(tid, { headingId: el.value || null });
     else if (f === 'list') {
@@ -2423,7 +2457,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; openFromHash(); });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; takeOpenHash(); state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; openFromHash(); });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
@@ -2457,6 +2491,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.
+takeOpenHash();
 const fromAlert = /^#\/project\/[^/]+\/./.test(location.hash);
 if (!fromAlert && !location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
 sessionStorage.setItem('daybook-session', '1');
