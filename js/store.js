@@ -1,6 +1,6 @@
 // Daybook data layer.
 //
-// Every object (task, project, area, heading, tag, note) is a "record" in one
+// Every object (task, project, area, heading, tag, note, folder) is a "record" in one
 // IndexedDB store. Records are built to sync later (step 2):
 //   - ids are random UUIDs, so two devices never collide
 //   - every field change stamps clock[field] with a timestamp, so a sync
@@ -99,7 +99,8 @@ const DEFAULTS = {
   heading: { title: '', projectId: null, order: 0 },
   tag: { title: '', order: 0 },
   // Markdown note, filed under a project or area (or neither), optionally linked to a to-do.
-  note: { title: '', body: '', projectId: null, areaId: null, taskId: null, pinned: false, order: 0 },
+  note: { title: '', body: '', folderId: null, projectId: null, areaId: null, taskId: null, pinned: false, order: 0 },
+  folder: { title: '', order: 0 },   // a notes folder (Notes tab), separate from projects
 };
 
 export function create(type, fields = {}) {
@@ -146,6 +147,9 @@ export function remove(id) {
   }
   if (rec.type === 'heading') {
     for (const r of records.values()) if (!r.deleted && r.headingId === id) update(r.id, { headingId: null });
+  }
+  if (rec.type === 'folder') {
+    for (const r of records.values()) if (!r.deleted && r.folderId === id) update(r.id, { folderId: null });
   }
   if (rec.type === 'tag') {
     for (const r of records.values()) if (!r.deleted && r.tagIds && r.tagIds.includes(id)) update(r.id, { tagIds: r.tagIds.filter(x => x !== id) });

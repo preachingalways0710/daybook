@@ -2,7 +2,7 @@ import * as S from './store.js';
 import * as N from './notes.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.3.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -439,7 +439,7 @@ function notesMain(r) {
 function refreshNoteList() {
   const box = $('#n-list'); if (!box) return;
   const key = state.route.id || 'all', q = state.noteQuery.trim();
-  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel: state.noteSel, showFolder: !!q || !key.startsWith('project:'), q, key });
+  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel: state.noteSel, showFolder: !!q || !key.startsWith('folder:'), q, key });
 }
 function newNote(fields = {}) {
   const key = state.route.name === 'notes' ? state.route.id : state.route.name === 'project' ? 'project:' + state.route.id : state.route.name === 'area' ? 'area:' + state.route.id : null;
@@ -461,6 +461,24 @@ function saveNoteBody(now) {
   const id = state.route.id, val = ta.value;
   const run = () => S.update(id, { body: val });
   if (now) run(); else noteSaveTimer = setTimeout(run, 400);
+}
+async function newFolder(open = true) {
+  const r = await ask({ title: 'New folder', fields: [{ name: 'name', placeholder: 'Folder name' }], ok: 'Create' });
+  if (!r || !r.name.trim()) return null;
+  const f = S.create('folder', { title: r.name.trim() });
+  if (open) go('#/notes/folder:' + f.id);
+  return f;
+}
+async function folderMenu() {
+  const f = S.get(state.route.id.slice(7)); if (!f) return;
+  const n = S.list('note', x => x.folderId === f.id).length;
+  const r = await ask({ title: f.title || 'New Folder', fields: [{ type: 'choice', stack: true, options: [{ value: 'note', label: 'New note in this folder' }, { value: 'delete', label: 'Delete folder' }] }] });
+  if (!r) return;
+  if (r.value === 'note') newNote();
+  if (r.value === 'delete') {
+    if (n && !(await ask({ title: `Delete folder "${f.title || 'New Folder'}"?`, extra: `<p class="muted">Its ${n} note${n > 1 ? 's are' : ' is'} kept and stay in All Notes.</p>`, ok: 'Delete', danger: true }))) return;
+    S.remove(f.id); go('#/notes');
+  }
 }
 function deleteNote(id) {
   const n = S.get(id); if (!n) return;
@@ -651,7 +669,7 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
       ${fields.map(f => f.type === 'date' ? `<input type="date" name="${f.name}" value="${esc(f.value || '')}" aria-label="${esc(f.name)}">` : f.type === 'choice'
         ? `<div class="pr-choice${f.stack ? ' stack' : ''}">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
         : `<input name="${f.name}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" aria-label="${esc(f.placeholder || f.name)}">`).join('')}
-      <div class="pr-foot">${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}</div>
+      <div class="pr-foot">${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}</div>
     </form>`;
     d.onclose = () => {
       const val = d.returnValue;
@@ -826,6 +844,8 @@ document.addEventListener('click', async e => {
     // notes
     case 'mode': switchMode(el.dataset.mode); break;
     case 'new-note': newNote(); break;
+    case 'new-folder': newFolder(); break;
+    case 'folder-menu': folderMenu(); break;
     case 'note-edit': if (!e.target.closest('a, [data-act="md-check"]')) editNote(); break;
     case 'md-check': { e.stopPropagation(); const n = S.get(state.route.id); S.update(n.id, { body: N.toggleCheck(n.body, +el.dataset.line) }); break; }
     case 'note-pin': { const n = S.get(state.route.id); S.update(n.id, { pinned: !n.pinned }); break; }
@@ -924,7 +944,8 @@ function selectNote(id) {
 function notesKey(e) {
   const k = e.key, r = state.route.name;
   if (k === 'g' || (gPending && Date.now() - gPending < 1200)) return false;
-  if (k === 'n' || k === 'N') { e.preventDefault(); newNote(); return true; }
+  if (k === 'N') { e.preventDefault(); newFolder(); return true; }
+  if (k === 'n') { e.preventDefault(); newNote(); return true; }
   if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { const s = $('[data-note-search]'); if (s) { e.preventDefault(); s.focus(); s.select(); return true; } if (r === 'note') { e.preventDefault(); go(state.lastNotesList || '#/notes'); setTimeout(() => $('[data-note-search]')?.focus(), 30); return true; } }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
   if (r === 'note') {
@@ -951,7 +972,7 @@ const SHORTCUTS = [
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
-  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
+  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
   ['Help', [['?', 'This list']]],
 ];
@@ -1125,6 +1146,26 @@ document.addEventListener('drop', e => {
   }
 });
 
+// ---------- drag notes onto a notes folder (sidebar) ----------
+document.addEventListener('dragstart', e => {
+  const r = e.target.closest && e.target.closest('#main .note-row');
+  if (r) { e.dataTransfer.setData('text/x-daybook-note', r.dataset.nid); e.dataTransfer.effectAllowed = 'move'; }
+});
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/x-daybook-note')) return;
+  const t = e.target.closest && e.target.closest('[data-drop-folder]'); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on').forEach(x => x !== t && x.classList.remove('drop-on'));
+  t.classList.add('drop-on');
+});
+document.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/x-daybook-note');
+  const t = e.target.closest && e.target.closest('[data-drop-folder]');
+  if (!id || !t) return;
+  e.preventDefault(); t.classList.remove('drop-on');
+  S.update(id, { folderId: t.dataset.dropFolder }); toast(`Moved to ${S.get(t.dataset.dropFolder).title || 'folder'}`);
+});
+
 // ---------- drag projects between areas (sidebar) ----------
 document.addEventListener('dragstart', e => {
   const p = e.target.closest && e.target.closest('[data-proj]');
@@ -1195,7 +1236,13 @@ document.addEventListener('change', async e => {
     const t = S.get(tid);
     S.update(tid, { checklist: t.checklist.map(c => c.id === el.dataset.clTitle ? { ...c, title: el.value } : c) }); return;
   }
-  if (el.matches('[data-note-folder]')) { S.update(state.route.id, N.folderFields(el.value)); el.blur(); return; }
+  if (el.matches('[data-note-folder]')) {
+    const id = state.route.id;
+    if (el.value === '__new') { const f = await newFolder(false); S.update(id, { folderId: f ? f.id : S.get(id).folderId }); renderMain(); return; }
+    S.update(id, { folderId: el.value || null }); el.blur(); return;
+  }
+  if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
+  if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
