@@ -1,0 +1,17 @@
+<?php
+// Sends due reminders. Run every minute by the host's cron:
+//   php /path/to/todo/api/cron.php
+// or over the web: cron.php?key=<the cron_key setting>  (made on first run, see Settings on the server).
+declare(strict_types=1);
+require __DIR__ . '/lib.php';
+require __DIR__ . '/daybook.php';
+require __DIR__ . '/webpush.php';
+
+$cfg = require __DIR__ . '/config.php';
+$db = connect($cfg);
+if (PHP_SAPI !== 'cli') {
+  $key = setting($db, 'cron_key');
+  if (!$key || !hash_equals($key, (string)($_GET['key'] ?? ''))) { http_response_code(403); exit('Forbidden'); }
+}
+$n = send_due_reminders($db, true);
+if (PHP_SAPI !== 'cli') { header('Content-Type: application/json'); echo json_encode(['sent' => $n]); }

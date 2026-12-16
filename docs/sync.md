@@ -22,3 +22,6 @@ In a shared project each to-do can be **assigned** to a person (person button in
 
 ## Deploying the API
 Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `public_html/todo/api/`. `api/config.php` (not in git) holds the database settings; `api/setup.php` can write it from a form if needed. Tables are created on the first request.
+
+## Reminders (v1.21.0)
+A to-do's `remindTime` ("HH:MM") sits on its When date; the app keeps `remindAt` (ms, the device's time zone) in step and `remindBy` (who set it). `send_due_reminders()` in `api/webpush.php` sends one push per reminder (table `#__reminders_sent`), for reminders due in the last 3 hours, to `remindBy` or the owner. It runs from the host's cron every minute (`php …/todo/api/cron.php`, set in hPanel › Advanced › Cron Jobs), and at most once a minute after any API request as a backup. Tapping the notification opens `#/open/<taskId>`.

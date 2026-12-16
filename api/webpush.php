@@ -216,11 +216,39 @@ function send_direct_alerts(PDO $db): void {
     push_to_user($db, $usr['id'], ['title' => $ptitle, 'body' => $d['text'], 'url' => '#/project/' . $d['project'] . ($d['task'] ? '/' . $d['task'] : ''), 'tag' => $d['kind'] . '-' . $d['task']], 'mentions');
   }
 }
+// ---------- reminders at a set time ----------
+// A to-do with remindAt (ms) in the past few hours, still open, gets one notification to
+// whoever set it (remindBy) or its owner. Runs from cron.php every minute, and at most once a
+// minute after API requests as a backup. #__reminders_sent makes sure each one goes out once.
+function send_due_reminders(PDO $db, bool $force = false): int {
+  $now = (int)(microtime(true) * 1000);
+  if (!$force) {
+    $last = (int)(setting($db, 'reminders_last') ?? 0);
+    if ($now - $last < 55000) return 0;
+  }
+  $db->prepare('REPLACE INTO #__settings (name, value) VALUES (?, ?)')->execute(['reminders_last', (string)$now]);
+  $db->exec('CREATE TABLE IF NOT EXISTS #__reminders_sent (task_id VARCHAR(64) NOT NULL, remind_at BIGINT NOT NULL, sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (task_id, remind_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+  $st = $db->prepare("SELECT id, owner_id, data FROM #__records WHERE type = 'task' AND data LIKE ?"); $st->execute(['%"remindAt":1%']);
+  $sent = 0;
+  foreach ($st->fetchAll() as $row) {
+    $t = json_decode($row['data']); if (!$t) continue;
+    $at = (int)($t->remindAt ?? 0);
+    if (!empty($t->deleted) || ($t->status ?? 'open') !== 'open' || $at > $now || $at < $now - 3 * 3600000) continue;
+    $ins = $db->prepare('INSERT IGNORE INTO #__reminders_sent (task_id, remind_at) VALUES (?, ?)'); $ins->execute([$row['id'], $at]);
+    if ($ins->rowCount() !== 1) continue;
+    $uid = $row['owner_id'];
+    if (!empty($t->remindBy)) { $by = one($db, 'SELECT id FROM #__users WHERE email = ?', [(string)$t->remindBy]); if ($by) $uid = $by['id']; }
+    $sent += push_to_user($db, $uid, ['title' => 'Reminder', 'body' => (string)($t->title ?? '') ?: 'A to-do', 'url' => '#/open/' . $row['id'], 'tag' => 'rem-' . $row['id']]);
+  }
+  return $sent;
+}
+
 // Send after the reply has reached the app, so syncing never waits on Apple or Google.
 register_shutdown_function(function () {
-  if ((empty($GLOBALS['daybook_changes']) && empty($GLOBALS['daybook_direct'])) || empty($GLOBALS['daybook_db'])) return;
+  if (empty($GLOBALS['daybook_db']) || PHP_SAPI === 'cli') return;
   if (function_exists('litespeed_finish_request')) litespeed_finish_request();
   elseif (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+  try { send_due_reminders($GLOBALS['daybook_db']); } catch (Throwable $e) { error_log('daybook reminders: ' . $e->getMessage()); }
   try { send_direct_alerts($GLOBALS['daybook_db']); } catch (Throwable $e) { error_log('daybook mentions: ' . $e->getMessage()); }
   try { send_shared_alerts($GLOBALS['daybook_db']); } catch (Throwable $e) { error_log('daybook alerts: ' . $e->getMessage()); }
 });
