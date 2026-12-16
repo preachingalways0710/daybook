@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '1.9.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -337,6 +337,30 @@ function assistantCard() {
     ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
   </section>`;
 }
+// ---------- People: who may create an account (owner only) ----------
+let peopleCache = null, peopleLoading = false, notOwner = false;
+function peopleCard() {
+  if (!Y.configured() || !Y.user()) { peopleCache = null; notOwner = false; return ''; }
+  if (notOwner) return '';
+  if (!peopleCache) { loadPeople(); return ''; }
+  const P = peopleCache;
+  return `<section class="card">
+    <h2>People</h2>
+    <p>Add someone's email so they can create their own Daybook account, without sharing a project first. They see only what you share with them.</p>
+    <form class="row" data-act="people-add"><input name="email" type="email" placeholder="Their email" aria-label="Email to allow"><button class="btn">Allow</button></form>
+    ${P.allowed.map(a => `<div class="tok-row"><span><b>${esc(a.email)}</b><br><span class="muted small">${a.joined ? 'Has an account' : 'Can sign up'}</span></span><button class="btn-small" data-act="people-remove" data-email="${esc(a.email)}">Remove</button></div>`).join('')}
+    <label class="chk"><input type="checkbox" data-act="people-open"${P.open ? ' checked' : ''}> Allow anyone to sign up</label>
+    <p class="muted small">Leave this off. Anyone who finds the link could make an account on your server (they still can't see your to-dos).</p>
+  </section>`;
+}
+async function loadPeople(body) {
+  if (peopleLoading && !body) return; peopleLoading = true;
+  try { peopleCache = await Y.peopleAdmin(body); }
+  catch (err) { if (/owner/i.test(err.message)) notOwner = true; else if (body) toast(err.message); }
+  peopleLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
+}
+
 async function loadTokens() {
   if (tokenLoading) return; tokenLoading = true;
   try { tokenCache = await Y.tokens(); } catch { tokenCache = []; }
@@ -685,6 +709,7 @@ function settingsView() {
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
     ${syncCard()}
+    ${peopleCard()}
     ${assistantCard()}
     <section class="card">
       <h2>Backup</h2>
@@ -961,6 +986,7 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
+    case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; renderMain(); break;
     case 'org-done': O.doneForToday(); state.orgOpen = false; renderMain(); break;
@@ -1107,6 +1133,10 @@ document.addEventListener('submit', e => {
   if (f.dataset.act === 'sync-auth') {
     e.preventDefault();
     syncAuth(f, e.submitter?.value || 'in');
+  }
+  if (f.dataset.act === 'people-add') {
+    e.preventDefault();
+    const email = f.email.value.trim(); if (email) loadPeople({ do: 'allow', email }).then(() => toast(`${email} can sign up now`));
   }
   if (f.dataset.act === 'add-tag') {
     e.preventDefault();
@@ -1493,6 +1523,7 @@ document.addEventListener('change', async e => {
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
+  if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
