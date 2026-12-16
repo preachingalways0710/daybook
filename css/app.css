@@ -850,3 +850,22 @@ body.picking .fab { display: none; }
 .pal.on { border-color: var(--ink2); box-shadow: inset 0 0 0 1px var(--ink2); color: var(--ink); }
 .pal-dots { display: flex; gap: 4px; }
 .pal-dots i { width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
+
+/* Sidebar icon colors (Settings › Appearance › Sidebar icons) */
+:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-week: #b9a3ee; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
+:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-week: #5b2fa8; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
+:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-week: #7d6a8f; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
+:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-week: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
+:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-week: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
+:root[data-icons="mono"] .sidebar { --ic-today: var(--ink2); }
+.ap-h { margin: 16px 0 0; color: var(--ink2); font-weight: 600; }
+.ap-h:first-of-type { margin-top: 14px; }
+/* The Timer tab takes the palette's deep color, like the sidebar */
+:root[data-palette="forest"] .main:has(.timer-view) { background: #152e29; --ink: #fffdf0; --ink2: #dbe8ca; --ink3: #dbe8ca; --line: #456054; --hover: #2b443b; --card: #2b443b; }
+:root[data-palette="navy"] .main:has(.timer-view) { background: #242b57; --ink: #ecf0ff; --ink2: #dce4ff; --ink3: #dce4ff; --line: #596595; --hover: #303d76; --card: #303d76; }
+:root[data-palette="plum"] .main:has(.timer-view) { background: #37263d; --ink: #fff0fb; --ink2: #f2dcf5; --ink3: #f2dcf5; --line: #7f5c80; --hover: #543654; --card: #543654; }
+:root[data-palette="terracotta"] .main:has(.timer-view) { background: #512d25; --ink: #fff4ed; --ink2: #ffe3d1; --ink3: #ffe3d1; --line: #986958; --hover: #6c3d30; --card: #6c3d30; }
+:root[data-palette="graphite"] .main:has(.timer-view) { background: #252c33; --ink: #fbf6e6; --ink2: #f7e9b5; --ink3: #f7e9b5; --line: #66747f; --hover: #343e46; --card: #343e46; }
+:root[data-palette] .timer-view .fv-lens button.on { background: var(--ink); color: var(--card); }
+:root[data-palette] .timer-view a.back { color: var(--ink2); }
+:root[data-palette] .main:has(.timer-view) { color: var(--ink); }
