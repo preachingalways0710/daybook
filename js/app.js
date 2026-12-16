@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.9.1';
+export const APP_VERSION = '1.10.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -215,6 +215,7 @@ function render() {
   const narrow = matchMedia('(max-width: 760px)').matches;
   const rn = state.route.name;
   if (NOTE_ROUTES.includes(rn)) { state.mode = 'notes'; state.lastNotes = location.hash; }
+  else if (rn === 'timer') state.mode = 'timer';
   else if (rn !== 'home' && rn !== 'settings') { state.mode = 'tasks'; state.lastTasks = location.hash; }
   if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : { name: 'today', id: null };
   $('#app').classList.toggle('on-home', state.route.name === 'home');
@@ -234,7 +235,8 @@ function renderSidebar() {
   const brand = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
-    <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button></div>`;
+    <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
+    <button role="tab" id="timer-tab" data-act="mode" data-mode="timer" aria-selected="${state.mode === 'timer'}" title="Focus timer (F)">${F.tabLabel()}</button></div>`;
   if (state.mode === 'notes') {
     $('#sidebar').innerHTML = N.sidebar({ route: state.route, esc, navItem, I, pie, brand, switcher }) + sideFoot();
     return;
@@ -532,6 +534,7 @@ function renderMain() {
   const main = $('#main');
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = settingsView(); return; }
+  if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
   if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   const v = viewData(r);
@@ -699,8 +702,8 @@ function turnIntoNote(tid) {
 function switchMode(mode) {
   if (mode === state.mode && !matchMedia('(max-width: 760px)').matches) return;
   state.mode = mode;
-  if (matchMedia('(max-width: 760px)').matches && state.route.name === 'home') { render(); return; }
-  go(mode === 'notes' ? state.lastNotes : state.lastTasks);
+  if (mode !== 'timer' && matchMedia('(max-width: 760px)').matches && state.route.name === 'home') { render(); return; }
+  go(mode === 'timer' ? '#/timer' : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
 function settingsView() {
@@ -742,7 +745,7 @@ function settingsView() {
       <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
-    <p class="muted small">Daybook v${APP_VERSION}</p>
+    <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
   </div>`;
 }
 
@@ -987,6 +990,8 @@ document.addEventListener('click', async e => {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
     case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
+    case 'check-update': checkForUpdate(true); break;
+    case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; renderMain(); break;
     case 'org-done': O.doneForToday(); state.orgOpen = false; renderMain(); break;
@@ -1085,7 +1090,7 @@ document.addEventListener('click', async e => {
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
-    case 's-focus': F.start(tid); $('#sheet').close(); break;
+    case 's-focus': F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); break;
     case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
@@ -1588,14 +1593,45 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
-F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : null), icon: I.timer, openTask: id => { if (S.get(id)) openSheet(id); } });
+F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
+  openTask: id => { if (S.get(id)) openSheet(id); },
+  tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
 if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
 Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
 if (authRedirect?.error) toast(authRedirect.error);
 else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------- updates ----------
+// Home-screen apps (iPhone, Mac Dock) can keep an old copy open for days.
+// When the app opens or comes back to the front, ask the server which version
+// is live; if it is newer, show a banner that reloads into it.
+let swReg = null;
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+async function liveVersion() {
+  const res = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
+  const m = (await res.text()).match(/daybook-([\d.]+)/);
+  return m ? m[1] : null;
+}
+async function checkForUpdate(manual = false) {
+  try {
+    const v = await liveVersion();
+    if (v && v !== APP_VERSION) showUpdate(v);
+    else if (manual) toast(`You have the latest version (v${APP_VERSION})`);
+  } catch { if (manual) toast('Could not check. Are you online?'); }
+}
+function showUpdate(v) {
+  let b = $('#update-bar');
+  if (!b) { b = document.createElement('div'); b.id = 'update-bar'; b.className = 'update-bar'; document.body.appendChild(b); }
+  b.innerHTML = `<span>Daybook v${esc(v)} is ready.</span><button class="btn primary" data-act="do-update">Update now</button>`;
+}
+async function doUpdate() {
+  try { if (swReg) await swReg.update(); } catch {}
+  location.reload();
+}
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+setInterval(() => { if (!document.hidden) checkForUpdate(); }, 30 * 60000);
 
 // Exposed for debugging and, later, for automation.
 window.daybook = S;
