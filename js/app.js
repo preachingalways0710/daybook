@@ -745,7 +745,7 @@ function settingsView() {
       <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
-    <p class="muted small">Daybook v${APP_VERSION}</p>
+    <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
   </div>`;
 }
 
@@ -990,6 +990,8 @@ document.addEventListener('click', async e => {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
     case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
+    case 'check-update': checkForUpdate(true); break;
+    case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; renderMain(); break;
     case 'org-done': O.doneForToday(); state.orgOpen = false; renderMain(); break;
@@ -1600,7 +1602,36 @@ Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typi
 render();
 if (authRedirect?.error) toast(authRedirect.error);
 else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// ---------- updates ----------
+// Home-screen apps (iPhone, Mac Dock) can keep an old copy open for days.
+// When the app opens or comes back to the front, ask the server which version
+// is live; if it is newer, show a banner that reloads into it.
+let swReg = null;
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+async function liveVersion() {
+  const res = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
+  const m = (await res.text()).match(/daybook-([\d.]+)/);
+  return m ? m[1] : null;
+}
+async function checkForUpdate(manual = false) {
+  try {
+    const v = await liveVersion();
+    if (v && v !== APP_VERSION) showUpdate(v);
+    else if (manual) toast(`You have the latest version (v${APP_VERSION})`);
+  } catch { if (manual) toast('Could not check. Are you online?'); }
+}
+function showUpdate(v) {
+  let b = $('#update-bar');
+  if (!b) { b = document.createElement('div'); b.id = 'update-bar'; b.className = 'update-bar'; document.body.appendChild(b); }
+  b.innerHTML = `<span>Daybook v${esc(v)} is ready.</span><button class="btn primary" data-act="do-update">Update now</button>`;
+}
+async function doUpdate() {
+  try { if (swReg) await swReg.update(); } catch {}
+  location.reload();
+}
+checkForUpdate();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+setInterval(() => { if (!document.hidden) checkForUpdate(); }, 30 * 60000);
 
 // Exposed for debugging and, later, for automation.
 window.daybook = S;
