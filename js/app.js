@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.16.1';
+export const APP_VERSION = '1.16.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -252,7 +252,7 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</span>
-    <span class="brand-tools"><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
+    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="Light or dark (now ${prefs.theme || 'auto'})" title="Light / Dark / Auto (now ${prefs.theme || 'auto'})">${prefs.theme === 'dark' ? I.moon : prefs.theme === 'light' ? I.sun : I.sunmoon}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
@@ -477,7 +477,6 @@ function sideFoot() {
   return `<div class="flex"></div><div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
-    <button class="btn-ghost icon-only" data-act="theme-cycle" aria-label="Light or dark (now ${prefs.theme || 'auto'})" title="Light / Dark / Auto (now ${prefs.theme || 'auto'})">${prefs.theme === 'dark' ? I.moon : prefs.theme === 'light' ? I.sun : I.sunmoon}</button>
   </div>`;
 }
 
