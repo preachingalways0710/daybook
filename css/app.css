@@ -499,3 +499,5 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 .focus-fab svg { width: 24px; height: 24px; }
 .focus-fab.hide { display: none; }
 @media (min-width: 761px) and (hover: hover) { .focus-fab { right: 34px; bottom: calc(80px + var(--safe-bottom)); width: 40px; height: 40px; opacity: .85; } .focus-fab:hover { opacity: 1; } .focus-fab svg { width: 20px; height: 20px; } }
+.invite-note { background: #eef3fd; border-radius: 8px; padding: 8px 10px; color: var(--ink) !important; }
+#sidebar [data-proj] { -webkit-touch-callout: none; }

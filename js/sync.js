@@ -55,7 +55,7 @@ export async function signIn(email, password) {
 }
 
 export async function signUp(email, password) {
-  const d = await api('signup', { body: { email: email.trim(), password, label: deviceLabel() } });
+  const d = await api('signup', { body: { email: email.trim(), password, label: deviceLabel(), invite: pendingInvite() || undefined } });
   saveSession({ token: d.token, user: d.user });
   return 'signed-in';
 }
@@ -133,6 +133,21 @@ export async function init() {
 }
 
 // ---------- sharing ----------
+// Invite links: #/join/<code> opens Daybook, keeps the code until the person is signed in, then joins.
+export const pendingInvite = () => localStorage.getItem('daybook-invite') || '';
+export const setPendingInvite = code => code ? localStorage.setItem('daybook-invite', code) : localStorage.removeItem('daybook-invite');
+export async function inviteLink(projectId) {
+  await syncNow();   // the project must be on the server first
+  const { code } = await api('invite', { body: { project: projectId } });
+  return location.origin + location.pathname + '#/join/' + code;
+}
+export async function join(code) {
+  const d = await api('join', { body: { code } });
+  setPendingInvite('');
+  await syncNow();
+  return d;
+}
+
 // Shared projects and their people ({projectId: [ownerEmail, ...members]}), kept for offline use.
 let shared = {};
 try { shared = JSON.parse(localStorage.getItem('daybook-shared') || '{}'); } catch {}

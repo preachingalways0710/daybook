@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.8.1';
+export const APP_VERSION = '1.9.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -288,7 +288,7 @@ function syncCard() {
   if (!Y.configured()) return `<section class="card"><h2>Sync</h2><p>Sync between your devices is being set up. Until then, tasks live only on this device.</p></section>`;
   const u = Y.user();
   if (!u) return `<section class="card"><h2>Sync</h2>
-      <p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>
+      ${Y.pendingInvite() ? '<p class="invite-note">You have been invited to a shared project. Create an account (or sign in) to join it.</p>' : '<p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>'}
       <form class="sync-form" data-act="sync-auth">
         <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
         <input name="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
@@ -299,7 +299,7 @@ function syncCard() {
     <p>Signed in as <b>${esc(u.email)}</b>.</p>
     <p class="sync-status ${st.state}">${esc(syncText())}</p>
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
-    <p class="muted small">Share a project from its ••• menu. People you invite see only that project.</p></section>`;
+    <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
 }
 // ---------- Organize (suggestions you accept or skip; see js/organize.js) ----------
 let orgList = [];
@@ -366,8 +366,14 @@ async function syncAuth(form, mode) {
     await afterSignIn();
   } catch (err) { toast(err.message); }
 }
+async function joinPending() {
+  const code = Y.pendingInvite(); if (!code || !Y.user()) return;
+  try { const d = await Y.join(code); toast(`You joined "${d.title || 'a shared project'}"`); if (d.project) go('#/project/' + d.project); }
+  catch (err) { Y.setPendingInvite(''); toast(err.message); }
+}
 async function afterSignIn() {
   render();
+  if (Y.pendingInvite()) { if (await Y.needsFirstSync()) await Y.firstSync({ removeSamples: true }); return joinPending(); }
   if (!(await Y.needsFirstSync())) { Y.syncNow(); return; }
   const n = S.count();
   const hasSamples = S.list('project', p => p.title === 'Welcome to Daybook' && p.id[14] !== '5').length > 0;
@@ -383,16 +389,32 @@ async function afterSignIn() {
   const st = Y.getStatus();
   toast(st.state === 'ok' ? 'Sync is on' : syncText());
 }
+async function sendInviteLink(p) {
+  let url;
+  try { url = await Y.inviteLink(p.id); } catch (err) { toast(err.message); return; }
+  const canShare = !!navigator.share;
+  const r = await ask({ title: 'Invite link', info: false, ok: 'Close',
+    extra: `<p class="muted">Anyone with this link can join "${esc(p.title || 'this project')}" for the next 30 days.</p><p><code class="tok">${esc(url)}</code></p>`,
+    fields: [{ type: 'choice', options: [...(canShare ? [{ value: 'share', label: 'Share…', primary: true }] : []), { value: 'copy', label: 'Copy link', primary: !canShare }] }] });
+  if (!r) return;
+  const text = `Join "${p.title || 'my project'}" in Daybook`;
+  if (r.value === 'share') { try { await navigator.share({ title: text, text, url }); } catch (err) { if (err.name !== 'AbortError') copyText(url); } }
+  else copyText(url);
+}
+function copyText(t) { navigator.clipboard.writeText(t).then(() => toast('Link copied'), () => toast('Could not copy')); }
+
 async function shareProject(p) {
   if (!Y.configured() || !Y.user()) { await ask({ title: 'Share project', extra: '<p>Sign in under Settings › Sync first. Then you can invite someone by email.</p>', ok: 'OK', info: true }); return; }
   let list = [];
   try { list = await Y.members(p.id); } catch (err) { toast(err.message); return; }
   const r = await ask({ title: `Share "${p.title || 'New Project'}"`,
-    extra: `<p class="muted">They sign in to Daybook with this email and see only this project and its to-dos.</p>
+    extra: `<div class="pr-choice stack"><button value="link" class="btn primary">Send an invite link…</button></div>
+      <p class="muted">Share a link by AirDrop, WhatsApp, Messages or email, or invite an email address below. They see only this project and its to-dos.</p>
       ${list.length ? `<div class="pr-choice stack">${list.map(m => `<button value="rm:${esc(m.email)}" class="btn">${esc(m.email)} · Remove</button>`).join('')}</div>` : ''}`,
     fields: [{ name: 'email', placeholder: 'Email to invite' }], ok: 'Invite' });
   if (!r) return;
   try {
+    if (r.value === 'link') return sendInviteLink(p);
     if (r.value.startsWith('rm:')) { await Y.unshare(p.id, r.value.slice(3)); toast('Removed'); return shareProject(p); }
     const email = (r.email || '').trim();
     if (!/^\S+@\S+\.\S+$/.test(email)) { toast('Enter an email address'); return; }
@@ -1302,6 +1324,21 @@ document.addEventListener('keydown', e => {
   }
 });
 
+// ---------- right-click or long-press a project in the sidebar: Share ----------
+document.addEventListener('contextmenu', e => {
+  const a = e.target.closest('#sidebar [data-proj]'); if (!a) return;
+  e.preventDefault(); const p = S.get(a.dataset.proj); if (p) shareProject(p);
+});
+let pressTimer = null, pressXY = null, pressFired = false;
+document.addEventListener('pointerdown', e => {
+  const a = e.target.closest('#sidebar [data-proj]'); if (!a || e.pointerType !== 'touch') return;
+  pressXY = [e.clientX, e.clientY]; pressFired = false;
+  pressTimer = setTimeout(() => { pressFired = true; const p = S.get(a.dataset.proj); if (p) shareProject(p); }, 550);
+});
+document.addEventListener('pointermove', e => { if (pressTimer && Math.hypot(e.clientX - pressXY[0], e.clientY - pressXY[1]) > 8) { clearTimeout(pressTimer); pressTimer = null; } });
+document.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = null; });
+document.addEventListener('click', e => { if (pressFired && e.target.closest('#sidebar [data-proj]')) { e.preventDefault(); e.stopPropagation(); pressFired = false; } }, true);
+
 // ---------- drag to-dos ----------
 document.addEventListener('dragstart', e => {
   const row = e.target.closest && e.target.closest('#main .task');
@@ -1521,11 +1558,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : null), icon: I.timer, openTask: id => { if (S.get(id)) openSheet(id); } });
+if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
 Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
 if (authRedirect?.error) toast(authRedirect.error);
-else if (authRedirect?.ok || (Y.user() && await Y.needsFirstSync())) { go('#/settings'); afterSignIn(); }
+else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Exposed for debugging and, later, for automation.

@@ -69,3 +69,11 @@ CREATE TABLE IF NOT EXISTS #__oauth_refresh (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Invite links: anyone with the code can join that project (for 30 days).
+CREATE TABLE IF NOT EXISTS #__invites (
+  code CHAR(32) NOT NULL PRIMARY KEY,
+  project_id VARCHAR(64) NOT NULL,
+  created_by CHAR(36) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
