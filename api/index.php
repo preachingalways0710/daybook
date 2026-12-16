@@ -15,11 +15,16 @@
 //   GET  members &project=<id>
 //   POST share   {project, email}       owner only
 //   POST unshare {project, email}       owner, or the member leaving
+//   GET  tokens                          signed-in devices, assistants and connectors
+//   POST token   {name}                  new assistant token (shown once)
+//   POST revoke  {id}                    sign one of them out
+//   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
 //
-// The same endpoints are what a Claude connector or Apple Shortcut can use later.
+// The Claude connector (MCP) lives in mcp.php, its sign-in in oauth.php.
 
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
+require __DIR__ . '/daybook.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -36,7 +41,7 @@ try {
   switch ($a) {
     case 'signup': out(signup($db, $in)); break;
     case 'login': out(login($db, $in)); break;
-    case 'logout': $u = auth($db); $db->prepare('DELETE FROM sessions WHERE token_hash = ?')->execute([$u['token_hash']]); out(['ok' => true]); break;
+    case 'logout': $u = auth($db); $db->prepare('DELETE FROM #__sessions WHERE token_hash = ?')->execute([$u['token_hash']]); out(['ok' => true]); break;
     case 'me': $u = auth($db); out(['user' => ['id' => $u['id'], 'email' => $u['email']]]); break;
     case 'push': out(push($db, auth($db), $in['records'] ?? null)); break;
     case 'pull': out(pull($db, auth($db), (int)($_GET['since'] ?? 0))); break;
@@ -44,6 +49,10 @@ try {
     case 'members': out(members($db, auth($db), (string)($_GET['project'] ?? ''))); break;
     case 'share': out(share($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;
     case 'unshare': out(unshare($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;
+    case 'tokens': out(token_list($db, auth($db))); break;
+    case 'token': out(token_new($db, auth($db), (string)($in['name'] ?? ''))); break;
+    case 'revoke': out(token_revoke($db, auth($db), (string)($in['id'] ?? ''))); break;
+    case 'capture': out(capture($db, auth($db), $in)); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {

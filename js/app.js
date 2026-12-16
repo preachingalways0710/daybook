@@ -3,9 +3,10 @@ import * as N from './notes.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
+import { API_URL } from './config.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.7.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -299,6 +300,42 @@ function syncCard() {
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
     <p class="muted small">Share a project from its ••• menu. People you invite see only that project.</p></section>`;
 }
+// ---------- Connect an assistant (Claude connector, Duet, Apple Shortcut) ----------
+const MCP_URL = API_URL.replace(/api\/?$/, 'mcp');
+let tokenCache = null, tokenLoading = false;
+function assistantCard() {
+  if (!Y.configured() || !Y.user()) { tokenCache = null; return ''; }
+  if (!tokenCache) loadTokens();
+  const rows = (tokenCache || []).map(t => `<div class="tok-row"><span><b>${esc(t.label)}</b>${t.current ? ' (this device)' : ''}<br><span class="muted small">Last used ${esc(t.lastUsed ? t.lastUsed.slice(0, 10) : 'never')}</span></span>
+      ${t.current ? '' : `<button class="btn-small" data-act="tok-revoke" data-id="${esc(t.id)}" data-label="${esc(t.label)}">Disconnect</button>`}</div>`).join('');
+  return `<section class="card">
+    <h2>Connect an assistant</h2>
+    <p>Let Claude (and Duet) read, add, complete and reschedule your to-dos and notes. In Claude, add a custom connector with this address, then sign in with your Daybook email and password:</p>
+    <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
+    <p>For an Apple Shortcut or another app, make a personal token:</p>
+    <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
+    <h3 class="small">Devices, assistants and tokens</h3>
+    ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
+  </section>`;
+}
+async function loadTokens() {
+  if (tokenLoading) return; tokenLoading = true;
+  try { tokenCache = await Y.tokens(); } catch { tokenCache = []; }
+  tokenLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
+}
+async function newToken() {
+  const r = await ask({ title: 'New token', extra: '<p class="muted">Name it after what will use it.</p>', fields: [{ name: 'name', placeholder: 'e.g. iPhone Shortcut' }], ok: 'Create' });
+  if (!r) return;
+  try {
+    const tok = await Y.newToken(r.name || 'Shortcut');
+    await ask({ title: 'Your token', info: true, ok: 'Done',
+      extra: `<p>Copy it now. Daybook shows it only once. Anyone with it can change your to-dos, so keep it private.</p>
+        <p><code class="tok">${esc(tok)}</code></p><p><button type="button" class="btn" data-act="copy" data-text="${esc(tok)}">Copy token</button></p>` });
+    tokenCache = null; renderMain();
+  } catch (err) { toast(err.message); }
+}
+
 async function syncAuth(form, mode) {
   const email = form.email.value, password = form.password.value;
   if (!email || password.length < 8) { toast('Enter your email and a password of 8+ characters'); return; }
@@ -605,6 +642,7 @@ function settingsView() {
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
     ${syncCard()}
+    ${assistantCard()}
     <section class="card">
       <h2>Backup</h2>
       <p>Exports everything on this device to a file. Worth doing now and then, and before turning on sync.</p>
@@ -881,6 +919,13 @@ document.addEventListener('click', async e => {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
     case 'sync-now': Y.syncNow(); break;
+    case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
+    case 'tok-new': newToken(); break;
+    case 'tok-revoke':
+      if (await ask({ title: `Disconnect "${el.dataset.label}"?`, extra: '<p class="muted">It can no longer read or change your Daybook. You can connect it again later.</p>', ok: 'Disconnect', danger: true })) {
+        try { await Y.revokeToken(el.dataset.id); tokenCache = null; renderMain(); } catch (err) { toast(err.message); }
+      }
+      break;
     case 'sync-signout': if (await ask({ title: 'Sign out of sync?', extra: '<p class="muted">Your tasks stay on this device. They stop syncing until you sign in again.</p>', ok: 'Sign out' })) { await Y.signOut(); render(); } break;
     case 'area-menu': areaMenu(); break;
     case 'reopen-project': reopenProject(state.route.id); break;

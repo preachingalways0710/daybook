@@ -1,5 +1,5 @@
 # Keep the database settings and schema file private.
-<FilesMatch "^(config\.php|schema\.sql|lib\.php)$">
+<FilesMatch "^(config\.php|schema\.sql|lib\.php|daybook\.php|root\.htaccess)$">
   Require all denied
 </FilesMatch>
 Options -Indexes
