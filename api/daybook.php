@@ -110,6 +110,7 @@ function capture(PDO $db, array $u, array $in): array {
   $f = ['title' => mb_substr($title, 0, 500), 'notes' => mb_substr(trim((string)($in['notes'] ?? '')), 0, 20000)];
   $when = (string)($in['when'] ?? '');
   if (preg_match('/^\d{4}-\d{2}-\d{2}/', $when)) $f['when'] = substr($when, 0, 10);
+  else $f['captured'] = true;   // the app reads typed dates and #tags in the title ("Call Pedro friday #church")
   $t = create_rec($db, $u, 'task', $f);
   return ['ok' => true, 'id' => $t['id'], 'title' => $t['title']];
 }
