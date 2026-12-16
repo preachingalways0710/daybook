@@ -117,7 +117,7 @@ const DEFAULTS = {
     order: 0,
   },
   project: { title: '', notes: '', areaId: null, when: null, deadline: null, tagIds: [], status: 'open', completedAt: null, order: 0, color: '#2f6fe4' },
-  area: { title: '', order: 0 },
+  area: { title: '', order: 0, color: null },
   heading: { title: '', projectId: null, order: 0 },
   tag: { title: '', order: 0 },
   // Markdown note, filed under a project or area (or neither), optionally linked to a to-do.
