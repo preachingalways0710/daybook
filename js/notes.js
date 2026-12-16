@@ -39,9 +39,10 @@ export function notesIn(key) { return S.list('note', folderFilter(key)).sort(byR
 
 // Accent- and case-insensitive search ("cozinha" finds "Cozinha", "forro" finds "fôrro").
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const IMG_MD = /!\[[^\]]*\]\([^)]*\)/g;
 export function search(q) {
   const terms = fold(q).split(/\s+/).filter(Boolean);
-  return S.list('note', n => { const hay = fold(n.title + '\n' + n.body); return terms.every(t => hay.includes(t)); }).sort(byRecent);
+  return S.list('note', n => { const hay = fold(n.title + '\n' + n.body.replace(IMG_MD, '')); return terms.every(t => hay.includes(t)); }).sort(byRecent);
 }
 
 export function noteTitle(n) { return n.title.trim() || n.body.trim().split('\n')[0].replace(/^[#>\-*\s[\]x]+/i, '').slice(0, 80) || 'New Note'; }
@@ -90,63 +91,109 @@ function fmtWhen(ts) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 function snippet(n) {
-  const lines = n.body.split('\n').map(l => l.replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?/g, '').replace(/[*_`~]/g, '').trim()).filter(Boolean);
+  const lines = n.body.replace(IMG_MD, '').split('\n').filter(l => !/^\s*\|?\s*:?-{2,}/.test(l)).map(l => l.replace(/\|/g, ' ')).map(l => l.replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?/g, '').replace(/[*_`~]/g, '').trim()).filter(Boolean);
   if (!n.title.trim()) lines.shift();
   return lines.join(' ').slice(0, 140);
+}
+
+const COMPOSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4H5v15h15v-7"/><path d="M17.5 3.5l3 3L12 15H9v-3z"/></svg>';
+const T_ICONS = {
+  task: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M11 7h10M11 17h10"/></svg>',
+  ul: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>',
+  ol: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 5h1.5v3M3.5 12.5h2.2L3.5 15h2.5" stroke-width="1.4"/></svg>',
+  table: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/></svg>',
+};
+
+function dateGroup(ts) {
+  const d = S.iso(new Date(ts)), t = S.today();
+  if (d === t) return 'Today';
+  if (d === S.addDays(t, -1)) return 'Yesterday';
+  if (d > S.addDays(t, -7)) return 'Previous 7 Days';
+  if (d > S.addDays(t, -30)) return 'Previous 30 Days';
+  const dt = new Date(ts);
+  return dt.getFullYear() === new Date().getFullYear() ? dt.toLocaleDateString([], { month: 'long' }) : String(dt.getFullYear());
 }
 
 export function noteRow(n, { esc, sel, showFolder }) {
   const fo = n.folderId && S.get(n.folderId);
   return `<a class="note-row${sel ? ' sel' : ''}" href="#/note/${n.id}" data-nid="${n.id}">
-    <span class="n-row-title">${n.pinned ? `<span class="n-pin">${PIN_ICON}</span>` : ''}${esc(noteTitle(n))}</span>
-    <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span>${showFolder && fo ? `<span class="n-folder">${esc(fo.title || 'New Folder')}</span>` : ''}<span class="n-snip">${esc(snippet(n))}</span></span>
+    <span class="n-row-title">${esc(noteTitle(n))}</span>
+    <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span><span class="n-snip">${esc(snippet(n)) || 'No additional text'}</span></span>
+    ${showFolder && fo ? `<span class="n-row-folder">${FOLDER_ICON}${esc(fo.title || 'New Folder')}</span>` : ''}
   </a>`;
 }
 
-export function listView({ key, query, sel, esc, I }) {
+export function listRows(notes, { esc, sel, showFolder, q, key }) {
+  if (!notes.length) return `<div class="n-empty-list">${q ? 'No notes match.' : key === 'pinned' ? 'Pin a note to keep it here.' : 'No notes yet. Press N to write one.'}</div>`;
+  const row = n => noteRow(n, { esc, sel: sel === n.id, showFolder });
+  if (q) return notes.map(row).join('');
+  let h = '';
+  const pinned = notes.filter(n => n.pinned);
+  if (pinned.length) h += `<h3 class="n-group">Pinned</h3>${pinned.map(row).join('')}`;
+  let g = null;
+  for (const n of notes.filter(n => !n.pinned)) {
+    const k = dateGroup(n.updatedAt);
+    if (k !== g) { h += `<h3 class="n-group">${esc(k)}</h3>`; g = k; }
+    h += row(n);
+  }
+  return h;
+}
+
+// The Notes page: note list + editor (Mac), or one of them at a time (iPhone).
+export function page({ key, note, query, esc, I, editorHTML }) {
   const q = query.trim();
   const notes = q ? search(q) : notesIn(key);
   const fo = key.startsWith('folder:') && S.get(key.slice(7));
-  return `<div class="view notes">
-    <a class="back" href="#/">${I.back}Notes</a>
-    <header class="v-head"><span class="v-ic">${fo ? FOLDER_ICON : NOTE_ICON}</span>${fo
-      ? `<input class="h1-input" data-folder-title="${fo.id}" value="${esc(fo.title)}" placeholder="New Folder" aria-label="Folder name"><button class="icon-btn more" data-act="folder-menu" aria-label="Folder options" title="Folder options">${I.more}</button>`
-      : `<h1>${esc(folderTitle(key))}</h1>`}</header>
-    <label class="n-search">${SEARCH_ICON}<input type="search" data-note-search value="${esc(query)}" placeholder="Search all notes  ( / )" aria-label="Search notes" autocomplete="off"></label>
-    <div class="n-list" id="n-list">${listRows(notes, { esc, sel, showFolder: !!q || !key.startsWith('folder:'), q, key })}</div>
-    <button class="fab" data-act="new-note" aria-label="New note" title="New note (N)">${I.plus}</button>
-  </div>`;
-}
-export function listRows(notes, { esc, sel, showFolder, q, key }) {
-  if (!notes.length) return `<div class="empty">${NOTE_ICON}<p>${q ? 'No notes match.' : key === 'pinned' ? 'Pin a note to keep it here.' : key.startsWith('folder:') ? 'This folder is empty. Press N to write a note here.' : 'No notes yet. Press N to write one.'}</p></div>`;
-  return notes.map(n => noteRow(n, { esc, sel: sel === n.id, showFolder })).join('');
+  const count = notesIn(key).length;
+  const list = `<section class="n-col-list">
+    <div class="n-list-head">
+      <a class="n-up" href="#/">${I.back}Folders</a>
+      <div class="n-list-title">${fo
+        ? `<input class="n-folder-name" data-folder-title="${fo.id}" value="${esc(fo.title)}" placeholder="New Folder" aria-label="Folder name"><button class="icon-btn" data-act="folder-menu" aria-label="Folder options" title="Folder options">${I.more}</button>`
+        : `<h1>${esc(folderTitle(key))}</h1>`}</div>
+      <span class="n-count">${count} note${count === 1 ? '' : 's'}</span>
+      <button class="icon-btn n-compose" data-act="new-note" aria-label="New note" title="New note (N)">${COMPOSE}</button>
+    </div>
+    <label class="n-search">${SEARCH_ICON}<input type="search" data-note-search value="${esc(query)}" placeholder="Search" aria-label="Search all notes" autocomplete="off"></label>
+    <div class="n-list" id="n-list">${listRows(notes, { esc, sel: note && note.id, showFolder: !!q || !key.startsWith('folder:'), q, key })}</div>
+  </section>`;
+  return `<div class="notes3${note ? ' show-ed' : ''}">${list}<section class="n-col-ed">${note ? editorPane(note, { key, esc, I, editorHTML }) : `<div class="n-none"><p>No note selected</p><button class="btn" data-act="new-note">${COMPOSE}New Note</button></div>`}</section></div>`;
 }
 
-export function editorView({ n, editing, back, esc, linkify, I }) {
+function editorPane(n, { key, esc, I, editorHTML }) {
   const opt = (v, l, on) => `<option value="${v}"${on ? ' selected' : ''}>${esc(l)}</option>`;
-  const fs = folders();
-  const fo = fs.map(f => opt(f.id, f.title || 'New Folder', n.folderId === f.id)).join('');
-  const projs = S.list('project', p => p.status === 'open' || p.id === n.projectId);
-  const po = projs.map(p => opt(p.id, p.title || 'New Project', n.projectId === p.id)).join('');
+  const fo = folders().map(f => opt(f.id, f.title || 'New Folder', n.folderId === f.id)).join('');
+  const po = S.list('project', p => p.status === 'open' || p.id === n.projectId).map(p => opt(p.id, p.title || 'New Project', n.projectId === p.id)).join('');
   const task = n.taskId && S.get(n.taskId);
-  const body = editing
-    ? `<textarea class="n-body" data-note-body placeholder="Start writing…  Markdown works: # heading, - list, - [ ] checkbox, **bold**" aria-label="Note">${esc(n.body)}</textarea>`
-    : n.body.trim()
-      ? `<div class="md" data-act="note-edit" tabindex="0" role="textbox" aria-label="Note, click to edit">${markdown(n.body, { esc, linkify })}</div>`
-      : `<button class="notes-empty n-empty" data-act="note-edit">Start writing…</button>`;
-  return `<div class="view note-page">
-    <a class="n-back" href="${back}">${I.back}${esc(folderTitle(back.split('/')[2] || 'all'))}</a>
-    <input class="h1-input n-title" data-note-title value="${esc(n.title)}" placeholder="Title" aria-label="Note title" autocomplete="off">
-    <div class="n-meta">
-      <label class="n-folder-pick" title="Folder">${FOLDER_ICON}<select data-note-folder aria-label="Folder">${opt('', 'No folder', !n.folderId)}${fo}<option value="__new">New folder…</option></select></label>
-      <label class="n-folder-pick${n.projectId ? '' : ' faint'}" title="Link to a project (optional)">${I.project('#6b7079')}<select data-note-project aria-label="Linked project">${opt('', 'No project link', !n.projectId)}${po}</select></label>
-      ${task ? `<button class="chip n-task" data-act="open-task" data-id="${task.id}" title="Open the linked to-do">${I.list}${esc(task.title || 'To-do')}</button>` : ''}
-      <button class="icon-btn${n.pinned ? ' on' : ''}" data-act="note-pin" aria-label="${n.pinned ? 'Unpin' : 'Pin'}" title="${n.pinned ? 'Unpin' : 'Pin to top'}">${PIN_ICON}</button>
-      <button class="icon-btn" data-act="note-delete" aria-label="Delete note" title="Delete note">${I.trash}</button>
-      <span class="n-edited">Edited ${fmtWhen(n.updatedAt)}</span>
+  const tb = (cmd, icon, label) => `<button type="button" class="ntb" data-fmt="${cmd}" aria-label="${label}" title="${label}">${icon}</button>`;
+  const when = new Date(n.updatedAt).toLocaleString([], { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<div class="n-tools" role="toolbar" aria-label="Formatting">
+      <a class="n-back" href="#/notes${key && key !== 'all' ? '/' + key : ''}">${I.back}${esc(folderTitle(key))}</a>
+      <div class="n-aa-wrap"><button type="button" class="ntb n-aa-btn" data-act="aa" aria-label="Text styles" title="Text styles">Aa</button>
+        <div class="n-aa" hidden>
+          <button type="button" data-fmt="title" class="aa-title">Title</button>
+          <button type="button" data-fmt="h2" class="aa-h">Heading</button>
+          <button type="button" data-fmt="h3" class="aa-sh">Subheading</button>
+          <button type="button" data-fmt="p">Body</button>
+          <button type="button" data-fmt="q" class="aa-q">Quote</button>
+          <div class="aa-row"><button type="button" data-fmt="bold" title="Bold (⌘B)"><b>B</b></button><button type="button" data-fmt="italic" title="Italic (⌘I)"><i>I</i></button><button type="button" data-fmt="strikeThrough" title="Strikethrough"><s>S</s></button></div>
+        </div></div>
+      ${tb('task', T_ICONS.task, 'Checklist (⇧⌘L)')}${tb('ul', T_ICONS.ul, 'Bulleted list (⇧⌘7)')}${tb('ol', T_ICONS.ol, 'Numbered list (⇧⌘9)')}${tb('table', T_ICONS.table, 'Table (⌥⌘T)')}
+      <label class="ntb" title="Add photo" aria-label="Add photo">${T_ICONS.photo}<input type="file" accept="image/*" multiple data-note-photo hidden></label>
+      <span class="flex"></span>
+      <button type="button" class="ntb${n.pinned ? ' on' : ''}" data-act="note-pin" aria-label="${n.pinned ? 'Unpin' : 'Pin'}" title="${n.pinned ? 'Unpin note' : 'Pin note'}">${PIN_ICON}</button>
+      <button type="button" class="ntb" data-act="note-delete" aria-label="Delete note" title="Delete note">${I.trash}</button>
     </div>
-    ${body}
-  </div>`;
+    <div class="n-page">
+      <div class="n-when">${esc(when)}</div>
+      <div class="n-links">
+        <label class="n-pick" title="Folder">${FOLDER_ICON}<select data-note-folder aria-label="Folder">${opt('', 'No folder', !n.folderId)}${fo}<option value="__new">New folder…</option></select></label>
+        <label class="n-pick${n.projectId ? '' : ' faint'}" title="Link to a project (optional)">${I.project('#6b7079')}<select data-note-project aria-label="Linked project">${opt('', 'No project link', !n.projectId)}${po}</select></label>
+        ${task ? `<button class="n-pick n-task" data-act="open-task" data-id="${task.id}" title="Open the linked to-do">${I.list}${esc(task.title || 'To-do')}</button>` : ''}
+      </div>
+      <div class="ned" contenteditable="true" spellcheck="true" data-note-ed="${n.id}" aria-label="Note" role="textbox" aria-multiline="true">${editorHTML(n)}</div>
+    </div>`;
 }
 
 export function sidebar({ route, esc, navItem, I, brand, switcher }) {
@@ -155,7 +202,7 @@ export function sidebar({ route, esc, navItem, I, brand, switcher }) {
   let h = brand + switcher;
   h += navItem('notes', 'All Notes', NOTE_ICON, all.length || '', '#/notes');
   if (all.some(n => n.pinned)) h += navItem('notes/pinned', 'Pinned', `<span class="n-side-pin">${PIN_ICON}</span>`, count('pinned'), '#/notes/pinned');
-  h += `<div class="nav-area-row"><span class="nav-area">Folders</span><button class="area-plus" data-act="new-folder" aria-label="New folder" title="New folder (Shift N)">${I.plus}</button></div>`;
+  h += `<div class="nav-area-row"><span class="n-side-head">Folders</span><button class="area-plus" data-act="new-folder" aria-label="New folder" title="New folder (Shift N)">${I.plus}</button></div>`;
   for (const f of folders()) h += navItem('notes/folder:' + f.id, f.title || 'New Folder', FOLDER_ICON, count('folder:' + f.id), '#/notes/folder:' + f.id).replace('<a class="nav-item', `<a data-drop-folder="${f.id}" class="nav-item`);
   if (!folders().length) h += `<button class="n-side-hint" data-act="new-folder">${I.plus}New folder</button>`;
   return h;

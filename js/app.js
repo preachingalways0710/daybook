@@ -1,5 +1,6 @@
 import * as S from './store.js';
 import * as N from './notes.js';
+import * as E from './noteeditor.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
@@ -7,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.13.1';
+export const APP_VERSION = '1.14.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -550,7 +551,8 @@ function renderMain() {
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = settingsView(); return; }
   if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
-  if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); return; }
+  main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
+  if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
@@ -648,40 +650,66 @@ function linkedNotes(notes, key) {
 }
 
 function notesMain(r) {
-  if (r.name === 'note') {
-    const n = S.get(r.id);
-    if (!n || n.type !== 'note') return `<div class="view"><p class="muted">This note no longer exists.</p><a href="#/notes">All Notes</a></div>`;
-    const back = state.lastNotesList || '#/notes';
-    return N.editorView({ n, editing: state.noteEdit || (!n.body.trim() && !n.title.trim()), back, esc, linkify, I });
-  }
-  state.lastNotesList = '#/notes' + (r.id ? '/' + r.id : '');
-  return N.listView({ key: r.id || 'all', query: state.noteQuery, sel: state.noteSel, esc, I });
+  let key = state.notesKey || 'all', note = null;
+  if (r.name === 'note') { note = S.get(r.id); if (note && note.type !== 'note') note = null; }
+  else { key = r.id || 'all'; state.notesKey = key; }
+  state.openNoteId = note ? note.id : null;
+  state.lastNotesList = '#/notes' + (key !== 'all' ? '/' + key : '');
+  return N.page({ key, note, query: state.noteQuery, esc, I, editorHTML: n => E.editorHTML(n, { esc, linkify }) });
 }
 function refreshNoteList() {
   const box = $('#n-list'); if (!box) return;
-  const key = state.route.id || 'all', q = state.noteQuery.trim();
-  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel: state.noteSel, showFolder: !!q || !key.startsWith('folder:'), q, key });
+  const key = state.route.name === 'notes' ? (state.route.id || 'all') : (state.notesKey || 'all'), q = state.noteQuery.trim();
+  const sel = state.route.name === 'note' ? state.route.id : state.noteSel;
+  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel, showFolder: !!q || !key.startsWith('folder:'), q, key });
+}
+// The open note's editor (Apple Notes style, see noteeditor.js).
+let noteEd = null, warnedBig = false;
+function mountEditor() {
+  const root = $('[data-note-ed]');
+  noteEd = null;
+  if (!root) return;
+  const id = root.dataset.noteEd;
+  E.normalize(root);
+  noteEd = E.attach(root, {
+    ctx: { esc, linkify },
+    onChange: ({ title, body }) => {
+      const n = S.get(id); if (!n || (n.title === title && n.body === body)) return;
+      if (body.length > 900000 && !warnedBig) { warnedBig = true; toast('This note is too big to sync. Move some photos to another note.'); }
+      S.update(id, { title, body });
+      refreshNoteList();
+    },
+    onImages: files => addPhotos(root, files),
+  });
+  if (state.focusEditor === id) { state.focusEditor = null; focusEditor(root); }
+}
+function focusEditor(root = $('[data-note-ed]')) {
+  if (!root) return;
+  root.focus();
+  const t = root.firstElementChild;
+  const target = t && !t.textContent.trim() ? t : root.lastElementChild;
+  const r = document.createRange(); r.selectNodeContents(target); r.collapse(false);
+  const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+async function addPhotos(root, files) {
+  try {
+    const srcs = await Promise.all([...files].map(E.imageData));
+    root.focus(); E.insertImages(root, srcs);
+    root.dispatchEvent(new Event('input'));
+  } catch { toast('Could not add that photo'); }
 }
 function newNote(fields = {}) {
-  const key = state.route.name === 'notes' ? state.route.id : state.route.name === 'project' ? 'project:' + state.route.id : state.route.name === 'area' ? 'area:' + state.route.id : null;
+  const key = state.route.name === 'notes' ? state.route.id : state.route.name === 'note' ? state.notesKey : state.route.name === 'project' ? 'project:' + state.route.id : state.route.name === 'area' ? 'area:' + state.route.id : null;
   const n = S.create('note', { ...N.folderFields(key), ...fields });
-  state.noteEdit = true;
+  state.focusEditor = n.id;
   go('#/note/' + n.id);
-  setTimeout(() => $('[data-note-title]')?.focus(), 30);
   return n;
 }
-function editNote() {
-  state.noteEdit = true; renderMain();
-  const ta = $('[data-note-body]'); if (!ta) return;
-  autoGrow(ta); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
-}
-let noteSaveTimer;
-function saveNoteBody(now) {
-  clearTimeout(noteSaveTimer);
-  const ta = $('[data-note-body]'); if (!ta || state.route.name !== 'note') return;
-  const id = state.route.id, val = ta.value;
-  const run = () => S.update(id, { body: val });
-  if (now) run(); else noteSaveTimer = setTimeout(run, 400);
+function editNote() { focusEditor(); }
+// Leaving a note you never typed in throws it away, like Apple Notes.
+function dropIfEmpty(id) {
+  const n = id && S.get(id);
+  if (n && n.type === 'note' && !n.title.trim() && !n.body.trim()) S.remove(id);
 }
 async function newFolder(open = true) {
   const r = await ask({ title: 'New folder', fields: [{ name: 'name', placeholder: 'Folder name' }], ok: 'Create' });
@@ -1281,7 +1309,7 @@ document.addEventListener('click', async e => {
     case 'new-note': newNote(); break;
     case 'new-folder': newFolder(); break;
     case 'folder-menu': folderMenu(); break;
-    case 'note-edit': if (!e.target.closest('a, [data-act="md-check"]')) editNote(); break;
+    case 'aa': { const m = $('.n-aa'); if (m) m.hidden = !m.hidden; break; }
     case 'md-check-notes': case 'md-check-pnotes': {
       e.stopPropagation();
       const rec = act === 'md-check-pnotes' ? S.get(state.route.id) : S.get(state.openTask);
@@ -1290,9 +1318,9 @@ document.addEventListener('click', async e => {
     }
     case 'md-check': { e.stopPropagation(); const n = S.get(state.route.id); S.update(n.id, { body: N.toggleCheck(n.body, +el.dataset.line) }); break; }
     case 'note-pin': { const n = S.get(state.route.id); S.update(n.id, { pinned: !n.pinned }); break; }
-    case 'note-delete': { const id = state.route.id; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
+    case 'note-delete': { const id = state.route.id; state.openNoteId = null; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
     case 'open-task': openSheet(el.dataset.id); break;
-    case 'goto-note': $('#sheet').close(); state.noteEdit = false; go('#/note/' + el.dataset.id); break;
+    case 'goto-note': $('#sheet').close(); go('#/note/' + el.dataset.id); break;
     case 's-note': { const t = S.get(tid); $('#sheet').close(); newNote({ title: t.title, taskId: t.id, projectId: t.projectId, areaId: t.projectId ? null : t.areaId }); setTimeout(() => editNote(), 40); break; }
     case 's-to-note': turnIntoNote(tid); break;
   }
@@ -1358,35 +1386,14 @@ document.addEventListener('keydown', e => {
     renderSheet(); $('#sheet [data-act="tag-new"]').focus();
     return;
   }
-  if (el.matches('[data-note-title]') && (e.key === 'Enter' || e.key === 'ArrowDown')) { e.preventDefault(); editNote(); return; }
-  if (el.matches('[data-note-body]')) { noteBodyKey(e, el); return; }
   if (el.matches('[data-note-search]')) {
     if (e.key === 'Escape') { e.preventDefault(); if (el.value) { el.value = ''; state.noteQuery = ''; refreshNoteList(); } else el.blur(); }
-    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); el.blur(); const first = $('#n-list .note-row'); if (first) { if (e.key === 'Enter') first.click(); else selectNote(first.dataset.nid); } }
+    if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); el.blur(); const first = $('#n-list .note-row'); if (first) go('#/note/' + first.dataset.nid); }
     return;
   }
   if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"]')) { e.preventDefault(); el.blur(); return; }
 });
 
-// Lists keep going when you press Enter: "- ", "1. ", "- [ ] ". Enter on an empty item ends the list.
-function noteBodyKey(e, ta) {
-  if (e.key === 'Escape') { e.preventDefault(); ta.blur(); return; }
-  if (e.key !== 'Enter' || e.shiftKey || e.metaKey || e.ctrlKey || e.isComposing) return;
-  const v = ta.value, pos = ta.selectionStart;
-  const lineStart = v.lastIndexOf('\n', pos - 1) + 1;
-  const line = v.slice(lineStart, pos);
-  const m = line.match(/^(\s*)([-*•]\s+\[[ xX]\]\s|[-*•]\s+|(\d+)[.)]\s+)/);
-  if (!m) return;
-  e.preventDefault();
-  if (line.trim() === m[0].trim()) { ta.setRangeText('', lineStart, pos, 'end'); }
-  else {
-    let marker = m[2];
-    if (m[3]) marker = (+m[3] + 1) + marker.slice(m[3].length);
-    marker = marker.replace(/\[[xX]\]/, '[ ]');
-    ta.setRangeText('\n' + m[1] + marker, pos, ta.selectionEnd, 'end');
-  }
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-}
 function noteRowIds() { return [...document.querySelectorAll('#main .note-row')].map(el => el.dataset.nid); }
 function selectNote(id) {
   state.noteSel = id;
@@ -1396,26 +1403,26 @@ function selectNote(id) {
 }
 // Keys that apply while the Notes tab is showing (not typing). Returns true if handled.
 function notesKey(e) {
-  const k = e.key, r = state.route.name;
+  const k = e.key, r = state.route.name, narrow = matchMedia('(max-width: 760px)').matches;
   if (k === 'g' || (gPending && Date.now() - gPending < 1200)) return false;
   if (k === 'N') { e.preventDefault(); newFolder(); return true; }
   if (k === 'n') { e.preventDefault(); newNote(); return true; }
-  if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { const s = $('[data-note-search]'); if (s) { e.preventDefault(); s.focus(); s.select(); return true; } if (r === 'note') { e.preventDefault(); go(state.lastNotesList || '#/notes'); setTimeout(() => $('[data-note-search]')?.focus(), 30); return true; } }
+  if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { const s = $('[data-note-search]'); if (s && s.offsetParent) { e.preventDefault(); s.focus(); s.select(); return true; } if (r === 'note') { e.preventDefault(); go(state.lastNotesList || '#/notes'); setTimeout(() => $('[data-note-search]')?.focus(), 30); return true; } }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  if (r === 'note') {
-    if (k === 'Enter' || k === 'e') { e.preventDefault(); editNote(); return true; }
-    if (k === 'Escape') { e.preventDefault(); go(state.lastNotesList || '#/notes'); return true; }
-    if (k === 'p') { const n = S.get(state.route.id); if (n) S.update(n.id, { pinned: !n.pinned }); return true; }
-    return k !== '?' && k !== '\\';
-  }
-  const ids = noteRowIds(), i = ids.indexOf(state.noteSel);
-  if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); if (ids.length) selectNote(ids[i < 0 ? 0 : Math.min(ids.length - 1, i + 1)]); return true; }
-  if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); if (ids.length) selectNote(ids[i < 0 ? ids.length - 1 : Math.max(0, i - 1)]); return true; }
-  if (k === 'Escape') { selectNote(null); return true; }
-  if (state.noteSel && S.get(state.noteSel)) {
-    if (k === 'Enter') { e.preventDefault(); state.noteEdit = false; go('#/note/' + state.noteSel); return true; }
-    if (k === 'p') { const n = S.get(state.noteSel); S.update(n.id, { pinned: !n.pinned }); return true; }
-    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); const id = state.noteSel; state.noteSel = ids[i + 1] || ids[i - 1] || null; deleteNote(id); return true; }
+  const ids = noteRowIds(), cur = r === 'note' ? state.route.id : state.noteSel, i = ids.indexOf(cur);
+  const openId = id => { if (narrow && r === 'notes') selectNote(id); else location.replace('#/note/' + id); };
+  if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); const id = ids[i < 0 ? 0 : Math.min(ids.length - 1, i + 1)]; if (id) openId(id); return true; }
+  if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); const id = ids[i < 0 ? ids.length - 1 : Math.max(0, i - 1)]; if (id) openId(id); return true; }
+  if (k === 'Enter' || k === 'Tab' || k === 'e') { e.preventDefault(); if (r === 'note') focusEditor(); else if (state.noteSel) { state.focusEditor = state.noteSel; go('#/note/' + state.noteSel); } return true; }
+  if (k === 'Escape') { if (r === 'note' && narrow) go(state.lastNotesList || '#/notes'); else selectNote(null); return true; }
+  if (cur && S.get(cur)) {
+    if (k === 'p') { const n = S.get(cur); S.update(n.id, { pinned: !n.pinned }); return true; }
+    if (k === 'Backspace' || k === 'Delete') {
+      e.preventDefault(); const next = ids[i + 1] || ids[i - 1] || null;
+      deleteNote(cur);
+      if (r === 'note') { state.openNoteId = null; next && !narrow ? location.replace('#/note/' + next) : go(state.lastNotesList || '#/notes'); } else state.noteSel = next;
+      return true;
+    }
   }
   return k !== '?' && k !== '\\' && !/^[1-8]$/.test(k);
 }
@@ -1426,7 +1433,7 @@ const SHORTCUTS = [
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
-  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
+  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
   ['Power', [['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
   ['Help', [['?', 'This list']]],
@@ -1649,7 +1656,7 @@ document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey;
   const k = e.key;
   const sheetOpen = $('#sheet').open;
-  const typing = el.closest && el.closest('input, textarea, select');
+  const typing = el.closest && el.closest('input, textarea, select, [contenteditable="true"]');
 
   // In the task editor: ⌘/Ctrl shortcuts
   if (sheetOpen) {
@@ -1985,13 +1992,20 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => {
   if (e.target.matches('textarea')) autoGrow(e.target);
   if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; refreshNoteList(); }
-  if (e.target.matches('[data-note-body]')) saveNoteBody();
-  if (e.target.matches('[data-note-title]')) S.update(state.route.id, { title: e.target.value });
 });
-// Leaving the note body: save and show it formatted again.
-document.addEventListener('focusout', e => {
-  if (!e.target.matches || !e.target.matches('[data-note-body]')) return;
-  saveNoteBody(true); state.noteEdit = false; dirty = true;
+// Notes toolbar: keep the caret in the note while clicking buttons, then apply the style.
+document.addEventListener('mousedown', e => { if (e.target.closest('.n-tools button')) e.preventDefault(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('.n-tools [data-fmt]'); if (!b) return;
+  const root = $('[data-note-ed]'); if (!root) return;
+  E.format(root, b.dataset.fmt);
+  const m = $('.n-aa'); if (m) m.hidden = true;
+  root.dispatchEvent(new Event('input'));
+});
+document.addEventListener('change', e => {
+  if (!e.target.matches('[data-note-photo]')) return;
+  const root = $('[data-note-ed]'); if (root && e.target.files.length) addPhotos(root, e.target.files);
+  e.target.value = '';
 });
 
 $('#sheet').addEventListener('close', () => {
@@ -2005,7 +2019,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
@@ -2022,7 +2036,7 @@ S.subscribe(() => {
 });
 function typingInMain() {
   const a = document.activeElement;
-  return a && a.closest('#main') && a.matches('input:not([type=date]):not(.quick input), textarea, select');
+  return a && a.closest('#main') && a.matches('input:not([type=date]):not(.quick input), textarea, select, [contenteditable="true"]');
 }
 function flush() { if (dirty && !typingInMain()) { dirty = false; renderMain(); } }
 // After typing in the main pane, refresh once focus leaves (after any click finishes).

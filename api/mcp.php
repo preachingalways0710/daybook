@@ -219,8 +219,9 @@ function show_note(array $n, array $folders, bool $full): array {
   if (!empty($n['folderId'])) $o['folder'] = $folders[$n['folderId']]['title'] ?? null;
   if (!empty($n['pinned'])) $o['pinned'] = true;
   $o['updated'] = date('Y-m-d', intdiv((int)($n['updatedAt'] ?? 0), 1000));
-  if ($full) $o['body'] = $n['body'];
-  else $o['preview'] = mb_substr(trim(preg_replace('/\s+/', ' ', $n['body'] ?? '')), 0, 160);
+  $body = preg_replace('/!\[[^\]]*\]\(data:image[^)]*\)/', '[photo]', (string)($n['body'] ?? ''));   // photos are kept in the note as data, don't send them to Claude
+  if ($full) $o['body'] = $body;
+  else $o['preview'] = mb_substr(trim(preg_replace('/\s+/', ' ', $body)), 0, 160);
   return $o;
 }
 
@@ -324,7 +325,13 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
       $folders = load($db, $u, ['folder']); $f = [];
       $cur = $name === 'update_note' ? need($db, $u, $a, 'note') : null;
       if (array_key_exists('title', $a)) $f['title'] = trim((string)$a['title']);
-      if (array_key_exists('body', $a)) $f['body'] = (string)$a['body'];
+      if (array_key_exists('body', $a)) {
+        $f['body'] = (string)$a['body'];
+        // Claude saw photos as "[photo]": put the real photos back in the same order.
+        if ($cur && preg_match_all('/!\[[^\]]*\]\(data:image[^)]*\)/', (string)$cur['body'], $ph)) {
+          $i = 0; $f['body'] = preg_replace_callback('/\[photo\]/', function () use (&$i, $ph) { return $ph[0][$i++] ?? '[photo]'; }, $f['body']);
+        }
+      }
       if (!empty($a['append'])) $f['body'] = rtrim($f['body'] ?? $cur['body'] ?? '') . "\n\n" . (string)$a['append'];
       if (array_key_exists('folder', $a)) {
         $fn = trim((string)$a['folder']);
