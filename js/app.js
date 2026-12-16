@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.16.0';
+export const APP_VERSION = '1.16.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -66,7 +66,13 @@ const LISTS = {
   logbook: { title: 'Logbook', color: '#3a9a4a' },
 };
 
-const PROJECT_COLORS = ['#2f6fe4', '#e0464e', '#1f9e95', '#7a5bd6', '#c07a12', '#3a9a4a', '#c2477a', '#6b7079'];
+const PROJECT_COLORS = ['#2f6fe4', '#e0464e', '#1f9e95', '#7a5bd6', '#c07a12', '#3a9a4a', '#c2477a', '#6b7079', '#0a84ff', '#ff9f0a', '#5e5ce6', '#8e6b4a'];
+const AREA_COLORS = ['#2e8540', '#1f6f5c', '#1f5fbf', '#3b4ea8', '#6a3fb5', '#a03a8a', '#b8323a', '#c0621a', '#8a6d1f', '#5b6470', '#2d3138', '#7a4b2a'];
+// A palette to pick a color from (projects and areas).
+async function pickColor(title, colors, current) {
+  const r = await ask({ title, info: true, ok: 'Cancel', extra: `<div class="swatches">${colors.map(c => `<button value="${c}" class="swatch${c === current ? ' on' : ''}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>` });
+  return r && r.value.startsWith('#') ? r.value : null;
+}
 
 // ---------- state ----------
 const state = {
@@ -245,7 +251,8 @@ function renderSidebar() {
   const c = counts();
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
-  const brand = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</div>`;
+  const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</span>
+    <span class="brand-tools"><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
@@ -270,7 +277,7 @@ function renderSidebar() {
   for (const p of loose) h += projItem(p);
   h += '</div>';
   for (const a of areas) {
-    h += `<div class="nav-area-row" data-drop-area="${a.id}"><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}"><span class="area-ic">${I.areaW}</span><span class="lbl">${esc(a.title || 'New Area')}</span></a>
+    h += `<div class="nav-area-row" data-drop-area="${a.id}"${a.color ? ` style="background:${esc(a.color)}"` : ''}><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}"><span class="area-ic">${I.areaW}</span><span class="lbl">${esc(a.title || 'New Area')}</span></a>
       <button class="area-plus area-caret${prefs.collapsed?.[a.id] ? ' shut' : ''}" data-act="area-collapse" data-area="${a.id}" aria-label="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects in ${esc(a.title)}" title="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects">${I.caret}</button>
       <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
     if (!prefs.collapsed?.[a.id]) for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
@@ -469,10 +476,8 @@ function sideFoot() {
   const notes = state.mode === 'notes';
   return `<div class="flex"></div><div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
-    <button class="btn-ghost icon-only" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     <button class="btn-ghost icon-only" data-act="theme-cycle" aria-label="Light or dark (now ${prefs.theme || 'auto'})" title="Light / Dark / Auto (now ${prefs.theme || 'auto'})">${prefs.theme === 'dark' ? I.moon : prefs.theme === 'light' ? I.sun : I.sunmoon}</button>
-    <a class="btn-ghost icon-only" href="#/settings" aria-label="Settings">${I.settings}</a>
   </div>`;
 }
 
@@ -1349,7 +1354,7 @@ async function projectMenu() {
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'duplicate') duplicateProject(p);
-  if (r.value === 'color') { const i = PROJECT_COLORS.indexOf(p.color); S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); }
+  if (r.value === 'color') { const c = await pickColor('Project color', PROJECT_COLORS, p.color); if (c) S.update(p.id, { color: c }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'share') shareProject(p);
   if (r.value === 'activity') {
@@ -1363,8 +1368,9 @@ async function projectMenu() {
 }
 async function areaMenu() {
   const a = S.get(state.route.id);
-  const r = await ask({ title: a.title || 'New Area', fields: [{ type: 'choice', stack: true, options: [{ value: 'project', label: 'New project in this area' }, { value: 'note', label: 'New note in this area' }, { value: 'delete', label: 'Delete area' }] }] });
+  const r = await ask({ title: a.title || 'New Area', fields: [{ type: 'choice', stack: true, options: [{ value: 'project', label: 'New project in this area' }, { value: 'note', label: 'New note in this area' }, { value: 'color', label: 'Change color' }, { value: 'delete', label: 'Delete area' }] }] });
   if (!r) return;
+  if (r.value === 'color') { const c = await pickColor('Area color', AREA_COLORS, a.color || AREA_COLORS[0]); if (c) S.update(a.id, { color: c }); }
   if (r.value === 'note') newNote({ areaId: a.id, projectId: null });
   if (r.value === 'project') { const p = S.create('project', { title: '', areaId: a.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] }); go('#/project/' + p.id); setTimeout(() => $('[data-field="ptitle"]')?.focus(), 40); }
   if (r.value === 'delete') {
@@ -1453,8 +1459,8 @@ document.addEventListener('click', async e => {
       S.remove(hd.id); break;
     }
     case 'color': {
-      const p = S.get(state.route.id); const i = PROJECT_COLORS.indexOf(p.color);
-      S.update(p.id, { color: PROJECT_COLORS[(i + 1) % PROJECT_COLORS.length] }); break;
+      const p = S.get(state.route.id); const c = await pickColor('Project color', PROJECT_COLORS, p.color);
+      if (c) S.update(p.id, { color: c }); break;
     }
     case 'complete-project': {
       const p = S.get(state.route.id);
