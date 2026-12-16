@@ -10,7 +10,7 @@ import * as S from './store.js';
 import { API_URL } from './config.js';
 
 const SESSION_KEY = 'daybook-session';
-const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'note'];
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'attachment', 'note'];
 
 export const configured = () => !!API_URL;
 
@@ -46,6 +46,20 @@ async function api(action, { body, query = '' } = {}) {
     throw new ApiError(data.error || `Server error ${res.status}`, res.status);
   }
   return data;
+}
+
+// ---------- attachment files (stored on the server's disk, not in the database) ----------
+export async function uploadFile(id, blob) {
+  const res = await fetch(`${API_URL}index.php?a=file_put&id=${encodeURIComponent(id)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': blob.type || 'application/octet-stream' }, body: blob });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error || `Server error ${res.status}`, res.status);
+  return data;
+}
+export async function downloadFile(id) {
+  const res = await fetch(`${API_URL}index.php?a=file&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session.token}` } });
+  if (!res.ok) throw new ApiError(`Server error ${res.status}`, res.status);
+  return res.blob();
 }
 
 // ---------- auth ----------

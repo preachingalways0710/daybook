@@ -19,6 +19,8 @@
 //   POST token   {name}                  new assistant token (shown once)
 //   POST revoke  {id}                    sign one of them out
 //   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
+//   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
+//   GET  file     &id=<attachment id>   download it
 //
 // The Claude connector (MCP) lives in mcp.php, its sign-in in oauth.php.
 
@@ -35,7 +37,7 @@ $cfg = require $cfgFile;
 $db = connect($cfg);
 
 $a = $_GET['a'] ?? '';
-$in = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
+$in = $a === 'file_put' ? [] : (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []);
 
 try {
   switch ($a) {
@@ -55,6 +57,8 @@ try {
     case 'tokens': out(token_list($db, auth($db))); break;
     case 'token': out(token_new($db, auth($db), (string)($in['name'] ?? ''))); break;
     case 'revoke': out(token_revoke($db, auth($db), (string)($in['id'] ?? ''))); break;
+    case 'file_put': out(file_put($db, auth($db), (string)($_GET['id'] ?? ''))); break;
+    case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'capture': out(capture($db, auth($db), $in)); break;
     default: fail(404, 'Unknown action');
   }

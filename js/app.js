@@ -8,13 +8,16 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.14.0';
+export const APP_VERSION = '1.15.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- icons ----------
 const I = {
+  sunmoon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   inbox: '<svg viewBox="0 0 24 24" fill="none" stroke="#2f6fe4" stroke-width="2"><path d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6H3v-6z"/></svg>',
   today: '<svg viewBox="0 0 24 24" fill="#f2b100"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>',
   upcoming: '<svg viewBox="0 0 24 24" fill="none" stroke="#e0464e" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
@@ -468,6 +471,7 @@ function sideFoot() {
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+    <button class="btn-ghost icon-only" data-act="theme-cycle" aria-label="Light or dark (now ${prefs.theme || 'auto'})" title="Light / Dark / Auto (now ${prefs.theme || 'auto'})">${prefs.theme === 'dark' ? I.moon : prefs.theme === 'light' ? I.sun : I.sunmoon}</button>
     <a class="btn-ghost icon-only" href="#/settings" aria-label="Settings">${I.settings}</a>
   </div>`;
 }
@@ -530,6 +534,7 @@ function taskRow(t, ctx) {
   if (t.evening && ctx !== 'today' && inToday(t)) meta.push(`<span class="m-icon">${I.moon}</span>`);
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
+  if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
   if (Team.shared(t.projectId)) {
     const nc = Team.comments(t.id).length;
@@ -755,6 +760,10 @@ function settingsView() {
   return `<div class="view settings">
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
+    <section class="card">
+      <h2>Appearance</h2>
+      <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    </section>
     ${syncCard()}
     ${peopleCard()}
     ${assistantCard()}
@@ -868,6 +877,19 @@ function renderSheet() {
   const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 
   d.classList.toggle('compose', !!state.compose);
+  const attTool = `<button type="button" class="tb" data-act="att-add" aria-label="Add attachment" title="Add a photo or file">${I.clip}</button>`;
+  if (P === 'more') panel = `<div class="more-list">
+      ${t.status === 'open' ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
+      <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
+      <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
+      <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
+      ${team ? `<button type="button" data-act="panel" data-p="assign">${I.person}Assign</button>` : ''}
+      <button type="button" data-act="s-note">${I.note}Add a linked note</button>
+      <button type="button" data-act="s-to-note">${I.toNote}Turn into note</button>
+      <button type="button" data-act="s-dup">${I.plus}Duplicate</button>
+      ${t.status === 'open' ? `<button type="button" data-act="s-cancel">${I.cancel}Cancel to-do</button>` : ''}
+      <button type="button" data-act="s-delete" class="danger">${I.trash}Delete</button>
+    </div>`;
   if (state.compose) {
     const lst = p || a;
     d.innerHTML = `<form method="dialog" class="sh qa">
@@ -882,9 +904,10 @@ function renderSheet() {
           ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
           <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
         </div>` : ''}
+        ${attBlock(t)}
         ${chips.filter(c => !c.includes('data-p="list"')).length ? `<div class="sh-chips">${chips.filter(c => !c.includes('data-p="list"')).join('')}</div>` : ''}
         ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
-        <div class="qa-tools">${tool('when', I.upcoming, 'When', '')}${tool('tags', I.tag, 'Tags', '')}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}</div>
+        <div class="qa-tools">${tool('when', I.upcoming, 'When', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}</div>
       </div>
       <div class="qa-foot">
         <button type="button" class="qa-list" data-act="panel" data-p="list">${lst ? (p ? I.project(p.color) : I.area) : I.inbox}<span>${esc(lst ? lst.title || 'Untitled' : 'Inbox')}</span></button>
@@ -892,6 +915,7 @@ function renderSheet() {
       </div>
     </form>`;
     autoGrow($('#sheet .qa-notes'));
+    hydrateAtt();
     return;
   }
   d.innerHTML = `<form method="dialog" class="sh">
@@ -904,13 +928,19 @@ function renderSheet() {
       ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
       <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
     </div>` : ''}
+${attBlock(t)}
     ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
     ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
     ${team ? `<div class="comments">
       ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body)}</div></div></div>`).join('')}
       <input class="cmt-new" data-act="comment-new" placeholder="Add a comment" aria-label="Add a comment" enterkeyhint="send" autocomplete="off">
     </div>` : ''}
-    <div class="sh-foot">
+    ${isPhone() ? `<div class="sh-foot">
+      ${tool('more', I.more, 'More', '')}
+      <span class="flex"></span>
+      ${tool('when', I.upcoming, 'When', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}
+      <button class="btn-done" value="close">Done</button>
+    </div>` : `<div class="sh-foot">
       <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
       ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
       <button type="button" class="tb" data-act="s-to-note" aria-label="Turn into note" title="Turn into note (⇧⌘E)">${I.toNote}</button>
@@ -925,9 +955,11 @@ function renderSheet() {
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
       <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
       ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
+      ${attTool}
       <button class="btn-done" value="close">Done</button>
-    </div>
+    </div>`}
   </form>`;
+  hydrateAtt();
 }
 
 // ---------- actions ----------
@@ -996,6 +1028,184 @@ function spawnRepeat(t) {
   return n;
 }
 // A repeating to-do completed elsewhere (another device, Claude) gets its next copy here.
+// ---------- light / dark ----------
+const darkMQ = matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const dark = prefs.theme === 'dark' || ((prefs.theme || 'auto') === 'auto' && darkMQ.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141517' : '#ffffff');
+}
+function setTheme(v) { prefs.theme = v; savePrefs(); applyTheme(); renderSidebar(); if (state.route.name === 'settings') renderMain(); }
+darkMQ.addEventListener?.('change', applyTheme);
+applyTheme();
+
+// ---------- phone: swipe right = When, swipe left = select (like Things) ----------
+function togglePick(id) {
+  state.pick = true; state.sel = null;
+  state.multi.has(id) ? state.multi.delete(id) : state.multi.add(id);
+  if (!state.multi.size) state.pick = false;
+  paintSel();
+}
+function endPick() { state.pick = false; state.multi.clear(); state.sel = null; paintSel(); }
+function renderSelbar() {
+  const bar = $('#selbar'); if (!bar) return;
+  const on = state.pick && state.multi.size > 0;
+  bar.hidden = !on; document.body.classList.toggle('picking', on);
+  if (!on) return;
+  bar.innerHTML = `<button class="sb-done" data-sb="done">Done</button><span class="sb-n">${state.multi.size} selected</span><span class="flex"></span>
+    <button class="tb" data-sb="when" aria-label="When">${I.upcoming}</button><button class="tb" data-sb="move" aria-label="Move">${I.move}</button>
+    <button class="tb" data-sb="delete" aria-label="Delete">${I.trash}</button><button class="tb" data-sb="more" aria-label="More">${I.more}</button>`;
+}
+async function askWhen(n) {
+  const r = await ask({ title: n > 1 ? `When (${n} to-dos)` : 'When', fields: [{ type: 'choice', stack: true, options: [
+    { value: 'today', label: 'Today', primary: true }, { value: 'evening', label: 'This Evening' }, { value: 'tomorrow', label: 'Tomorrow' },
+    { value: 'someday', label: 'Someday' }, { value: 'pick', label: 'Pick a date…' }, { value: 'none', label: 'Remove date' }] }] });
+  if (!r) return null;
+  if (r.value === 'pick') { const d = await ask({ title: 'Pick a date', fields: [{ type: 'date', name: 'd', value: T() }] }); return d && d.d ? { when: d.d, evening: false } : null; }
+  return { today: { when: T(), evening: false }, evening: { when: T(), evening: true }, tomorrow: { when: S.addDays(T(), 1), evening: false }, someday: { when: 'someday', evening: false }, none: { when: null, evening: false } }[r.value];
+}
+$('#selbar').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sb]'); if (!b) return;
+  const ids = [...state.multi].filter(id => S.get(id)); const n = ids.length;
+  switch (b.dataset.sb) {
+    case 'done': endPick(); return;
+    case 'when': { const ch = await askWhen(n); if (ch) { ids.forEach(id => S.update(id, ch)); toast(n > 1 ? `${n} to-dos moved` : 'Moved'); endPick(); } return; }
+    case 'move': await bulkMoveIds(ids); endPick(); return;
+    case 'delete': state.sel = null; bulkDelete(); endPick(); return;
+    case 'more': {
+      const r = await ask({ title: `${n} selected`, fields: [{ type: 'choice', stack: true, options: [
+        { value: 'done', label: 'Complete' }, { value: 'deadline', label: 'Deadline…' }, { value: 'dup', label: 'Duplicate' }, { value: 'cancel', label: 'Cancel to-do' }] }] });
+      if (!r) return;
+      if (r.value === 'done') ids.forEach(id => { if (S.get(id).status === 'open') toggleTask(id); });
+      if (r.value === 'cancel') ids.forEach(id => S.update(id, { status: 'canceled', completedAt: Date.now() }));
+      if (r.value === 'dup') { duplicateTasks(); }
+      if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: T() }] }); if (d) ids.forEach(id => S.update(id, { deadline: d.d || null })); }
+      endPick(); return;
+    }
+  }
+});
+{
+  let sw = null;
+  const main = $('#main');
+  main.addEventListener('touchstart', e => {
+    const row = e.target.closest('.task'); if (!row || e.touches.length > 1 || e.target.closest('.cb')) { sw = null; return; }
+    sw = { row, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false };
+  }, { passive: true });
+  main.addEventListener('touchmove', e => {
+    if (!sw) return;
+    const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y;
+    if (!sw.on) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; }
+      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      sw.on = true; sw.row.classList.add('swiping');
+    }
+    e.preventDefault();
+    sw.dx = Math.max(-110, Math.min(110, dx));
+    sw.row.style.transform = `translateX(${sw.dx}px)`;
+    sw.row.classList.toggle('sw-when', sw.dx > 60); sw.row.classList.toggle('sw-pick', sw.dx < -60);
+  }, { passive: false });
+  const end = () => {
+    if (!sw || !sw.on) { sw = null; return; }
+    const { row, dx } = sw; sw = null;
+    row.classList.remove('swiping', 'sw-when', 'sw-pick'); row.style.transform = '';
+    const id = row.dataset.id;
+    if (dx > 60) { if (state.pick) endPick(); askWhen(1).then(ch => { if (ch) { S.update(id, ch); toast(ch.when ? `Moved to ${fmtDate(ch.when)}` : 'Date removed'); } }); }
+    else if (dx < -60) togglePick(id);
+    swallow = { row, until: Date.now() + 450 };   // the click on the row that may follow the swipe
+  };
+  let swallow = null;
+  addEventListener('click', ev => { if (swallow && Date.now() < swallow.until && ev.target.closest?.('.task') === swallow.row) { ev.stopPropagation(); ev.preventDefault(); } swallow = null; }, true);
+  main.addEventListener('touchend', end); main.addEventListener('touchcancel', end);
+}
+
+// ---------- attachments (photos and files on a to-do) ----------
+let attIndex = null;   // taskId -> count, rebuilt after each change
+S.subscribe(() => { attIndex = null; });
+function attCount(taskId) {
+  if (!attIndex) { attIndex = new Map(); for (const a of S.list('attachment')) attIndex.set(a.taskId, (attIndex.get(a.taskId) || 0) + 1); }
+  return attIndex.get(taskId) || 0;
+}
+function fmtSize(b) { return b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1000)) + ' KB'; }
+function attBlock(t) {
+  const list = S.list('attachment', a => a.taskId === t.id);
+  if (!list.length) return '';
+  return `<div class="att">${list.map(a => `<div class="att-item">
+      <button type="button" class="att-open" data-act="att-open" data-id="${a.id}" title="${esc(a.name)}">${a.mime.startsWith('image/') ? `<img data-att-img="${a.id}" alt="${esc(a.name)}"${attUrls.has(a.id) ? ` src="${attUrls.get(a.id)}"` : ''}>` : `<span class="att-file">${I.clip}<span>${esc(a.name)}<br><span class="muted small">${fmtSize(a.size)}</span></span></span>`}</button>
+      <button type="button" class="att-x" data-act="att-del" data-id="${a.id}" aria-label="Remove ${esc(a.name)}">${I.x}</button></div>`).join('')}</div>`;
+}
+// The file itself is not in the record: it stays on this device (IndexedDB) and is
+// uploaded to the Daybook server's disk; other devices download it when opened.
+const MAX_FILE = 25 * 1024 * 1024;
+const attUrls = new Map();   // attachment id -> object URL for thumbnails
+async function fileBlob(id) {
+  let b = await S.getMeta('file:' + id).catch(() => null);
+  if (!b && Y.user()) { b = await Y.downloadFile(id).catch(() => null); if (b) S.setMeta('file:' + id, b).catch(() => {}); }
+  return b;
+}
+async function hydrateAtt() {
+  for (const img of document.querySelectorAll('#sheet img[data-att-img]:not([src])')) {
+    const id = img.dataset.attImg;
+    if (!attUrls.has(id)) { const b = await fileBlob(id); if (!b) continue; attUrls.set(id, URL.createObjectURL(b)); }
+    img.src = attUrls.get(id);
+  }
+}
+async function shrinkImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+  } finally { URL.revokeObjectURL(url); }
+}
+async function addAttachments(taskId, files) {
+  const t = S.get(taskId); if (!t) return;
+  for (const f of files) {
+    let blob = f, mime = f.type || 'application/octet-stream', name = f.name || 'file';
+    if (/^image\/(jpeg|png|webp|heic|heif)/.test(mime)) { const b = await shrinkImage(f).catch(() => null); if (b) { blob = b; mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; } }
+    if (blob.size > MAX_FILE) { toast(`${name} is too big (${fmtSize(blob.size)}). The limit is 25 MB.`); continue; }
+    const a = S.create('attachment', { taskId, projectId: t.projectId || null, name, mime, size: blob.size, stored: false });
+    await S.setMeta('file:' + a.id, blob);
+  }
+  if (state.openTask === taskId) renderSheet();
+  uploadSoon();
+}
+$('#att-input').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (state.openTask && files.length) addAttachments(state.openTask, files); });
+async function openAttachment(id) {
+  const a = S.get(id); if (!a) return;
+  const b = await fileBlob(id);
+  if (!b) { toast(Y.user() ? 'This file has not reached the server yet. Try again in a moment.' : 'Sign in to sync to get this file.'); return; }
+  const url = URL.createObjectURL(b);
+  if (a.mime.startsWith('image/')) ask({ title: a.name, ok: 'Close', info: true, extra: `<img class="att-big" src="${url}" alt="${esc(a.name)}"><p><a href="${url}" download="${esc(a.name)}">Save a copy</a></p>` });
+  else { const link = document.createElement('a'); link.href = url; link.download = a.name; link.target = '_blank'; document.body.append(link); link.click(); link.remove(); }
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
+}
+// Upload files whose record has reached the server.
+let uploading = false, upTimer = null;
+function uploadSoon() { clearTimeout(upTimer); upTimer = setTimeout(uploadPending, 1500); }
+async function uploadPending() {
+  if (uploading || !Y.user() || !navigator.onLine) return;
+  uploading = true;
+  try {
+    for (const a of S.list('attachment', a => !a.stored)) {
+      if (a._dirty) { uploadSoon(); continue; }   // the record goes first (sync)
+      const b = await S.getMeta('file:' + a.id).catch(() => null);
+      if (!b) continue;   // added on another device, which uploads it
+      try { await Y.uploadFile(a.id, b); S.update(a.id, { stored: true }); }
+      catch (err) { toast(`Couldn't upload ${a.name}: ${err.message}`); break; }
+    }
+  } finally { uploading = false; }
+}
+// Attachments follow their to-do: same project (so sharing works), and gone when it is deleted.
+function sweepAttachments() {
+  for (const a of S.list('attachment')) {
+    const t = S.get(a.taskId);
+    if (!t || t.deleted) S.update(a.id, { deleted: true });
+    else if ((t.projectId || null) !== (a.projectId || null)) S.update(a.id, { projectId: t.projectId || null });
+  }
+}
+
 function sweepRepeats() {
   const since = Date.now() - 14 * 86400000;
   for (const t of S.list('task', t => t.repeat && t.status === 'done' && !t.nextId && (t.completedAt || 0) > since)) spawnRepeat(t);
@@ -1216,7 +1426,7 @@ document.addEventListener('click', async e => {
     case 'area-menu': areaMenu(); break;
     case 'reopen-project': reopenProject(state.route.id); break;
     case 'toggle': toggleTask(row.dataset.id); break;
-    case 'open': openSheet(row.dataset.id); break;
+    case 'open': if (state.pick) togglePick(row.dataset.id); else openSheet(row.dataset.id); break;
     case 'tag': { const id = el.dataset.tag; if (!id) state.tags.clear(); else state.tags.has(id) ? state.tags.delete(id) : state.tags.add(id); renderMain(); break; }
     case 'new-list': newList(); break;
     case 'show-done': state.showDone = !state.showDone; renderMain(); break;
@@ -1301,8 +1511,14 @@ document.addEventListener('click', async e => {
     case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;
     case 'qa-cancel': S.remove(tid); $('#sheet').close(); break;
+    case 'att-add': $('#att-input').click(); break;
+    case 'att-open': openAttachment(el.dataset.id); break;
+    case 'att-del': { const id = el.dataset.id; S.update(id, { deleted: true }); renderSheet(); toast('Attachment removed', () => { S.update(id, { deleted: false }); if (state.openTask) renderSheet(); }); break; }
+    case 's-dup': { state.sel = tid; state.multi.clear(); $('#sheet').close(); duplicateTasks(); break; }
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
+    case 'theme': setTheme(el.dataset.v); break;
+    case 'theme-cycle': { const order = ['auto', 'dark', 'light'], cur = prefs.theme || 'auto'; const nx = order[(order.indexOf(cur) + 1) % 3]; setTheme(nx); toast(nx === 'auto' ? 'Auto: follows your device' : nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
     case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
     // notes
     case 'mode': switchMode(el.dataset.mode); break;
@@ -1454,7 +1670,7 @@ function moveSel(dir) {
   const i = ids.indexOf(state.sel);
   select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
 }
-const isPhone = () => matchMedia('(max-width: 760px)').matches;
+function isPhone() { return matchMedia('(max-width: 760px)').matches; }
 function newTodo(extra = {}) {
   state.compose = isPhone();
   const v = viewData(state.route);
@@ -1484,7 +1700,7 @@ function setWhen(id, when) {
 
 // ---------- power features: multi-select, find, move, duplicate, paste, nudges ----------
 const selectedIds = () => { const ids = new Set(state.multi); if (state.sel) ids.add(state.sel); return [...ids].filter(id => S.get(id)); };
-function paintSel() { document.querySelectorAll('#main .task').forEach(el => el.classList.toggle('sel', el.dataset.id === state.sel || state.multi.has(el.dataset.id))); }
+function paintSel() { document.querySelectorAll('#main .task').forEach(el => el.classList.toggle('sel', el.dataset.id === state.sel || state.multi.has(el.dataset.id))); renderSelbar(); }
 function extendSel(dir) {
   const ids = rowIds(); if (!ids.length) return;
   if (!state.sel) { select(ids[0]); return; }
@@ -1504,12 +1720,16 @@ function bulkDelete() {
 async function bulkMove() {
   const ids = selectedIds(); if (!ids.length) return;
   if (ids.length === 1) { openSheet(ids[0], 'list'); return; }
+  return bulkMoveIds(ids);
+}
+async function bulkMoveIds(ids) {
+  if (!ids.length) return;
   const opts = [{ value: 'inbox', label: 'Inbox' }, ...S.list('area').map(a => ({ value: 'area:' + a.id, label: `${a.title} (area)` })), ...S.list('project', p => p.status === 'open').map(p => ({ value: 'project:' + p.id, label: p.title || 'New Project' }))];
-  const r = await ask({ title: `Move ${ids.length} to-dos to`, fields: [{ type: 'choice', stack: true, options: opts }] });
+  const r = await ask({ title: ids.length > 1 ? `Move ${ids.length} to-dos to` : 'Move to', fields: [{ type: 'choice', stack: true, options: opts }] });
   if (!r) return;
   const [kind, id] = r.value.split(':');
   ids.forEach(t => S.update(t, { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null }));
-  toast(`Moved ${ids.length} to-dos`);
+  toast(ids.length > 1 ? `Moved ${ids.length} to-dos` : 'Moved');
 }
 function duplicateTasks() {
   let last = null;
@@ -2019,12 +2239,12 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
 let pending = false, dirty = false, pointerDown = false;
-S.subscribe(() => { queueMicrotask(sweepRepeats); });
+S.subscribe(() => { queueMicrotask(sweepRepeats); queueMicrotask(sweepAttachments); });
 S.subscribe(() => {
   if (pending) return; pending = true;
   requestAnimationFrame(() => {
@@ -2068,7 +2288,7 @@ F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state
   tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
 if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
-Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
+Y.onStatus(st => { if (st.state === 'ok') uploadSoon(); renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
 quickEntryFromHash();
 if (authRedirect?.error) toast(authRedirect.error);
