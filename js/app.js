@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.12.1';
+export const APP_VERSION = '1.13.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +45,8 @@ const I = {
   grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   caret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="#5b6fd6"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   toNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5M9 14h6M12 11l3 3-3 3"/></svg>',
 };
@@ -159,7 +161,8 @@ function viewData(r) {
     case 'inbox': return { ...LISTS.inbox, groups: [{ tasks: openTasks(inInbox) }] };
     case 'today': {
       const tasks = openTasks(t => inToday(t) && projectActive(t));
-      return { ...LISTS.today, groups: [{ tasks }], defaults: { when: t0 } };
+      const eve = tasks.filter(t => t.evening);
+      return { ...LISTS.today, groups: [{ tasks: tasks.filter(t => !t.evening) }, ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
     }
     case 'upcoming': {
       const tasks = openTasks(t => (isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0));
@@ -341,6 +344,9 @@ function assistantCard() {
     <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
     <p>For an Apple Shortcut or another app, make a personal token:</p>
     <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
+    <h3 class="small">Quick Entry from anywhere</h3>
+    <p class="muted small">Apple Shortcut: add a <b>Get Contents of URL</b> action, method POST, to the address above with header <code>Authorization: Bearer YOUR-TOKEN</code> and JSON body <code>{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_task","arguments":{"title":"Shortcut Input"}}}</code>. Turn on "Show in Share Sheet" and give it a keyboard shortcut (Mac) or the Action button (iPhone). Typed dates work, like "Call Pedro fri" or "Pagar luz amanhã".</p>
+    <p class="muted small">Simpler, while the app is open in that browser: open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
     <h3 class="small">Devices, assistants and tokens</h3>
     ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
   </section>`;
@@ -494,7 +500,7 @@ function filePath(raw) {
 }
 function notesBlock(field, text) {
   return text && text.trim()
-    ? `<div class="notes-view" data-edit-notes="${field}" tabindex="0" role="button" aria-label="Edit notes">${linkify(text)}</div>`
+    ? `<div class="notes-view md" data-edit-notes="${field}" tabindex="0" role="button" aria-label="Edit notes">${N.markdown(text, { esc, linkify }).replaceAll('data-act="md-check"', `data-act="md-check-${field}"`)}</div>`
     : `<button class="notes-empty" data-edit-notes="${field}">Notes</button>`;
 }
 function editNotes(el) {
@@ -519,6 +525,8 @@ function taskRow(t, ctx) {
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
+  if (t.repeat) meta.push(`<span class="m-icon" title="${esc(repeatText(t.repeat))}">${I.repeat}</span>`);
+  if (t.evening && ctx !== 'today' && inToday(t)) meta.push(`<span class="m-icon">${I.moon}</span>`);
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
@@ -788,6 +796,7 @@ function renderSheet() {
   const chip = (k, html, clear = true) => `<span class="sc"><button type="button" class="sc-main${P === k ? ' on' : ''}" data-act="panel" data-p="${k}">${html}</button>${clear ? `<button type="button" class="sc-x" data-act="clear" data-k="${k}" aria-label="Remove">${I.x}</button>` : ''}</span>`;
   const chips = [];
   if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}`));
+  if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
   if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
@@ -799,10 +808,18 @@ function renderSheet() {
   let panel = '';
   if (P === 'when') panel = `<div class="seg">
       <button type="button" data-act="when" data-v="today">${I.today}Today</button>
+      <button type="button" data-act="when" data-v="evening">${I.moon}This Evening</button>
       <button type="button" data-act="when" data-v="tomorrow">Tomorrow</button>
       <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
       <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
     </div>`;
+  if (P === 'repeat') {
+    const r = t.repeat || {}, base = isDated(t) ? t.when : T(), dow = D(base).getDay(), dom = D(base).getDate();
+    const pre = (label, val) => `<button type="button" class="${JSON.stringify(r) === JSON.stringify(val) ? 'on' : ''}" data-act="repeat" data-v='${esc(JSON.stringify(val))}'>${label}</button>`;
+    panel = `<div class="seg">${pre('Daily', { every: 1, unit: 'day' })}${pre('Weekdays', { every: 1, unit: 'weekday' })}${pre(`Weekly on ${DOW[dow]}`, { every: 1, unit: 'week', dow })}${pre('Every 2 weeks', { every: 2, unit: 'week', dow })}${pre(`Monthly on the ${dom}${['th', 'st', 'nd', 'rd'][(dom % 100 > 10 && dom % 100 < 14) || dom % 10 > 3 ? 0 : dom % 10]}`, { every: 1, unit: 'month', dom })}${pre('Yearly', { every: 1, unit: 'year' })}</div>
+      <div class="pn-row" style="margin-top:8px">Every <input type="number" min="1" max="99" data-f="rep-every" value="${r.every || 1}" style="width:64px"> <select data-f="rep-unit">${['day', 'week', 'month', 'year'].map(u => `<option value="${u}"${(r.unit === u || (!r.unit && u === 'week')) ? ' selected' : ''}>${u}s</option>`).join('')}</select>
+      <label class="chk"><input type="checkbox" data-f="rep-after"${r.after ? ' checked' : ''}> after I finish it</label></div>`;
+  }
   if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
       <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
   if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
@@ -846,6 +863,7 @@ function renderSheet() {
       ${team && !t.assignee ? tool('assign', I.person, 'Assign', '') : ''}
       ${tool('tags', I.tag, 'Tags', '#')}
       ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
+      ${t.repeat ? '' : tool('repeat', I.repeat, 'Repeat', '⇧⌘R')}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
@@ -863,9 +881,122 @@ function toggleTask(id) {
   if (t.status === 'open') {
     state.keep.add(id);
     S.update(id, { status: 'done', completedAt: Date.now() });
+    if (t.repeat) { const n = spawnRepeat(S.get(id)); if (n) toast(`Next: ${fmtDate(n.when || n.deadline)}`); }
   } else {
-    S.update(id, { status: 'open', completedAt: null });
+    // Reopening a repeating to-do takes back its untouched next copy.
+    const next = t.nextId && S.get(t.nextId);
+    if (next && next.status === 'open' && next.updatedAt === next.createdAt) S.remove(next.id);
+    S.update(id, { status: 'open', completedAt: null, nextId: null });
   }
+}
+
+// ---------- repeating to-dos ----------
+function repeatText(r) {
+  if (!r) return '';
+  const n = r.every || 1, after = r.after ? ' after done' : '';
+  if (r.unit === 'weekday') return 'Every weekday' + after;
+  if (r.unit === 'day') return (n === 1 ? 'Daily' : `Every ${n} days`) + after;
+  if (r.unit === 'week') return (n === 1 ? 'Weekly' : `Every ${n} weeks`) + (r.dow != null && !r.after ? ` on ${DOW_LONG[r.dow]}` : '') + after;
+  if (r.unit === 'month') return (n === 1 ? 'Monthly' : `Every ${n} months`) + (r.dom && !r.after ? ` on day ${r.dom}` : '') + after;
+  if (r.unit === 'year') return (n === 1 ? 'Yearly' : `Every ${n} years`) + after;
+  return 'Repeats';
+}
+function nextDate(r, base) {
+  const n = Math.max(1, r.every || 1);
+  if (r.unit === 'day') return S.addDays(base, n);
+  if (r.unit === 'weekday') { let d = S.addDays(base, 1); while ([0, 6].includes(D(d).getDay())) d = S.addDays(d, 1); return d; }
+  if (r.unit === 'week') {
+    if (r.dow == null || r.after) return S.addDays(base, 7 * n);
+    let d = S.addDays(base, 1); while (D(d).getDay() !== r.dow) d = S.addDays(d, 1);
+    return S.addDays(d, 7 * (n - 1));
+  }
+  const b = D(base);
+  if (r.unit === 'month') {
+    const y = b.getFullYear(), m = b.getMonth() + n, want = r.after ? b.getDate() : (r.dom || b.getDate());
+    const last = new Date(y, m + 1, 0).getDate();
+    return S.iso(new Date(y, m, Math.min(want, last), 12));
+  }
+  if (r.unit === 'year') return S.iso(new Date(b.getFullYear() + n, b.getMonth(), b.getDate(), 12));
+  return S.addDays(base, 7);
+}
+// Same id on every device, so two devices never both add the next copy.
+function nextIdFor(t, date) {
+  let h = 0; for (const c of t.id + date) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return t.id.slice(0, 24) + h.toString(16).padStart(8, '0') + t.id.slice(-4);
+}
+function spawnRepeat(t) {
+  if (!t || !t.repeat || t.status === 'open' || (t.nextId && S.get(t.nextId))) return null;
+  const today = T(), r = t.repeat;
+  const base = r.after ? today : isDated(t) ? t.when : t.deadline || today;
+  let when = isDated(t) || !t.deadline ? nextDate(r, base) : null;
+  if (when && !r.after) while (when < today && t.status === 'done') when = nextDate(r, when);   // skip missed dates
+  const shift = when && isDated(t) ? daysBetween(t.when, when) : 0;
+  const deadline = t.deadline ? (when ? (shift ? S.addDays(t.deadline, shift) : t.deadline) : nextDate(r, t.deadline)) : null;
+  const id = nextIdFor(t, when || deadline);
+  if (S.get(id)) { S.update(t.id, { nextId: id }); return null; }
+  const n = S.create('task', { id, title: t.title, notes: t.notes, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
+    checklist: t.checklist.map(c => ({ ...c, done: false })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order });
+  S.update(t.id, { nextId: n.id });
+  return n;
+}
+// A repeating to-do completed elsewhere (another device, Claude) gets its next copy here.
+function sweepRepeats() {
+  const since = Date.now() - 14 * 86400000;
+  for (const t of S.list('task', t => t.repeat && t.status === 'done' && !t.nextId && (t.completedAt || 0) > since)) spawnRepeat(t);
+}
+
+// ---------- typed dates at the end of a title: "Call Pedro fri", "Pay rent due dec 1", "amanhã" ----------
+const fold = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const WD = { sun: 0, sunday: 0, domingo: 0, dom: 0, mon: 1, monday: 1, segunda: 1, seg: 1, 'segunda-feira': 1, tue: 2, tues: 2, tuesday: 2, terca: 2, ter: 2, 'terca-feira': 2, wed: 3, wednesday: 3, quarta: 3, qua: 3, 'quarta-feira': 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, quinta: 4, qui: 4, 'quinta-feira': 4, fri: 5, friday: 5, sexta: 5, sex: 5, 'sexta-feira': 5, sat: 6, saturday: 6, sabado: 6, sab: 6 };
+const MO = { jan: 0, january: 0, janeiro: 0, feb: 1, february: 1, fev: 1, fevereiro: 1, mar: 2, march: 2, marco: 2, apr: 3, april: 3, abr: 3, abril: 3, may: 4, mai: 4, maio: 4, jun: 5, june: 5, junho: 5,
+  jul: 6, july: 6, julho: 6, aug: 7, august: 7, ago: 7, agosto: 7, sep: 8, sept: 8, september: 8, set: 8, setembro: 8, oct: 9, october: 9, out: 9, outubro: 9, nov: 10, november: 10, novembro: 10, dec: 11, december: 11, dez: 11, dezembro: 11 };
+function dateFrom(phrase) {
+  const p = fold(phrase).replace(/^(on|this|next|the|na|no|nesta|neste|proxima|proximo|em|de)\s+/, '').trim(), today = T();
+  const isNext = /^(next|proxima|proximo)\s/.test(fold(phrase));
+  if (['today', 'tod', 'hoje'].includes(p)) return { when: today };
+  if (['tonight', 'this evening', 'evening', 'hoje a noite', 'a noite', 'noite'].includes(p) || fold(phrase) === 'this evening') return { when: today, evening: true };
+  if (['tomorrow', 'tmrw', 'tmr', 'tom', 'amanha'].includes(p)) return { when: S.addDays(today, 1) };
+  if (['someday', 'algum dia', 'um dia'].includes(p)) return { when: 'someday' };
+  if (['week', 'semana'].includes(p) && isNext) { let d = S.addDays(today, 1); while (D(d).getDay() !== 1) d = S.addDays(d, 1); return { when: d }; }
+  if (p in WD) { let d = S.addDays(today, 1); while (D(d).getDay() !== WD[p]) d = S.addDays(d, 1); return { when: d }; }
+  let m;
+  if ((m = p.match(/^(?:in\s+|em\s+)?(\d{1,2})\s*(d|days?|dias?|w|weeks?|semanas?)$/)) && /^(in|em)\s/.test(fold(phrase).replace(/^(on|this)\s+/, ''))) return { when: S.addDays(today, +m[1] * (/^(w|week|semana)/.test(m[2]) ? 7 : 1)) };
+  const mk = (mo, day) => { if (mo < 0 || mo > 11 || day < 1 || day > 31) return null; const y = new Date().getFullYear(); let d = S.iso(new Date(y, mo, day, 12)); if (d < today) d = S.iso(new Date(y + 1, mo, day, 12)); return { when: d }; };
+  if ((m = p.match(/^([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?$/)) && m[1] in MO) return mk(MO[m[1]], +m[2]);
+  if ((m = p.match(/^(\d{1,2})\s+(?:de\s+)?([a-z]+)\.?$/)) && m[2] in MO) return mk(MO[m[2]], +m[1]);
+  if ((m = p.match(/^(\d{1,2})\/(\d{1,2})$/))) return mk(+m[1] - 1, +m[2]);
+  return null;
+}
+// Looks at the last 1–4 words of a title (optionally after "due", "by" or "até") and turns them into a date.
+function parseTitleDate(title) {
+  const words = title.trim().split(/\s+/);
+  for (let n = Math.min(4, words.length - 1); n >= 1; n--) {
+    let tail = words.slice(-n).join(' '), rest = words.slice(0, -n);
+    let deadline = false;
+    const lastRest = fold(rest[rest.length - 1] || '');
+    if (['due', 'by', 'ate'].includes(lastRest)) { deadline = true; rest = rest.slice(0, -1); }
+    if (!rest.length) continue;
+    const r = dateFrom(tail);
+    if (!r) continue;
+    if (deadline) return r.when === 'someday' ? null : { title: rest.join(' '), deadline: r.when };
+    return { title: rest.join(' '), ...r };
+  }
+  return null;
+}
+
+// ---------- Quick Entry: #/add?t=Title&n=Notes (Apple Shortcuts, bookmarks) ----------
+function quickEntryFromHash() {
+  if (!location.hash.startsWith('#/add')) return false;
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const title = (q.get('t') || q.get('title') || '').trim();
+  if (title) {
+    const t = S.create('task', { title, notes: q.get('n') || q.get('notes') || '' });
+    pullTags(t.id);
+    toast('Added: ' + S.get(t.id).title);
+  }
+  history.replaceState(null, '', '#/inbox'); render();
+  return true;
 }
 
 function quickAdd(text, extra = {}) {
@@ -1082,7 +1213,7 @@ document.addEventListener('click', async e => {
     case 's-toggle': toggleTask(tid); renderSheet(); break;
     case 'when': {
       const v = el.dataset.v;
-      S.update(tid, { when: v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null });
+      S.update(tid, { when: v === 'today' || v === 'evening' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null, evening: v === 'evening' });
       state.panel = null; renderSheet(); break;
     }
     case 's-tag': {
@@ -1099,9 +1230,14 @@ document.addEventListener('click', async e => {
       S.update(tid, { checklist: t.checklist.filter(c => c.id !== el.dataset.cl) }); renderSheet(); break;
     }
     case 'panel': setPanel(el.dataset.p); break;
+    case 'repeat': {
+      const r = JSON.parse(el.dataset.v), t = S.get(tid);
+      S.update(tid, { repeat: { ...r, after: !!t.repeat?.after }, ...(isDated(t) ? {} : { when: T() }) });
+      renderSheet(); break;
+    }
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'when' ? { when: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
+      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
@@ -1117,6 +1253,12 @@ document.addEventListener('click', async e => {
     case 'new-folder': newFolder(); break;
     case 'folder-menu': folderMenu(); break;
     case 'note-edit': if (!e.target.closest('a, [data-act="md-check"]')) editNote(); break;
+    case 'md-check-notes': case 'md-check-pnotes': {
+      e.stopPropagation();
+      const rec = act === 'md-check-pnotes' ? S.get(state.route.id) : S.get(state.openTask);
+      if (rec) { S.update(rec.id, { notes: N.toggleCheck(rec.notes, +el.dataset.line) }); if (act === 'md-check-notes') renderSheet(); }
+      break;
+    }
     case 'md-check': { e.stopPropagation(); const n = S.get(state.route.id); S.update(n.id, { body: N.toggleCheck(n.body, +el.dataset.line) }); break; }
     case 'note-pin': { const n = S.get(state.route.id); S.update(n.id, { pinned: !n.pinned }); break; }
     case 'note-delete': { const id = state.route.id; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
@@ -1253,7 +1395,7 @@ function notesKey(e) {
 const SHORTCUTS = [
   ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
-  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
+  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
@@ -1289,13 +1431,16 @@ function newTodo(extra = {}) {
 }
 // "#word" in a title becomes a tag
 function pullTags(id) {
-  const t = S.get(id); if (!t || !/#[\p{L}\p{N}]/u.test(t.title)) return;
+  const t0 = S.get(id); if (!t0) return;
+  const pd = t0.title.trim().split(/\s+/).length > 1 && parseTitleDate(t0.title);
+  if (pd) { const { title, ...rest } = pd; S.update(id, { title, ...rest, ...(rest.when ? { evening: !!rest.evening } : {}) }); }
+  const t = S.get(id); if (!/#[\p{L}\p{N}]/u.test(t.title)) return;
   const tagIds = [...t.tagIds];
   const title = t.title.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { const tg = S.tagByName(name); if (!tagIds.includes(tg.id)) tagIds.push(tg.id); return sp; }).replace(/\s+/g, ' ').trim();
   S.update(id, { title, tagIds });
 }
 function setWhen(id, when) {
-  S.update(id, { when });
+  S.update(id, { when, evening: false });
   toast(when ? `Moved to ${fmtDate(when)}` : 'Date removed');
 }
 
@@ -1478,7 +1623,7 @@ document.addEventListener('keydown', e => {
   // In the task editor: ⌘/Ctrl shortcuts
   if (sheetOpen) {
     if (mod && k === 'Enter') { e.preventDefault(); $('#sheet').close(); return; }
-    const panelKey = mod && e.shiftKey ? { t: 'tags', c: 'checklist', m: 'move', d: 'deadline' }[k.toLowerCase()] : mod && k.toLowerCase() === 's' ? 'when' : null;
+    const panelKey = mod && e.shiftKey ? { t: 'tags', c: 'checklist', m: 'move', d: 'deadline', r: 'repeat' }[k.toLowerCase()] : mod && k.toLowerCase() === 's' ? 'when' : null;
     if (panelKey) { e.preventDefault(); setPanel(panelKey === 'move' ? 'list' : panelKey); return; }
     if (mod && k.toLowerCase() === 'k') { e.preventDefault(); toggleTask(state.openTask); renderSheet(); return; }
     if (mod && e.shiftKey && k.toLowerCase() === 'e') { e.preventDefault(); turnIntoNote(state.openTask); return; }
@@ -1498,7 +1643,7 @@ document.addEventListener('keydown', e => {
     if (low === 'k' && state.sel) { e.preventDefault(); toggleTask(state.sel); return; }
     if (low === 's' && state.sel) { e.preventDefault(); openSheet(state.sel, 'when'); return; }
     if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) { e.preventDefault(); go('#/' + l); } return; }
-    if (e.shiftKey && state.sel && ['t', 'c', 'm', 'd'].includes(low)) { e.preventDefault(); openSheet(state.sel, { t: 'tags', c: 'checklist', m: 'list', d: 'deadline' }[low]); }
+    if (e.shiftKey && state.sel && ['t', 'c', 'm', 'd', 'r'].includes(low)) { e.preventDefault(); openSheet(state.sel, { t: 'tags', c: 'checklist', m: 'list', d: 'deadline', r: 'repeat' }[low]); }
     return;
   }
   if (e.altKey) return;
@@ -1531,6 +1676,8 @@ document.addEventListener('keydown', e => {
     case 'x': toggleTask(sel); break;
     case 't': setWhen(sel, T()); break;
     case 'T': setWhen(sel, S.addDays(T(), 1)); break;
+    case 'e': S.update(sel, { when: T(), evening: true }); toast('Moved to This Evening'); break;
+    case 'r': openSheet(sel, 'repeat'); break;
     case 's': setWhen(sel, 'someday'); break;
     case '0': setWhen(sel, null); break;
     case 'd': openSheet(sel, 'deadline'); break;
@@ -1751,6 +1898,13 @@ document.addEventListener('change', async e => {
   if (el.dataset.f) {
     const f = el.dataset.f;
     if (f === 'title' || f === 'notes') { S.update(tid, { [f]: el.value }); if (f === 'title') pullTags(tid); }
+    else if (f === 'rep-every' || f === 'rep-unit' || f === 'rep-after') {
+      const t = S.get(tid), r = { every: 1, unit: 'week', ...(t.repeat || {}) };
+      if (f === 'rep-every') r.every = Math.max(1, Math.min(99, +el.value || 1));
+      if (f === 'rep-unit') { r.unit = el.value; delete r.dow; delete r.dom; if (r.unit === 'week') r.dow = D(isDated(t) ? t.when : T()).getDay(); if (r.unit === 'month') r.dom = D(isDated(t) ? t.when : T()).getDate(); }
+      if (f === 'rep-after') r.after = el.checked;
+      S.update(tid, { repeat: r, ...(isDated(t) ? {} : { when: T() }) }); renderSheet();
+    }
     else if (f === 'when') { S.update(tid, { when: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'deadline') { S.update(tid, { deadline: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'headingId') S.update(tid, { headingId: el.value || null });
@@ -1820,11 +1974,12 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
 let pending = false, dirty = false, pointerDown = false;
+S.subscribe(() => { queueMicrotask(sweepRepeats); });
 S.subscribe(() => {
   if (pending) return; pending = true;
   requestAnimationFrame(() => {
@@ -1853,7 +2008,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.
-if (!location.hash.startsWith('#/join/') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
+if (!location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
 sessionStorage.setItem('daybook-session', '1');
 // Coming back to the app after 30+ minutes away also returns to Today (the home-screen app often resumes instead of relaunching).
 let hiddenAt = 0;
@@ -1870,6 +2025,7 @@ if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slic
 const authRedirect = await Y.init();
 Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
+quickEntryFromHash();
 if (authRedirect?.error) toast(authRedirect.error);
 else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
 // ---------- updates ----------

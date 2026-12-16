@@ -109,6 +109,9 @@ const DEFAULTS = {
     waitingOn: null,     // null | {who, since: 'YYYY-MM-DD'}
     assignee: null,      // email of the person doing it (shared projects)
     focusMin: 0,         // minutes of focus (Pomodoro) logged on it
+    repeat: null,        // null | {every, unit: day|weekday|week|month|year, dow?, dom?, after?}
+    nextId: null,        // the next repeat, once this one is done
+    evening: false,      // This Evening (in Today)
     status: 'open',      // 'open' | 'done' | 'canceled'
     completedAt: null,
     order: 0,
@@ -127,7 +130,7 @@ const DEFAULTS = {
 
 export function create(type, fields = {}) {
   const t = stamp();
-  const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
+  const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: fields.id || uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
   if (rec.order === 0) rec.order = t;
   for (const k of Object.keys(DEFAULTS[type])) rec.clock[k] = t;
   rec._dirty = true;
