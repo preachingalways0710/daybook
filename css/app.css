@@ -726,3 +726,5 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 body.picking .fab { display: none; }
 .theme-seg button { min-height: 36px; }
 .nav-foot { gap: 0; } .nav-foot .btn-ghost.icon-only { padding: 8px 7px; } .nav-foot .btn-ghost:first-child { padding-left: 8px; padding-right: 6px; }
+/* Phones and tablets without a keyboard: no shortcut hints */
+@media (hover: none) and (pointer: coarse) { .kbd-hint, .kbd-only { display: none !important; } }
