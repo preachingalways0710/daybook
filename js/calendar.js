@@ -1,4 +1,4 @@
-// Daybook calendar: week and month views of dated to-dos.
+// Daybook calendar: week, month and year views of dated to-dos.
 //
 // Shows each to-do on its "when" day, plus deadline flags (to-dos and
 // projects). Drag an item to another day to reschedule it (mouse: just drag;
@@ -34,6 +34,7 @@ export function addEventSource(fn) { sources.push(fn); }
 function startOfWeek(iso) { const d = D(iso); return S.addDays(iso, -((d.getDay() - cal.weekStart + 7) % 7)); }
 function range() {
   if (cal.mode === 'week') { const a = startOfWeek(cal.cursor); return [a, S.addDays(a, 6)]; }
+  if (cal.mode === 'year') { const y = cal.cursor.slice(0, 4); return [y + '-01-01', y + '-12-31']; }
   const first = cal.cursor.slice(0, 8) + '01';
   const a = startOfWeek(first);
   const lastOfMonth = S.iso(new Date(D(first).getFullYear(), D(first).getMonth() + 1, 0, 12));
@@ -86,7 +87,8 @@ export function renderCalendar() {
   const by = collect(a, b);
   const c = D(cal.cursor);
   let title;
-  if (cal.mode === 'month') title = `${MONTH[c.getMonth()]} <span class="muted">${c.getFullYear()}</span>`;
+  if (cal.mode === 'year') title = `${c.getFullYear()}`;
+  else if (cal.mode === 'month') title = `${MONTH[c.getMonth()]} <span class="muted">${c.getFullYear()}</span>`;
   else {
     const A = D(a), B = D(b);
     title = A.getMonth() === B.getMonth() ? `${MONTH[A.getMonth()]} ${A.getDate()}–${B.getDate()}`
@@ -97,7 +99,7 @@ export function renderCalendar() {
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head cal-head"><span class="v-ic">${I.calendar}</span><h1>${title}</h1>
       <div class="cal-ctrls">
-        <div class="seg" role="group" aria-label="View"><button data-cal="mode" data-mode="week" class="${cal.mode === 'week' ? 'on' : ''}">Week</button><button data-cal="mode" data-mode="month" class="${cal.mode === 'month' ? 'on' : ''}">Month</button></div>
+        <div class="seg" role="group" aria-label="View"><button data-cal="mode" data-mode="week" class="${cal.mode === 'week' ? 'on' : ''}">Week</button><button data-cal="mode" data-mode="month" class="${cal.mode === 'month' ? 'on' : ''}">Month</button><button data-cal="mode" data-mode="year" class="${cal.mode === 'year' ? 'on' : ''}">Year</button></div>
         <button class="icon-btn" data-cal="prev" aria-label="Previous" title="Previous ( [ )">${I.back}</button>
         <button class="btn-small" data-cal="today" title="Go to today ( . )">Today</button>
         <button class="icon-btn flip" data-cal="next" aria-label="Next" title="Next ( ] )">${I.back}</button>
@@ -111,7 +113,7 @@ export function renderCalendar() {
       h += `<section class="cd${day === cal.cursor ? ' cursor' : ''}${day === t ? ' today' : ''}" data-day="${day}">${dayHead(day)}<div class="cd-items">${items.map(it => itemHtml(it, day)).join('')}</div></section>`;
     }
     h += `</div>`;
-  } else {
+  } else if (cal.mode === 'month') {
     const month = c.getMonth();
     h += `<div class="cm"><div class="cm-dows">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span>${DOW[(i + cal.weekStart) % 7]}</span>`).join('')}</div><div class="cm-grid">`;
     const max = 4;
@@ -125,6 +127,29 @@ export function renderCalendar() {
         <div class="cm-dots">${items.slice(0, 5).map(it => `<i class="${it.kind}${it.done ? ' done' : ''}"></i>`).join('')}</div></section>`;
     }
     h += `</div></div>`;
+  } else {
+    // year: twelve small months; a dot shows how busy each day is
+    const y = c.getFullYear();
+    h += `<div class="cy">`;
+    for (let m = 0; m < 12; m++) {
+      const first = S.iso(new Date(y, m, 1, 12));
+      const lead = (D(first).getDay() - cal.weekStart + 7) % 7;
+      const n = new Date(y, m + 1, 0).getDate();
+      h += `<section class="cy-month"><button class="cy-name" data-cal="month" data-day="${first}">${MONTH[m]}</button>
+        <div class="cy-grid">${[0, 1, 2, 3, 4, 5, 6].map(i => `<span class="cy-dow">${DOW[(i + cal.weekStart) % 7][0]}</span>`).join('')}${'<span></span>'.repeat(lead)}`;
+      for (let dd = 1; dd <= n; dd++) {
+        const day = S.iso(new Date(y, m, dd, 12));
+        const items = by.get(day) || [];
+        const open = items.filter(it => !it.done).length;
+        const dl = items.some(it => it.kind === 'dl' || it.kind === 'pdl');
+        const cls = ['cy-day', day === t && 'today', day === cal.cursor && 'cursor', day < t && 'past', open && 'has', open > 2 && 'busy', dl && 'dl'].filter(Boolean).join(' ');
+        h += `<button class="${cls}" data-cal="pick" data-day="${day}" aria-label="${MONTH[m]} ${dd}, ${items.length} items">${dd}</button>`;
+      }
+      h += `</div></section>`;
+    }
+    h += `</div>`;
+  }
+  if (cal.mode !== 'week') {
     // the selected day, listed in full (always on phones, where cells only show dots)
     const sel = by.get(cal.cursor) || [];
     const sd = D(cal.cursor);
@@ -187,6 +212,7 @@ document.addEventListener('click', e => {
   else if (act === 'prev' || act === 'next') { step(act === 'prev' ? -1 : 1); }
   else if (act === 'today') { setCursor(S.today()); rerender(); }
   else if (act === 'add') addOn(el.dataset.day || cal.cursor);
+  else if (act === 'month') { setCursor(el.dataset.day); cal.mode = 'month'; save(); rerender(); }
   else if (act === 'pick') { setCursor(el.dataset.day); rerender(); }
   else if (item) {
     const [kind, id] = item.dataset.key.split(':');
@@ -205,7 +231,7 @@ function step(dir) {
   if (cal.mode === 'week') cal.cursor = S.addDays(cal.cursor, 7 * dir);
   else {
     const c = D(cal.cursor);
-    const target = new Date(c.getFullYear(), c.getMonth() + dir, 1, 12);
+    const target = new Date(c.getFullYear() + (cal.mode === 'year' ? dir : 0), c.getMonth() + (cal.mode === 'month' ? dir : 0), 1, 12);
     const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
     target.setDate(Math.min(c.getDate(), last));
     cal.cursor = S.iso(target);
@@ -251,7 +277,7 @@ export function calendarKey(e) {
     case '0': if (s) { const field = s.kind === 'when' ? 'when' : 'deadline'; const before = s.rec[field]; S.update(s.id, { [field]: null }); cal.sel = null; ctx.toast(field === 'when' ? 'Date removed' : 'Deadline removed', () => S.update(s.id, { [field]: before })); } return true;
     case '[': step(-1); return true;
     case ']': step(1); return true;
-    case 'v': cal.mode = cal.mode === 'week' ? 'month' : 'week'; save(); rerender(); return true;
+    case 'v': cal.mode = { week: 'month', month: 'year', year: 'week' }[cal.mode]; save(); rerender(); return true;
     case 'Escape': cal.sel = null; rerender(); return true;
   }
   return false;
@@ -260,7 +286,7 @@ export function calendarKey(e) {
 export const CAL_SHORTCUTS = ['Calendar', [
   ['← → ↑ ↓', 'Previous / next day, week'], ['J K', 'Select next / previous to-do in the day'],
   ['Shift + arrows', 'Move the selected to-do a day / week'], ['T  /  Shift T', 'Move it to today / tomorrow'],
-  ['[  ]', 'Previous / next week or month'], ['.', 'Jump to today'], ['V', 'Switch week / month'],
+  ['[  ]', 'Previous / next week, month or year'], ['.', 'Jump to today'], ['V', 'Switch week / month / year'],
   ['N  or  Enter', 'New to-do on the selected day'],
 ]];
 
@@ -290,7 +316,7 @@ function moveGhost(x, y) {
   drag.ghost.style.visibility = 'hidden';
   const under = document.elementFromPoint(x, y);
   drag.ghost.style.visibility = '';
-  const day = under && under.closest('#main [data-day]:is(.cd, .cm-day)');
+  const day = under && under.closest('#main [data-day]:is(.cd, .cm-day, .cy-day)');
   document.querySelectorAll('#main .drop-day').forEach(el => el !== day && el.classList.remove('drop-day'));
   if (day) day.classList.add('drop-day');
   drag.over = day ? day.dataset.day : null;
