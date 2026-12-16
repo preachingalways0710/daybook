@@ -220,8 +220,57 @@ export function insertImages(root, srcs) {
 // ---------- typing behaviour ----------
 const SHORTCUTS = [[/^[-*•]\s$/, 'ul'], [/^1[.)]\s$/, 'ol'], [/^(\[\s?\]|-\s\[\s?\])\s$/, 'task'], [/^#\s$/, 'h1'], [/^##\s$/, 'h2'], [/^###\s$/, 'h3'], [/^>\s$/, 'q']];
 
+// "/" at the start of an empty line opens a small block menu (like Craft and Notion).
+const SLASH = [['h2', 'Heading', 'H'], ['h3', 'Subheading', 'h'], ['task', 'Checklist', '○'], ['ul', 'Bulleted list', '•'], ['ol', 'Numbered list', '1.'],
+  ['q', 'Quote', '❝'], ['table', 'Table', '▦'], ['photo', 'Photo', '◫'], ['title', 'Title', 'T'], ['p', 'Body text', '¶']];
+function slashMenu(root, onPick) {
+  let el = null, items = [], i = 0, blk = null;
+  const close = () => { el?.remove(); el = null; blk = null; };
+  const draw = () => {
+    el.innerHTML = items.length ? items.map(([k, l, ic], j) => `<button type="button" class="sl-item${j === i ? ' on' : ''}" data-k="${k}"><span class="sl-ic">${ic}</span>${l}</button>`).join('') : '<div class="sl-none">No matches</div>';
+  };
+  return {
+    get open() { return !!el; },
+    show(b) {
+      blk = b;
+      const q = b.textContent.replace(/\u00a0/g, ' ').slice(1).trim().toLowerCase();
+      items = SLASH.filter(([, l]) => !q || l.toLowerCase().split(' ').some(w => w.startsWith(q)) || l.toLowerCase().startsWith(q));
+      i = Math.min(i, Math.max(0, items.length - 1));
+      if (!el) {
+        el = document.createElement('div'); el.className = 'sl-menu'; el.setAttribute('role', 'listbox');
+        el.addEventListener('mousedown', e => { e.preventDefault(); const b2 = e.target.closest('.sl-item'); if (b2) pick(SLASH.find(x => x[0] === b2.dataset.k)); });
+        document.body.append(el);
+      }
+      const r = b.getBoundingClientRect();
+      el.style.left = Math.round(r.left) + 'px';
+      el.style.top = Math.round(Math.min(r.bottom + 4, innerHeight - 330)) + 'px';
+      draw();
+    },
+    key(e) {
+      if (!el) return false;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length); draw(); return true; }
+      if (e.key === 'Enter' || e.key === 'Tab') { if (!items.length) { close(); return false; } e.preventDefault(); pick(items[i]); return true; }
+      if (e.key === 'Escape') { e.preventDefault(); close(); return true; }
+      return false;
+    },
+    close,
+  };
+  function pick(item) {
+    const b = blk; close(); if (!b || !item) return;
+    b.innerHTML = '<br>'; placeCaret(b);
+    onPick(item[0], b);
+  }
+}
+
 export function attach(root, { onChange, onImages, ctx }) {
   let timer;
+  const slash = slashMenu(root, (k, b) => {
+    if (k === 'photo') { document.querySelector('[data-note-photo]')?.click(); }
+    else if (k === 'table') insertTable(root);
+    else if (k === 'title') { if (b === root.firstElementChild) placeCaret(b); else setType(b, 'h1'); }
+    else setType(b, k);
+    changed();
+  });
   const changed = (now) => {
     normalize(root); clearTimeout(timer);
     if (now) onChange(serialize(root)); else timer = setTimeout(() => onChange(serialize(root)), 350);
@@ -239,10 +288,13 @@ export function attach(root, { onChange, onImages, ctx }) {
         }
       }
     }
+    if (blk && blk.matches('.b-p') && /^\/[^\s/]{0,12}$/.test(blk.textContent.replace(/\u00a0/g, ' '))) slash.show(blk);
+    else slash.close();
     changed();
   });
 
   root.addEventListener('keydown', e => {
+    if (slash.key(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key;
     if (mod && e.shiftKey) {
@@ -337,7 +389,7 @@ export function attach(root, { onChange, onImages, ctx }) {
     const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/'));
     if (files.length) { e.preventDefault(); onImages(files); }
   });
-  root.addEventListener('blur', () => changed(true));
+  root.addEventListener('blur', () => { slash.close(); changed(true); });
   return { flush: () => changed(true) };
 }
 

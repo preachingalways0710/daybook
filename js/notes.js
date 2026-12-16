@@ -115,9 +115,11 @@ function dateGroup(ts) {
   return dt.getFullYear() === new Date().getFullYear() ? dt.toLocaleDateString([], { month: 'long' }) : String(dt.getFullYear());
 }
 
+const FIRST_IMG = /!\[[^\]]*\]\(((?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)|https:\/\/[^\s)]+)\)/;
 export function noteRow(n, { esc, sel, showFolder }) {
   const fo = n.folderId && S.get(n.folderId);
-  return `<a class="note-row${sel ? ' sel' : ''}" href="#/note/${n.id}" data-nid="${n.id}">
+  const img = (n.body.match(FIRST_IMG) || [])[1];
+  return `<a class="note-row${sel ? ' sel' : ''}${img ? ' has-thumb' : ''}" href="#/note/${n.id}" data-nid="${n.id}">${img ? `<img class="n-thumb" src="${img}" alt="" loading="lazy">` : ''}
     <span class="n-row-title">${esc(noteTitle(n))}</span>
     <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span><span class="n-snip">${esc(snippet(n)) || 'No additional text'}</span></span>
     ${showFolder && fo ? `<span class="n-row-folder">${FOLDER_ICON}${esc(fo.title || 'New Folder')}</span>` : ''}
@@ -182,16 +184,19 @@ function editorPane(n, { key, esc, I, editorHTML }) {
       ${tb('task', T_ICONS.task, 'Checklist (⇧⌘L)')}${tb('ul', T_ICONS.ul, 'Bulleted list (⇧⌘7)')}${tb('ol', T_ICONS.ol, 'Numbered list (⇧⌘9)')}${tb('table', T_ICONS.table, 'Table (⌥⌘T)')}
       <label class="ntb" title="Add photo" aria-label="Add photo">${T_ICONS.photo}<input type="file" accept="image/*" multiple data-note-photo hidden></label>
       <span class="flex"></span>
+      <div class="n-info-wrap"><button type="button" class="ntb" data-act="note-info" aria-label="Note details" title="Folder and links">ⓘ</button>
+        <div class="n-info" hidden>
+          <div class="n-info-when">Edited ${esc(when)}</div>
+          <label class="n-pick" title="Folder">${FOLDER_ICON}<select data-note-folder aria-label="Folder">${opt('', 'No folder', !n.folderId)}${fo}<option value="__new">New folder…</option></select></label>
+          <label class="n-pick" title="Link to a project (optional)">${I.project('#6b7079')}<select data-note-project aria-label="Linked project">${opt('', 'No project link', !n.projectId)}${po}</select></label>
+          ${task ? `<button class="n-pick n-task" data-act="open-task" data-id="${task.id}" title="Open the linked to-do">${I.list}${esc(task.title || 'To-do')}</button>` : ''}
+          <button type="button" class="n-pick" data-act="note-focus">Focus mode <kbd>⌘.</kbd></button>
+        </div></div>
       <button type="button" class="ntb${n.pinned ? ' on' : ''}" data-act="note-pin" aria-label="${n.pinned ? 'Unpin' : 'Pin'}" title="${n.pinned ? 'Unpin note' : 'Pin note'}">${PIN_ICON}</button>
       <button type="button" class="ntb" data-act="note-delete" aria-label="Delete note" title="Delete note">${I.trash}</button>
     </div>
     <div class="n-page">
       <div class="n-when">${esc(when)}</div>
-      <div class="n-links">
-        <label class="n-pick" title="Folder">${FOLDER_ICON}<select data-note-folder aria-label="Folder">${opt('', 'No folder', !n.folderId)}${fo}<option value="__new">New folder…</option></select></label>
-        <label class="n-pick${n.projectId ? '' : ' faint'}" title="Link to a project (optional)">${I.project('#6b7079')}<select data-note-project aria-label="Linked project">${opt('', 'No project link', !n.projectId)}${po}</select></label>
-        ${task ? `<button class="n-pick n-task" data-act="open-task" data-id="${task.id}" title="Open the linked to-do">${I.list}${esc(task.title || 'To-do')}</button>` : ''}
-      </div>
       <div class="ned" contenteditable="true" spellcheck="true" data-note-ed="${n.id}" aria-label="Note" role="textbox" aria-multiline="true">${editorHTML(n)}</div>
     </div>`;
 }
@@ -202,7 +207,7 @@ export function sidebar({ route, esc, navItem, I, brand, switcher }) {
   let h = brand + switcher;
   h += navItem('notes', 'All Notes', NOTE_ICON, all.length || '', '#/notes');
   if (all.some(n => n.pinned)) h += navItem('notes/pinned', 'Pinned', `<span class="n-side-pin">${PIN_ICON}</span>`, count('pinned'), '#/notes/pinned');
-  h += `<div class="nav-area-row"><span class="n-side-head">Folders</span><button class="area-plus" data-act="new-folder" aria-label="New folder" title="New folder (Shift N)">${I.plus}</button></div>`;
+  h += `<div class="n-side-row"><span class="n-side-head">Folders</span><button class="area-plus" data-act="new-folder" aria-label="New folder" title="New folder (Shift N)">${I.plus}</button></div>`;
   for (const f of folders()) h += navItem('notes/folder:' + f.id, f.title || 'New Folder', FOLDER_ICON, count('folder:' + f.id), '#/notes/folder:' + f.id).replace('<a class="nav-item', `<a data-drop-folder="${f.id}" class="nav-item`);
   if (!folders().length) h += `<button class="n-side-hint" data-act="new-folder">${I.plus}New folder</button>`;
   return h;
