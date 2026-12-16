@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.10.1';
+export const APP_VERSION = '1.10.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -304,22 +304,21 @@ function syncCard() {
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
     <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
 }
-// ---------- Organize (suggestions you accept or skip; see js/organize.js) ----------
-let orgList = [];
-function organizePanel(view) {
-  if (state.orgOpen === undefined && view === 'today' && O.morningDue()) state.orgOpen = O.suggestions().length > 0;
+// ---------- Organize: a few quick questions (see js/organize.js) ----------
+let orgList = [], orgPicked = new Set();
+function organizePanel() {
   if (!state.orgOpen) return '';
-  orgList = O.suggestions();
-  const row = (s, i) => `<div class="org-row"><span class="org-t"><b>${esc(s.task.title || 'New To-Do')}</b><span class="muted small"> · ${esc(s.why)}</span></span>
-      <span class="org-b"><button class="btn-small primary" data-act="org-yes" data-i="${i}">${esc(s.yes[0])}</button>${s.alt ? `<button class="btn-small" data-act="org-alt" data-i="${i}">${esc(s.alt[0])}</button>` : ''}<button class="btn-small ghost" data-act="org-skip" data-i="${i}">Skip</button></span></div>`;
-  const top = orgList.map((s, i) => s.group === 'top' ? row(s, i) : '').join('');
-  const tidy = orgList.map((s, i) => s.group === 'tidy' ? row(s, i) : '').join('');
-  return `<section class="org card">
-    ${top ? `<h2>Top 3 for today</h2>${top}` : ''}
-    ${tidy ? `<h2>Tidy up</h2>${tidy}` : ''}
-    ${!top && !tidy ? '<p class="muted">Nothing to suggest. Everything looks in order.</p>' : ''}
-    <div class="row"><button class="btn-small" data-act="org-done">Done for today</button></div>
-  </section>`;
+  orgList = O.questions();
+  const q = orgList[0];
+  if (!q) return `<section class="org card"><p>All set. Nothing needs a decision right now.</p><div class="row"><button class="btn-small" data-act="organize">Close</button></div></section>`;
+  const head = `<div class="org-head"><span class="muted small">Organize · ${orgList.length} question${orgList.length > 1 ? 's' : ''} left</span><button class="icon-btn" data-act="organize" aria-label="Close Organize">${I.x}</button></div>`;
+  if (q.kind === 'pick') {
+    return `<section class="org card">${head}<p class="org-q">${esc(q.q)}</p>
+      ${q.tasks.map(t => `<label class="org-pick"><input type="checkbox" data-org-pick="${t.id}"${orgPicked.has(t.id) ? ' checked' : ''}> ${esc(t.title || 'New To-Do')}</label>`).join('')}
+      <div class="row"><button class="btn-small primary" data-act="org-pick-done">Put them first</button><button class="btn-small ghost" data-act="org-skip">Skip</button></div></section>`;
+  }
+  return `<section class="org card">${head}<p class="org-t"><b>${esc(q.task.title || 'New To-Do')}</b></p><p class="org-q">${esc(q.q)}</p>
+    <div class="row">${q.options.map(([l], i) => `<button class="btn-small${i === 0 ? ' primary' : ''}" data-act="org-ans" data-i="${i}">${esc(l)}</button>`).join('')}<button class="btn-small ghost" data-act="org-skip">Skip</button></div></section>`;
 }
 
 // ---------- Connect an assistant (Claude connector, Duet, Apple Shortcut) ----------
@@ -562,7 +561,7 @@ function renderMain() {
     if (r.name === 'today' || r.name === 'inbox') h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">Organize</button>`;
   }
   h += `</header>`;
-  if (r.name === 'today' || r.name === 'inbox') h += organizePanel(r.name);
+  if (r.name === 'today' || r.name === 'inbox') h += organizePanel();
 
   if (v.project) {
     const pr = v.project;
@@ -994,18 +993,21 @@ document.addEventListener('click', async e => {
     case 'check-update': checkForUpdate(true); break;
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
-    case 'organize': state.orgOpen = !state.orgOpen; renderMain(); break;
-    case 'org-done': O.doneForToday(); state.orgOpen = false; renderMain(); break;
-    case 'org-yes': case 'org-alt': case 'org-skip': {
-      const sg = orgList[+el.dataset.i]; if (!sg) break;
-      if (act === 'org-skip') O.skip(sg.key);
-      else {
-        const [label, patch] = act === 'org-yes' ? sg.yes : sg.alt, id = sg.task.id;
-        const before = Object.fromEntries(Object.keys(patch).map(k => [k, sg.task[k]]));
-        O.skip(sg.key); S.update(id, patch);
-        toast(`${label}: ${sg.task.title}`, () => { S.update(id, before); renderMain(); });
-      }
+    case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
+    case 'org-skip': { const q = orgList[0]; if (q) O.skip(q.key); renderMain(); break; }
+    case 'org-ans': {
+      const q = orgList[0]; if (!q) break;
+      const [label, patch] = q.options[+el.dataset.i];
+      O.skip(q.key);
+      if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
       renderMain(); break;
+    }
+    case 'org-pick-done': {
+      const q = orgList[0]; if (!q) break;
+      const ids = q.tasks.filter(t => orgPicked.has(t.id)).map(t => t.id);
+      const first = Math.min(...q.tasks.map(t => t.order)) - ids.length - 1;
+      ids.forEach((id, i) => S.update(id, { order: first + i }));
+      O.skip(q.key); orgPicked.clear(); renderMain(); break;
     }
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
     case 'tok-new': newToken(); break;
@@ -1541,6 +1543,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
   if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
+  if (el.dataset.orgPick) { el.checked ? orgPicked.add(el.dataset.orgPick) : orgPicked.delete(el.dataset.orgPick); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
@@ -1604,7 +1607,16 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
-if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/today');
+// Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
+// A reload in the same session keeps the current view.
+if (!location.hash.startsWith('#/join/') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
+sessionStorage.setItem('daybook-session', '1');
+// Coming back to the app after 30+ minutes away also returns to Today (the home-screen app often resumes instead of relaunching).
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
+});
 await S.init();
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
