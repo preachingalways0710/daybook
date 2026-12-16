@@ -29,6 +29,8 @@ then open http://localhost:8000.
 
 ## Code map
 
+- `js/sync.js` — sign-in, sync and sharing (talks to `api/`).
+- `api/` — PHP + MariaDB sync server.
 - `js/store.js` — data layer (records, IndexedDB, merge for future sync). See [docs/data-model.md](docs/data-model.md).
 - `js/app.js` — views and interactions.
 - `js/notes.js` — Notes tab: folders, search, Markdown rendering.
@@ -37,7 +39,7 @@ then open http://localhost:8000.
 
 ## Roadmap
 
-1. Core app (this)
-2. Accounts, sync across devices with conflict resolution, shared projects
+1. Core app
+2. Accounts, sync across devices with conflict resolution, shared projects (see [docs/sync.md](docs/sync.md))
 3. Claude connector (read, add, complete tasks) and Ramble capture
 4. Attachments, focus timer, templates, daily top 3, weekly review

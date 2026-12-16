@@ -108,6 +108,7 @@ export function create(type, fields = {}) {
   const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
   if (rec.order === 0) rec.order = t;
   for (const k of Object.keys(DEFAULTS[type])) rec.clock[k] = t;
+  rec._dirty = true;
   records.set(rec.id, rec);
   persist(rec);
   emit();
@@ -124,7 +125,7 @@ export function update(id, patch) {
     rec[k] = v; rec.clock[k] = t; changed = true;
   }
   if (!changed) return rec;
-  rec.updatedAt = t; rec.deviceId = deviceId;
+  rec.updatedAt = t; rec.deviceId = deviceId; rec._dirty = true;
   persist(rec);
   emit();
   return rec;
@@ -172,11 +173,20 @@ export function tagByName(name, createIfMissing = true) {
   return create('tag', { title: name.trim() });
 }
 
-// Merge a record that came from another device (used by sync in step 2).
-// Field-level last-writer-wins using the per-field clocks.
-export function mergeRemote(remote) {
+// Merge a record that came from another device or the sync server.
+// Field-level last-writer-wins using the per-field clocks; ties go to the
+// higher deviceId (the server's push_records uses the same rule).
+// `_dirty` is a local-only flag: "changed here, not uploaded yet".
+function mergeOne(remote, markDirty) {
+  remote = { ...remote }; delete remote._dirty;
   const local = records.get(remote.id);
-  if (!local) { records.set(remote.id, remote); persist(remote); emit(); return; }
+  if (!local) {
+    if (!remote.clock) remote.clock = {};
+    if (markDirty) remote._dirty = true;
+    records.set(remote.id, remote); persist(remote);
+    lastStamp = Math.max(lastStamp, remote.updatedAt || 0);
+    return true;
+  }
   let changed = false;
   for (const [k, rt] of Object.entries(remote.clock || {})) {
     const lt = local.clock[k] || 0;
@@ -185,23 +195,46 @@ export function mergeRemote(remote) {
     }
   }
   if (changed) {
-    local.updatedAt = Math.max(local.updatedAt, remote.updatedAt);
-    lastStamp = Math.max(lastStamp, remote.updatedAt);
-    persist(local); emit();
+    local.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
+    lastStamp = Math.max(lastStamp, remote.updatedAt || 0);
+    if (markDirty) local._dirty = true;
+    persist(local);
+  }
+  return changed;
+}
+export function mergeRemote(remote, markDirty = false) { if (mergeOne(remote, markDirty)) emit(); }
+export function mergeMany(list, markDirty = false) {
+  let any = false;
+  for (const r of list) if (mergeOne(r, markDirty)) any = true;
+  if (any) emit();
+  return any;
+}
+
+// ---------- sync helpers (used by sync.js) ----------
+export function dirtyRecords() { return [...records.values()].filter(r => r._dirty); }
+export function forUpload(r) { const c = structuredClone(r); delete c._dirty; return c; }
+// Clear the flag only if the record has not changed again since it was sent.
+export function markClean(sent) {
+  for (const s of sent) {
+    const r = records.get(s.id);
+    if (r && r._dirty && r.updatedAt === s.updatedAt) { r._dirty = false; persist(r); }
   }
 }
+export function markAllDirty() { for (const r of records.values()) if (!r._dirty) { r._dirty = true; persist(r); } }
+export function count() { let n = 0; for (const r of records.values()) if (!r.deleted) n++; return n; }
+export { getMeta, setMeta };
 
 export function changedSince(ts) {
   return [...records.values()].filter(r => r.updatedAt > ts);
 }
 
 export function exportAll() {
-  return { app: 'daybook', version: 1, exportedAt: new Date().toISOString(), records: [...records.values()] };
+  return { app: 'daybook', version: 1, exportedAt: new Date().toISOString(), records: [...records.values()].map(forUpload) };
 }
 
 export async function importAll(data) {
   if (!data || data.app !== 'daybook' || !Array.isArray(data.records)) throw new Error('Not a Daybook backup file');
-  for (const r of data.records) mergeRemote(r);
+  mergeMany(data.records, true);   // imported items count as local changes, so they upload
   if (data.removeSamples) removeSamples();
 }
 
@@ -240,7 +273,7 @@ async function seed() {
   create('task', { title: 'Tap a task to open it', projectId: p.id, headingId: h1.id, notes: 'Add notes, a date, a deadline, tags, a checklist, or mark it as waiting on someone.' });
   create('task', { title: 'Check this one off', projectId: p.id, headingId: h1.id, when: today() });
   create('task', { title: 'Add the app to your Home Screen', projectId: p.id, headingId: h1.id, notes: 'iPhone: open in Safari, tap Share, then "Add to Home Screen".\nMac: in Safari, File > Add to Dock. In Chrome, the install icon in the address bar.' });
-  create('task', { title: 'Back up your tasks now and then', projectId: p.id, notes: 'Until sync arrives, tasks live only on this device. Settings > Export backup saves a file.' });
+  create('task', { title: 'Back up your tasks now and then', projectId: p.id, notes: 'Settings > Export backup saves a file. Turn on sync in Settings to keep your devices in step.' });
   create('project', { title: 'Sermon series: John', areaId: ministry.id });
   create('project', { title: 'Christmas at home', areaId: home.id });
   create('task', { title: 'Outline John 3', when: today(), tagIds: [sermon.id] });

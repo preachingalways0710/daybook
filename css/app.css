@@ -441,3 +441,14 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .n-side-hint svg { width: 14px; height: 14px; }
 .n-side-hint:hover { background: var(--hover); }
 .nav-area-row .nav-area + .area-plus { margin-left: auto; }
+
+/* sync */
+.sync-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-left: 6px; vertical-align: middle; background: var(--ink3); }
+.sync-dot.ok { background: #3a9a4a; }
+.sync-dot.syncing { background: #2f6fe4; animation: syncpulse 1s ease-in-out infinite alternate; }
+.sync-dot.offline { background: #c07a12; }
+.sync-dot.error { background: #e0464e; }
+@keyframes syncpulse { from { opacity: .35; } to { opacity: 1; } }
+.sync-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-width: 360px; }
+.sync-form input { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; }
+.sync-status.error { color: #e0464e; }
