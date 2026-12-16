@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.19.0';
+export const APP_VERSION = '1.20.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -413,9 +413,10 @@ function assistantCard() {
     <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
     <p>For an Apple Shortcut or another app, make a personal token:</p>
     <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
-    <h3 class="small">Quick Entry from anywhere</h3>
-    <p class="muted small">Apple Shortcut: add a <b>Get Contents of URL</b> action, method POST, to the address above with header <code>Authorization: Bearer YOUR-TOKEN</code> and JSON body <code>{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"add_task","arguments":{"title":"Shortcut Input"}}}</code>. Turn on "Show in Share Sheet" and give it a keyboard shortcut (Mac) or the Action button (iPhone). Typed dates work, like "Call Pedro fri" or "Pagar luz amanhã".</p>
-    <p class="muted small">Simpler, while the app is open in that browser: open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
+    <h3 class="small">Siri and Reminders</h3>
+    <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into your Inbox. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
+    <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button></div>
+    <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
     <h3 class="small">Devices, assistants and tokens</h3>
     ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
   </section>`;
@@ -439,7 +440,11 @@ function peopleCard() {
 async function loadPeople(body) {
   if (peopleLoading && !body) return; peopleLoading = true;
   try { peopleCache = await Y.peopleAdmin(body); }
-  catch (err) { if (/owner/i.test(err.message)) notOwner = true; else if (body) toast(err.message); }
+  catch (err) {
+    if (/owner/i.test(err.message)) notOwner = true;
+    else if (body) toast(err.message);
+    else { peopleLoading = false; return; }   // offline: don't re-render, or Settings would retry in a loop
+  }
   peopleLoading = false;
   if (state.route.name === 'settings' && !typingInMain()) renderMain();
 }
@@ -460,6 +465,39 @@ async function newToken() {
         <p><code class="tok">${esc(tok)}</code></p><p><button type="button" class="btn" data-act="copy" data-text="${esc(tok)}">Copy token</button></p>` });
     tokenCache = null; renderMain();
   } catch (err) { toast(err.message); }
+}
+
+// Siri / Reminders: make a token, then show the two Shortcuts step by step with everything filled in.
+const CAPTURE_URL = API_URL + 'index.php?a=capture';
+async function siriSetup(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Making a token…'; }
+  let tok;
+  try { tok = await Y.newToken('Siri Shortcut'); }
+  catch (err) { toast(err.message); return; }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Set up Siri'; } }
+  tokenCache = null;
+  const copy = (label, text) => `<div class="row"><input readonly value="${esc(text)}" aria-label="${esc(label)}"><button type="button" class="btn" data-act="copy" data-text="${esc(text)}">Copy</button></div>`;
+  await ask({ title: 'Set up Siri', info: true, ok: 'Done', extra: `<div class="siri-steps">
+    <p class="muted small">Do this on your iPhone, in the Shortcuts app. Keep this page open to copy from. Daybook shows the token only now; you can make a new one any time.</p>
+    <h3>1. “Add to Daybook”</h3>
+    <ol>
+      <li>Shortcuts › <b>+</b>. Name it <b>Add to Daybook</b>.</li>
+      <li>Add <b>Dictate Text</b> (or <b>Ask for Input</b> to type).</li>
+      <li>Add <b>Get Contents of URL</b> with this address:${copy('Address', CAPTURE_URL)}</li>
+      <li>Tap <b>›</b> to show more. Method <b>POST</b>. Under Headers add <b>Authorization</b> with this value:${copy('Authorization', 'Bearer ' + tok)}</li>
+      <li>Request Body <b>JSON</b>: add a Text field <b>title</b> and pick <i>Dictated Text</i> as its value.</li>
+      <li>Say “Hey Siri, Add to Daybook”, then the to-do.</li>
+    </ol>
+    <h3>2. Reminders into Daybook (optional)</h3>
+    <ol>
+      <li>New shortcut <b>Reminders to Daybook</b>. Add <b>Find Reminders</b> where <i>Is Not Completed</i>.</li>
+      <li>Add <b>Repeat with Each</b>. Inside it, copy the same <b>Get Contents of URL</b> action, with <b>title</b> = <i>Repeat Item › Title</i> and <b>notes</b> = <i>Repeat Item › Notes</i>.</li>
+      <li>Still inside, add <b>Remove Reminders</b> with <i>Repeat Item</i>.</li>
+      <li>Automation tab › <b>+</b> › <b>App</b> › Reminders › <i>Is Closed</i> › <b>Run Immediately</b> › this shortcut.</li>
+    </ol>
+    <p class="muted small">Now “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox the next time you close Reminders.</p>
+  </div>` });
+  if (state.route.name === 'settings') renderMain();
 }
 
 async function syncAuth(form, mode) {
@@ -1314,6 +1352,10 @@ function sweepAttachments() {
   }
 }
 
+// To-dos from Siri or the Reminders Shortcut arrive with captured: true; read their typed dates and #tags once.
+function sweepCaptured() {
+  for (const t of S.list('task', t => t.captured && !t.deleted)) { S.update(t.id, { captured: false }); pullTags(t.id); }
+}
 function sweepRepeats() {
   const since = Date.now() - 14 * 86400000;
   for (const t of S.list('task', t => t.repeat && t.status === 'done' && !t.nextId && (t.completedAt || 0) > since)) spawnRepeat(t);
@@ -1526,6 +1568,7 @@ document.addEventListener('click', async e => {
     }
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
     case 'tok-new': newToken(); break;
+    case 'siri-setup': siriSetup(el); break;
     case 'tok-revoke':
       if (await ask({ title: `Disconnect "${el.dataset.label}"?`, extra: '<p class="muted">It can no longer read or change your Daybook. You can connect it again later.</p>', ok: 'Disconnect', danger: true })) {
         try { await Y.revokeToken(el.dataset.id); tokenCache = null; renderMain(); } catch (err) { toast(err.message); }
@@ -1810,13 +1853,16 @@ function newTodo(extra = {}) {
 }
 // "#word" in a title becomes a tag
 function pullTags(id) {
-  const t0 = S.get(id); if (!t0) return;
-  const pd = t0.title.trim().split(/\s+/).length > 1 && parseTitleDate(t0.title);
+  const t = S.get(id); if (!t) return;
+  // Tags first, so a date before them still counts as the last words ("Call Pedro friday #church").
+  if (/#[\p{L}\p{N}]/u.test(t.title)) {
+    const tagIds = [...t.tagIds];
+    const title = t.title.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { const tg = S.tagByName(name); if (!tagIds.includes(tg.id)) tagIds.push(tg.id); return sp; }).replace(/\s+/g, ' ').trim();
+    S.update(id, { title, tagIds });
+  }
+  const t1 = S.get(id);
+  const pd = t1.title.trim().split(/\s+/).length > 1 && parseTitleDate(t1.title);
   if (pd) { const { title, ...rest } = pd; S.update(id, { title, ...rest, ...(rest.when ? { evening: !!rest.evening } : {}) }); }
-  const t = S.get(id); if (!/#[\p{L}\p{N}]/u.test(t.title)) return;
-  const tagIds = [...t.tagIds];
-  const title = t.title.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { const tg = S.tagByName(name); if (!tagIds.includes(tg.id)) tagIds.push(tg.id); return sp; }).replace(/\s+/g, ' ').trim();
-  S.update(id, { title, tagIds });
 }
 function setWhen(id, when) {
   S.update(id, { when, evening: false });
@@ -2382,7 +2428,7 @@ matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
 let pending = false, dirty = false, pointerDown = false;
-S.subscribe(() => { queueMicrotask(sweepRepeats); queueMicrotask(sweepAttachments); });
+S.subscribe(() => { queueMicrotask(sweepCaptured); queueMicrotask(sweepRepeats); queueMicrotask(sweepAttachments); });
 S.subscribe(() => {
   if (pending) return; pending = true;
   requestAnimationFrame(() => {
