@@ -1,5 +1,7 @@
 import * as S from './store.js';
 
+export const APP_VERSION = '1.0.1';
+
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -207,7 +209,7 @@ function renderSidebar() {
   const c = counts();
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
-  let h = `<div class="brand">Daybook</div>`;
+  let h = `<div class="brand">Daybook <span class="ver">v${APP_VERSION}</span></div>`;
   const show = k => !prefs.hidden[k];
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
@@ -418,7 +420,7 @@ function settingsView() {
       <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
-    <p class="muted small">Daybook v0.3</p>
+    <p class="muted small">Daybook v${APP_VERSION}</p>
   </div>`;
 }
 

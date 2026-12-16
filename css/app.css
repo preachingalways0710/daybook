@@ -250,3 +250,4 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .group.drop-on, .g-head.drop-on { border-radius: 8px; }
 .pr-choice.stack { flex-direction: column; }
 .pr-choice.stack .btn { justify-content: flex-start; }
+.ver { font-weight: 500; font-size: 11px; color: var(--ink3); margin-left: 4px; }
