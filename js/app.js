@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.16.2';
+export const APP_VERSION = '1.17.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -777,6 +777,7 @@ function settingsView() {
     <section class="card">
       <h2>Appearance</h2>
       <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
     </section>
     ${syncCard()}
     ${peopleCard()}
@@ -1049,6 +1050,11 @@ function applyTheme() {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#141517' : '#ffffff');
 }
+// Palettes: accent, sidebar tint and area color, for light and dark (css/app.css).
+const PALETTES = [['classic', 'Classic', ['#f4f5f7', '#2f6fe4', '#2e8540']], ['forest', 'Forest', ['#152e29', '#dbe8ca', '#e6ba73']], ['navy', 'Navy', ['#242b57', '#dce4ff', '#8eabff']],
+  ['plum', 'Plum', ['#37263d', '#f2dcf5', '#d4a6ef']], ['terracotta', 'Terracotta', ['#512d25', '#ffe3d1', '#f0a287']], ['graphite', 'Graphite', ['#252c33', '#f7e9b5', '#eec666']]];
+function applyPalette() { if (prefs.palette && prefs.palette !== 'classic') document.documentElement.dataset.palette = prefs.palette; else delete document.documentElement.dataset.palette; }
+applyPalette();
 function setTheme(v) { prefs.theme = v; savePrefs(); applyTheme(); renderSidebar(); if (state.route.name === 'settings') renderMain(); }
 darkMQ.addEventListener?.('change', applyTheme);
 applyTheme();
@@ -1533,6 +1539,7 @@ document.addEventListener('click', async e => {
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
     case 'theme': setTheme(el.dataset.v); break;
+    case 'palette': prefs.palette = el.dataset.v; savePrefs(); applyPalette(); renderSidebar(); renderMain(); break;
     case 'theme-cycle': { const order = ['auto', 'dark', 'light'], cur = prefs.theme || 'auto'; const nx = order[(order.indexOf(cur) + 1) % 3]; setTheme(nx); toast(nx === 'auto' ? 'Auto: follows your device' : nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
     case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
     // notes
