@@ -2,9 +2,10 @@ import * as S from './store.js';
 import * as N from './notes.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
+import * as F from './focus.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.6.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,6 +26,7 @@ const I = {
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
   comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -408,6 +410,7 @@ function taskRow(t, ctx) {
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
+  if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
   if (Team.shared(t.projectId)) {
     const nc = Team.comments(t.id).length;
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
@@ -609,6 +612,11 @@ function settingsView() {
       <label class="btn">Import backup<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
     </section>
     <section class="card">
+      <h2>Focus timer</h2>
+      <p>Start it from a to-do (the timer button, or press F). Focus time is added to the to-do.</p>
+      <div class="row focus-prefs">${[['focus', 'Focus'], ['short', 'Break'], ['long', 'Long break'], ['every', 'Long break every']].map(([k, l]) => `<label>${l} <input type="number" min="1" max="${k === 'every' ? 12 : 120}" data-act="focus-pref" data-k="${k}" value="${F.getPrefs()[k]}"> ${k === 'every' ? 'focuses' : 'min'}</label>`).join('')}</div>
+    </section>
+    <section class="card">
       <h2>Tags</h2>
       ${tags.length ? tags.map(t => `<div class="tag-row"><input data-tagname="${t.id}" value="${esc(t.title)}" aria-label="Tag name"><button class="icon-btn" data-act="del-tag" data-tag="${t.id}" aria-label="Delete tag ${esc(t.title)}">${I.x}</button></div>`).join('') : '<p class="muted">No tags yet. Type #name when adding a to-do.</p>'}
       <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>
@@ -725,6 +733,7 @@ function renderSheet() {
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
       <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
+      ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
       <button class="btn-done" value="close">Done</button>
     </div>
   </form>`;
@@ -949,6 +958,7 @@ document.addEventListener('click', async e => {
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
+    case 's-focus': F.start(tid); $('#sheet').close(); break;
     case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
@@ -1091,7 +1101,7 @@ function notesKey(e) {
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
   ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
-  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
@@ -1198,6 +1208,7 @@ document.addEventListener('keydown', e => {
   switch (k) {
     case 'Enter': e.preventDefault(); openSheet(sel); break;
     case 'x': toggleTask(sel); break;
+    case 'f': F.start(sel); break;
     case 't': setWhen(sel, T()); break;
     case 'T': setWhen(sel, S.addDays(T(), 1)); break;
     case 's': setWhen(sel, 'someday'); break;
@@ -1365,6 +1376,7 @@ document.addEventListener('change', async e => {
   }
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
+  if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
@@ -1429,6 +1441,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
 await S.init();
+F.initFocus({ esc, toast, openTask: id => { if (S.get(id)) openSheet(id); } });
 const authRedirect = await Y.init();
 Y.onStatus(() => { renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 render();
