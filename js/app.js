@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.11.0';
+export const APP_VERSION = '1.11.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +42,7 @@ const I = {
   cancel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 18L18 6"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   toNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5M9 14h6M12 11l3 3-3 3"/></svg>',
 };
@@ -605,8 +606,9 @@ function renderMain() {
     shown += tasks.length;
     h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}>`;
     if (g.heading) {
-      h += `<div class="g-head heading"><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
+      h += `<div class="g-head heading" draggable="true" data-hd="${g.heading.id}"><span class="grip" title="Drag to move this heading and its to-dos" aria-hidden="true">${I.grip}</span><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
         <button class="icon-btn" data-act="add-in-heading" data-heading="${g.heading.id}" aria-label="Add to-do under ${esc(g.heading.title)}">${I.plus}</button>
+        <button class="icon-btn" data-act="move-heading" data-heading="${g.heading.id}" aria-label="Move heading ${esc(g.heading.title)} to another project" title="Move to another project">${I.move}</button>
         <button class="icon-btn" data-act="del-heading" data-heading="${g.heading.id}" aria-label="Delete heading ${esc(g.heading.title)}">${I.x}</button></div>`;
     } else if (g.title) {
       h += `<h2 class="g-head">${g.link ? `<a href="${g.link}">${esc(g.title)}</a>` : esc(g.title)}${g.sub ? `<span class="g-sub">${esc(g.sub)}</span>` : ''}</h2>`;
@@ -1028,6 +1030,7 @@ document.addEventListener('click', async e => {
     case 'add-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`[data-heading="${hd.id}"]`)?.focus(), 30); break; }
     case 'add-in-heading': newTodo({ headingId: el.dataset.heading }); break;
     case 'new-todo': newTodo(); break;
+    case 'move-heading': moveHeadingMenu(el.dataset.heading); break;
     case 'del-heading': {
       const hd = S.get(el.dataset.heading);
       const n = S.list('task', t => t.headingId === hd.id && t.status === 'open').length;
@@ -1481,6 +1484,51 @@ document.addEventListener('drop', e => {
   if (!id || !t) return;
   e.preventDefault(); t.classList.remove('drop-on');
   S.update(id, { folderId: t.dataset.dropFolder }); toast(`Moved to ${S.get(t.dataset.dropFolder).title || 'folder'}`);
+});
+
+// ---------- headings: drag to reorder (to-dos come along) or onto a sidebar project ----------
+function moveHeadingTo(hid, projectId) {
+  const hd = S.get(hid); if (!hd || hd.projectId === projectId) return;
+  const last = S.list('heading', h => h.projectId === projectId).pop();
+  S.update(hid, { projectId, order: last ? last.order + 1000 : hd.order });
+  for (const t of S.list('task', t => t.headingId === hid)) S.update(t.id, { projectId, areaId: null });
+  toast(`Moved "${hd.title || 'Heading'}" to ${S.get(projectId).title || 'project'}`);
+}
+async function moveHeadingMenu(hid) {
+  const hd = S.get(hid);
+  const r = await ask({ title: `Move "${hd.title || 'Heading'}" to`, fields: [{ type: 'choice', stack: true, options: S.list('project', p => p.status === 'open' && p.id !== hd.projectId).map(p => ({ value: p.id, label: p.title || 'New Project' })) }] });
+  if (r) moveHeadingTo(hid, r.value);
+}
+document.addEventListener('dragstart', e => {
+  const h = e.target.closest && e.target.closest('#main [data-hd]');
+  if (!h) return;
+  e.dataTransfer.setData('text/x-daybook-heading', h.dataset.hd);
+  e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => h.closest('.group').classList.add('dragging-row'));
+});
+document.addEventListener('dragend', () => document.querySelectorAll('.group.dragging-row').forEach(x => x.classList.remove('dragging-row')));
+function headingTarget(e) { return e.target.closest && (e.target.closest('#sidebar [data-proj]') || e.target.closest('#main [data-drop-heading]')); }
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/x-daybook-heading')) return;
+  const t = headingTarget(e); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on, .drop-before').forEach(x => x !== t && x.classList.remove('drop-on', 'drop-before'));
+  t.classList.add(t.matches('[data-proj]') ? 'drop-on' : 'drop-before');
+});
+document.addEventListener('drop', e => {
+  const hid = e.dataTransfer.getData('text/x-daybook-heading');
+  const t = headingTarget(e);
+  if (!hid || !t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on, .drop-before').forEach(x => x.classList.remove('drop-on', 'drop-before'));
+  if (t.dataset.proj) { moveHeadingTo(hid, t.dataset.proj); return; }
+  const hd = S.get(hid); const target = t.dataset.dropHeading;
+  const heads = S.list('heading', h => h.projectId === hd.projectId && h.id !== hid);
+  if (!target) { S.update(hid, { order: (heads[0]?.order ?? hd.order) - 1000 }); return; }   // dropped on the top section: first heading
+  if (target === hid) return;
+  const i = heads.findIndex(h => h.id === target);
+  const before = i > 0 ? heads[i - 1].order : heads[i].order - 1000;
+  S.update(hid, { order: (before + heads[i].order) / 2 });
 });
 
 // ---------- drag projects between areas (sidebar) ----------

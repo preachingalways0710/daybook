@@ -521,3 +521,10 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 .org-t { margin: 0; }
 .org-pick { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .org-pick input { width: 18px; height: 18px; flex: none; }
+.g-head.heading { cursor: default; }
+.g-head.heading .grip { width: 16px; margin-left: -20px; color: var(--ink3); cursor: grab; opacity: 0; display: grid; place-items: center; }
+.g-head.heading .grip svg { width: 14px; height: 14px; }
+.g-head.heading:hover .grip { opacity: 1; }
+.group.drop-before { box-shadow: inset 0 2px 0 var(--blue); }
+.group.dragging-row { opacity: .4; }
+@media (max-width: 760px) { .g-head.heading .grip { display: none; } }
