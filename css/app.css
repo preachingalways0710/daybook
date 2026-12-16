@@ -361,7 +361,7 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
 .ci.k-dl, .ci.k-pdl { color: var(--red); }
 .ci.k-pdl .ci-t { font-weight: 600; }
 .ci-dot { flex: none; width: 6px; height: 6px; border-radius: 3px; opacity: .8; }
-.ci.k-ev { cursor: default; background: var(--soft); color: var(--ink2); }
+.ci.k-ev { cursor: default; background: color-mix(in srgb, var(--ev, var(--ink3)) 14%, transparent); color: var(--ink2); box-shadow: inset 3px 0 0 var(--ev, var(--ink3)); padding-left: 7px; }
 .ci-time { font-variant-numeric: tabular-nums; color: var(--ink3); font-size: 12px; }
 .ci-ghost { position: fixed; left: 0; top: 0; z-index: 50; pointer-events: none; background: var(--card); box-shadow: 0 8px 24px rgba(0,0,0,.18); opacity: .95; }
 .ci-dragging { opacity: .35; }
@@ -817,7 +817,7 @@ body.picking .fab { display: none; }
 @media (max-width: 760px) { .nav-foot { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; } }
 .brand-tools .top-btn + .top-btn { margin-left: -2px; }
 .brand-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (min-width: 761px) { .brand .ver { font-size: 10px; } .brand-tools .top-btn { width: 32px; height: 32px; } .brand-tools .top-btn svg { width: 19px; height: 19px; } .brand { padding-right: 4px; } }
+@media (min-width: 761px) { .brand .ver { font-size: 10px; font-weight: 500; letter-spacing: 0; } .brand { gap: 4px; } .brand-tools .top-btn { width: 29px; height: 32px; } .brand-tools .top-btn svg { width: 19px; height: 19px; } .brand { padding-right: 4px; } }
 
 /* Settings on the phone: long addresses, tokens and code wrap instead of pushing the page sideways */
 .main { overflow-x: hidden; }
@@ -887,3 +887,8 @@ body.picking .fab { display: none; }
 .remind-row svg { width: 16px; height: 16px; color: var(--ink3); }
 .sc-main svg + svg, .sc-main .bell { margin-left: 4px; }
 .m-remind svg { width: 12px; height: 12px; }
+/* Settings › Calendars */
+.feed-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.feed-dot { width: 16px; height: 16px; border-radius: 50%; border: 0; flex: none; cursor: pointer; padding: 0; }
+.feed-err { color: var(--red); }
+.feed-help p { margin: 6px 0; }

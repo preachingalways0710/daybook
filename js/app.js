@@ -6,9 +6,10 @@ import * as Team from './team.js';
 import * as F from './focus.js';
 import { API_URL } from './config.js';
 import * as O from './organize.js';
+import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.21.0';
+export const APP_VERSION = '1.22.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -328,6 +329,40 @@ function syncDot() {
   const st = Y.getStatus().state;
   return `<a href="#/settings" class="sync-dot ${st}" title="${esc(syncText())}" aria-label="${esc(syncText())}"></a>`;
 }
+// ---------- Calendars: Google / Apple / .ics subscriptions shown in Calendar ----------
+function calendarsCard() {
+  if (!Y.configured() || !Y.user()) return '';
+  Feeds.refreshFeeds();
+  const rows = Feeds.feeds().map(f => {
+    const err = Feeds.feedError(f.id), n = Feeds.feedCount(f.id);
+    const st = f._dirty ? 'Saving…' : err ? err : n === null ? 'Loading…' : `${n} event${n === 1 ? '' : 's'}`;
+    return `<div class="tok-row"><span class="feed-name"><button type="button" class="feed-dot" data-act="feed-color" data-id="${f.id}" style="background:${esc(f.color)}" aria-label="Color for ${esc(f.title)}"></button><span><b>${esc(f.title || 'Calendar')}</b><br><span class="muted small${err ? ' feed-err' : ''}">${esc(st)}</span></span></span>
+      <button class="btn-small" data-act="feed-del" data-id="${f.id}">Remove</button></div>`;
+  }).join('');
+  return `<section class="card">
+    <h2>Calendars</h2>
+    <p>Show your Google or Apple calendar in Calendar, next to your to-dos. Events are read-only and refresh every 15 minutes.</p>
+    ${rows}
+    <div class="row"><button class="btn" data-act="feed-add">Add a calendar</button></div>
+  </section>`;
+}
+async function addFeed() {
+  const r = await ask({ title: 'Add a calendar', ok: 'Add', fields: [{ name: 'name', placeholder: 'Name, e.g. Church' }, { name: 'url', placeholder: 'Calendar address (https:// or webcal://)' }],
+    extra: `<div class="small muted feed-help">
+      <p><b>Google:</b> on a computer, open Google Calendar › Settings › click the calendar on the left › copy <i>Secret address in iCal format</i>.</p>
+      <p><b>Apple (iCloud):</b> in the Calendar app, tap <b>ⓘ</b> next to the calendar › turn on <i>Public Calendar</i> › Share Link › Copy.</p>
+      <p>Anyone with the address can see that calendar, so keep it private. Daybook keeps it in your account only.</p></div>` });
+  if (!r) return;
+  const url = (r.url || '').trim();
+  if (!/^(https?|webcals?):\/\//i.test(url)) { toast('Paste the calendar address, starting with https:// or webcal://'); return; }
+  const used = Feeds.feeds().map(f => f.color);
+  const f = S.create('feed', { title: (r.name || '').trim() || 'Calendar', url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
+  toast('Added. Events appear after the next sync');
+  Y.syncNow(); renderMain();
+  setTimeout(() => Feeds.refreshFeeds(), 2500);
+  return f;
+}
+
 function syncCard() {
   if (!Y.configured()) return `<section class="card"><h2>Sync</h2><p>Sync between your devices is being set up. Until then, tasks live only on this device.</p></section>`;
   const u = Y.user();
@@ -915,6 +950,7 @@ function settingsView() {
     </section>
     ${syncCard()}
     ${notifyCard()}
+    ${calendarsCard()}
     ${peopleCard()}
     ${assistantCard()}
     <section class="card">
@@ -1601,6 +1637,9 @@ document.addEventListener('click', async e => {
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
     case 'tok-new': newToken(); break;
     case 'siri-setup': siriSetup(el); break;
+    case 'feed-add': addFeed(); break;
+    case 'feed-del': { const f = S.get(el.dataset.id); if (f && await ask({ title: `Remove “${f.title}”?`, extra: '<p class="muted">Its events leave your Calendar. The calendar itself is not touched.</p>', ok: 'Remove', danger: true })) { S.remove(f.id); renderMain(); } break; }
+    case 'feed-color': { const f = S.get(el.dataset.id); const c = f && await pickColor('Calendar color', PROJECT_COLORS, f.color); if (c) { S.update(f.id, { color: c }); renderMain(); } break; }
     case 'tok-revoke':
       if (await ask({ title: `Disconnect "${el.dataset.label}"?`, extra: '<p class="muted">It can no longer read or change your Daybook. You can connect it again later.</p>', ok: 'Disconnect', danger: true })) {
         try { await Y.revokeToken(el.dataset.id); tokenCache = null; renderMain(); } catch (err) { toast(err.message); }
@@ -2489,6 +2528,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
+Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.
 takeOpenHash();
