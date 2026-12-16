@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.15.1';
+export const APP_VERSION = '1.16.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -711,6 +711,16 @@ function newNote(fields = {}) {
   return n;
 }
 function editNote() { focusEditor(); }
+// Focus mode (⌘.): only the note, like Bear.
+function toggleNoteFocus(on = !$('#app').classList.contains('n-focus')) {
+  $('#app').classList.toggle('n-focus', on && NOTE_ROUTES.includes(state.route.name));
+  const m = $('.n-info'); if (m) m.hidden = true;
+}
+// Close the Aa / ⓘ popovers when clicking elsewhere.
+document.addEventListener('click', e => {
+  if (e.target.closest('.n-aa-wrap, .n-info-wrap')) return;
+  document.querySelectorAll('.n-aa, .n-info').forEach(m => { m.hidden = true; });
+});
 // Leaving a note you never typed in throws it away, like Apple Notes.
 function dropIfEmpty(id) {
   const n = id && S.get(id);
@@ -1525,7 +1535,9 @@ document.addEventListener('click', async e => {
     case 'new-note': newNote(); break;
     case 'new-folder': newFolder(); break;
     case 'folder-menu': folderMenu(); break;
-    case 'aa': { const m = $('.n-aa'); if (m) m.hidden = !m.hidden; break; }
+    case 'aa': { const m = $('.n-aa'); if (m) { m.hidden = !m.hidden; $('.n-info') && ($('.n-info').hidden = true); } break; }
+    case 'note-info': { const m = $('.n-info'); if (m) { m.hidden = !m.hidden; $('.n-aa') && ($('.n-aa').hidden = true); } break; }
+    case 'note-focus': toggleNoteFocus(); break;
     case 'md-check-notes': case 'md-check-pnotes': {
       e.stopPropagation();
       const rec = act === 'md-check-pnotes' ? S.get(state.route.id) : S.get(state.openTask);
@@ -1649,7 +1661,7 @@ const SHORTCUTS = [
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
-  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
+  ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
   ['Power', [['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
   ['Help', [['?', 'This list']]],
@@ -1877,6 +1889,8 @@ document.addEventListener('keydown', e => {
   const k = e.key;
   const sheetOpen = $('#sheet').open;
   const typing = el.closest && el.closest('input, textarea, select, [contenteditable="true"]');
+  if ((e.metaKey || e.ctrlKey) && k === '.' && NOTE_ROUTES.includes(state.route.name)) { e.preventDefault(); toggleNoteFocus(); return; }
+  if (k === 'Escape' && $('#app').classList.contains('n-focus') && !typing) { toggleNoteFocus(false); return; }
 
   // In the task editor: ⌘/Ctrl shortcuts
   if (sheetOpen) {
@@ -2239,7 +2253,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
