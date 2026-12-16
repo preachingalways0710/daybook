@@ -85,8 +85,10 @@ function signup(PDO $db, array $in): array {
     || invite_project($db, (string)($in['invite'] ?? ''))
     || one($db, 'SELECT 1 FROM #__allowed WHERE email = ?', [$email])
     || setting($db, 'open_signup') === '1';
-  if ($anyUser && !$invited) fail(403, 'This Daybook is private. Ask the owner to add your email under Settings › People.');
+  if ($anyUser && !$invited) fail(403, 'Sign-up is closed right now. Ask the person who invited you to send an invite link.');
   if (one($db, 'SELECT 1 FROM #__users WHERE email = ?', [$email])) fail(409, 'That email already has an account. Sign in instead.');
+  // Basic brake on mass sign-ups: at most 10 new accounts an hour.
+  if ((int)one($db, 'SELECT COUNT(*) n FROM #__users WHERE created_at > NOW() - INTERVAL 1 HOUR')['n'] >= 10) fail(429, 'Too many new accounts right now. Try again in an hour.');
   $id = uuid4();
   $db->prepare('INSERT INTO #__users (id, email, pass_hash) VALUES (?, ?, ?)')
      ->execute([$id, $email, password_hash($pass, PASSWORD_DEFAULT)]);
