@@ -194,6 +194,22 @@ export function exportAll() {
 export async function importAll(data) {
   if (!data || data.app !== 'daybook' || !Array.isArray(data.records)) throw new Error('Not a Daybook backup file');
   for (const r of data.records) mergeRemote(r);
+  if (data.removeSamples) removeSamples();
+}
+
+// The first-run sample data (see seed() below). Imported records use
+// name-based (v5) UUIDs, so only this device's random (v4) sample records match.
+const SAMPLES = {
+  area: ['Ministry', 'Home'],
+  tag: ['Sermon', 'Errand', 'Phone'],
+  project: ['Welcome to Daybook', 'Sermon series: John', 'Christmas at home'],
+  task: ['Outline John 3', 'Pick up printer ink', 'Hear back about the van repair quote'],
+};
+export function removeSamples() {
+  for (const r of [...records.values()]) {
+    if (r.deleted || r.id[14] === '5') continue;
+    if ((SAMPLES[r.type] || []).includes(r.title)) remove(r.id);
+  }
 }
 
 // ---------- dates ----------
