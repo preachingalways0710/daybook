@@ -49,7 +49,7 @@ function connect(array $cfg): DB {
 // Create the tables the first time (cheap check on every request). schema.sql
 // only uses IF NOT EXISTS / INSERT IGNORE, so re-running it adds new tables.
 function ensure_schema(DB $db): void {
-  try { $db->prepare('SELECT 1 FROM #__oauth_refresh LIMIT 1')->execute(); return; } catch (PDOException $e) {}
+  try { $db->prepare('SELECT 1 FROM #__invites LIMIT 1')->execute(); return; } catch (PDOException $e) {}
   $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
   foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $db->exec($q);
 }
@@ -81,7 +81,8 @@ function signup(PDO $db, array $in): array {
   if (strlen($pass) < 8) fail(400, 'Use a password of 8 or more characters');
   // Only the first account (the owner) or someone invited to a project may join.
   $anyUser = one($db, 'SELECT 1 FROM #__users LIMIT 1');
-  $invited = one($db, 'SELECT 1 FROM #__project_members WHERE email = ? LIMIT 1', [$email]);
+  $invited = one($db, 'SELECT 1 FROM #__project_members WHERE email = ? LIMIT 1', [$email])
+    || invite_project($db, (string)($in['invite'] ?? ''));
   if ($anyUser && !$invited) fail(403, 'This Daybook is private. Ask the owner to share a project with this email first.');
   if (one($db, 'SELECT 1 FROM #__users WHERE email = ?', [$email])) fail(409, 'That email already has an account. Sign in instead.');
   $id = uuid4();
@@ -297,6 +298,32 @@ function share(PDO $db, array $u, string $project, string $email): array {
   $db->prepare('INSERT IGNORE INTO #__project_members (project_id, email, invited_by) VALUES (?, ?, ?)')->execute([$project, $email, $u['id']]);
   bump_project($db, $project);   // so the new member's next sync downloads it
   return ['ok' => true];
+}
+
+// ---------- invite links ----------
+function invite_project(PDO $db, string $code): ?string {
+  if (!preg_match('/^[a-f0-9]{32}$/', $code)) return null;
+  $r = one($db, 'SELECT project_id FROM #__invites WHERE code = ? AND created_at > NOW() - INTERVAL 30 DAY', [$code]);
+  return $r ? $r['project_id'] : null;
+}
+
+function invite(PDO $db, array $u, string $project): array {
+  if (!is_owner($db, $u, $project)) fail(403, 'Only the person who made this project can share it');
+  $code = bin2hex(random_bytes(16));
+  $db->prepare('INSERT INTO #__invites (code, project_id, created_by) VALUES (?, ?, ?)')->execute([$code, $project, $u['id']]);
+  return ['code' => $code];
+}
+
+function join_project(PDO $db, array $u, string $code): array {
+  $project = invite_project($db, $code);
+  if (!$project) fail(404, 'This invite link has expired. Ask for a new one.');
+  if (!is_owner($db, $u, $project)) {
+    $by = one($db, 'SELECT created_by FROM #__invites WHERE code = ?', [$code])['created_by'];
+    $db->prepare('INSERT IGNORE INTO #__project_members (project_id, email, invited_by) VALUES (?, ?, ?)')->execute([$project, $u['email'], $by]);
+    bump_project($db, $project);
+  }
+  $p = one($db, 'SELECT data FROM #__records WHERE id = ?', [$project]);
+  return ['project' => $project, 'title' => $p ? (json_decode($p['data'])->title ?? '') : ''];
 }
 
 function unshare(PDO $db, array $u, string $project, string $email): array {
