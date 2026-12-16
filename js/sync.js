@@ -26,6 +26,9 @@ export const user = () => session ? session.user : null;
 function saveSession(s) {
   session = s;
   if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY);
+  // Keep a second copy in IndexedDB: iPhone home-screen apps can lose localStorage
+  // (e.g. after an update) while IndexedDB survives, which signed people out.
+  S.setMeta('session', s || null).catch(() => {});
 }
 
 class ApiError extends Error { constructor(msg, code) { super(msg); this.code = code; } }
@@ -124,6 +127,12 @@ function schedule(ms = 2500) { clearTimeout(timer); timer = setTimeout(syncNow, 
 
 export async function init() {
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch { session = null; }
+  if (!session) {
+    const saved = await S.getMeta('session').catch(() => null);
+    if (saved && saved.token) { session = saved; localStorage.setItem(SESSION_KEY, JSON.stringify(saved)); }
+  } else if (!(await S.getMeta('session').catch(() => null))) S.setMeta('session', session).catch(() => {});
+  // Ask the browser not to clear Daybook's storage when space runs low.
+  try { navigator.storage?.persist?.(); } catch {}
   if (!configured()) return;
   S.subscribe(() => { if (session && S.dirtyRecords().length) schedule(); });
   setInterval(() => { if (!document.hidden) syncNow(); }, 60_000);
