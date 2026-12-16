@@ -22,7 +22,7 @@ export function initFocus(d) {
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-f-act]'); if (!b) return;
     const act = b.dataset.fAct;
-    if (act === 'begin') { const sel = document.getElementById('fv-task'); start(sel && sel.value ? sel.value : null); return; }
+    if (act === 'begin') { start(null); return; }
     if (act === 'len') { setPrefs({ focus: +b.dataset.min }); paint(); return; }
     ({ pause, resume, stop, skip, next: () => start(st.taskId), open: () => st && st.taskId && d.openTask(st.taskId) })[act]?.();
   });
@@ -96,14 +96,11 @@ function inner() {
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' };
   if (!st) {
-    const sel = deps.selected();
-    const opts = deps.tasks().map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.title || 'New To-Do')}</option>`).join('');
     return `<div class="fv-phase">Ready to focus</div>
       <div class="fv-time" id="fv-time">${fmt(prefs.focus * 60000)}</div>
       <div class="fv-lens">${[15, 25, 45, 60].map(m => `<button data-f-act="len" data-min="${m}" class="${prefs.focus === m ? 'on' : ''}">${m} min</button>`).join('')}</div>
-      <select id="fv-task" aria-label="Focus on which to-do"><option value="">No particular to-do</option>${opts}</select>
       <button class="btn primary fv-go" data-f-act="begin">Start focus</button>
-      <p class="muted small">${prefs.short} min break after each focus, ${prefs.long} min after every ${prefs.every}th. Change in Settings › Focus timer. Shortcut: F.</p>`;
+      <p class="muted small">${prefs.short} min break after each focus. Change in Settings › Focus timer.</p>`;
   }
   const t = st.taskId ? S.get(st.taskId) : null;
   const paused = st.left != null && st.phase !== 'done';
@@ -111,7 +108,7 @@ function inner() {
   const round = (b, act, label, icon) => `<button class="fv-btn${b ? ' main' : ''}" data-f-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
   return `<div class="fv-phase ${st.phase}">${label}</div>
     <div class="fv-time" id="fv-time">${st.phase === 'done' ? fmt(prefs.focus * 60000) : fmt(left())}</div>
-    ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${t.focusMin ? ` <span class="muted">· ${fmtFocus(t.focusMin)} so far</span>` : ''}</button>` : '<div class="fv-task muted">Focus session</div>'}
+    ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${t.focusMin ? ` <span class="muted">· ${fmtFocus(t.focusMin)} so far</span>` : ''}</button>` : ''}
     <div class="fv-ctl">${st.phase === 'done' ? `<button class="btn primary fv-go" data-f-act="next">Focus again</button>`
       : (paused ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)) + (st.phase === 'break' ? `<button class="btn" data-f-act="skip">Skip break</button>` : '')}
       ${round(false, 'stop', 'Stop', P.stop)}</div>`;

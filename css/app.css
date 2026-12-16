@@ -495,7 +495,6 @@ code.tok { display: block; word-break: break-all; font-size: 13px; padding: 8px;
 .fv-lens { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
 .fv-lens button { border: 1px solid var(--line); border-radius: 16px; padding: 5px 12px; background: none; font: inherit; font-size: 13px; color: var(--ink2); cursor: pointer; }
 .fv-lens button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-#fv-task { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: transparent; color: inherit; }
 .fv-go { min-width: 180px; }
 .fv-ctl { display: flex; gap: 14px; align-items: center; }
 .fv-btn { width: 52px; height: 52px; border-radius: 26px; border: 1px solid var(--line); background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
