@@ -4,7 +4,7 @@ import * as Y from './sync.js';
 import * as Team from './team.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
