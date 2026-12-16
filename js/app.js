@@ -778,7 +778,7 @@ document.addEventListener('keydown', e => {
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
   ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/W/S/L', 'Go to Inbox, Today, Upcoming, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
-  ['To-dos', [['N  or  Space', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Help', [['?', 'This list']]],
@@ -866,7 +866,8 @@ document.addEventListener('keydown', e => {
   switch (k) {
     case 'g': gPending = Date.now(); return;
     case '?': e.preventDefault(); showShortcuts(); return;
-    case 'n': case ' ': e.preventDefault(); newTodo(); return;
+    case 'n': e.preventDefault(); newTodo(); return;
+    case ' ': e.preventDefault(); if (state.sel && S.get(state.sel)) toggleTask(state.sel); else newTodo(); return;
     case 'N': e.preventDefault(); newList(); return;
     case 'ArrowDown': case 'j': e.preventDefault(); moveSel(1); return;
     case 'ArrowUp': case 'k': e.preventDefault(); moveSel(-1); return;
