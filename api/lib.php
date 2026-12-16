@@ -229,6 +229,7 @@ function push_records(PDO $db, array $u, array $records): array {
       if ($data === $row['data']) continue;
       $db->prepare('UPDATE #__records SET data = ?, scope = ?, seq = ? WHERE id = ?')->execute([$data, $scope, ++$seq, $r->id]);
       $changed++;
+      if (function_exists('note_change')) note_change($u, $cur, $m);
     } else {
       if (!isset($r->clock) || !is_object($r->clock)) $r->clock = new stdClass();
       $scope = scope_of($r);
@@ -236,6 +237,7 @@ function push_records(PDO $db, array $u, array $records): array {
       $db->prepare('INSERT INTO #__records (id, owner_id, type, scope, seq, data) VALUES (?, ?, ?, ?, ?, ?)')
          ->execute([$r->id, $u['id'], $r->type, $scope, ++$seq, enc($r)]);
       $changed++;
+      if (function_exists('note_change')) note_change($u, null, $r);
     }
   }
   $db->prepare('UPDATE #__counter SET seq = ? WHERE id = 1')->execute([$seq]);

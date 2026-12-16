@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.17.1';
+export const APP_VERSION = '1.18.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -324,6 +324,55 @@ function syncCard() {
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
     <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
 }
+// ---------- Notifications (Web Push): shared-list alerts ----------
+const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let pushState = null, pushLoading = false;   // { sub: PushSubscription|null }
+const pushPrefs = () => Object.assign({ added: true, completed: true, moved: true }, JSON.parse(localStorage.getItem('daybook.pushPrefs') || '{}'));
+async function loadPush() {
+  if (pushLoading) return; pushLoading = true;
+  try { const reg = await navigator.serviceWorker.ready; pushState = { sub: await reg.pushManager.getSubscription() }; }
+  catch { pushState = { sub: null }; }
+  pushLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
+}
+function notifyCard() {
+  if (!Y.configured() || !Y.user()) return '';
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
+  let body;
+  if (!pushOk()) body = ios && !standalone
+    ? '<p>On iPhone and iPad, notifications work in the Home Screen app: open Daybook from its icon (Share › Add to Home Screen first), then turn them on here.</p>'
+    : '<p class="muted">This browser can’t show notifications.</p>';
+  else if (!pushState) { loadPush(); body = '<p class="muted small">Checking…</p>'; }
+  else if (!pushState.sub) body = `<p>Get a notification on this device when someone adds, completes or moves a to-do in a shared project.</p>
+      ${Notification.permission === 'denied' ? '<p class="muted small">Notifications are blocked for Daybook. Turn them on in your device’s Settings › Notifications, then try again.</p>' : ''}
+      <div class="row"><button class="btn primary" data-act="push-on">Turn on notifications</button></div>`;
+  else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
+      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
+      <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
+  return `<section class="card"><h2>Notifications</h2>${body}</section>`;
+}
+function b64uToBytes(s) { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function pushOn(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Turning on…'; }
+  try {
+    if (await Notification.requestPermission() !== 'granted') { toast('Notifications were not allowed'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const { key } = await Y.pushApi('push_key');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
+    const j = sub.toJSON();
+    await Y.pushApi('push_sub', { endpoint: j.endpoint, keys: j.keys, prefs: pushPrefs(), label: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Browser' });
+    pushState = { sub }; toast('Notifications are on');
+  } catch (err) { toast('Couldn’t turn on notifications: ' + err.message); }
+  finally { if (state.route.name === 'settings') renderMain(); }
+}
+async function pushOff() {
+  const sub = pushState?.sub; if (!sub) return;
+  try { await Y.pushApi('push_unsub', { endpoint: sub.endpoint }); } catch {}
+  await sub.unsubscribe().catch(() => {});
+  pushState = { sub: null }; renderMain(); toast('Notifications are off on this device');
+}
+
 // ---------- Organize: a few quick questions (see js/organize.js) ----------
 let orgList = [], orgPicked = new Set();
 function organizePanel() {
@@ -783,6 +832,7 @@ function settingsView() {
       <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
     </section>
     ${syncCard()}
+    ${notifyCard()}
     ${peopleCard()}
     ${assistantCard()}
     <section class="card">
@@ -1546,6 +1596,9 @@ document.addEventListener('click', async e => {
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'shortcuts': showShortcuts(); break;
     case 'theme': setTheme(el.dataset.v); break;
+    case 'push-on': pushOn(el); break;
+    case 'push-off': pushOff(); break;
+    case 'push-test': { el.disabled = true; el.textContent = 'Sending…'; try { const r = await Y.pushApi('push_test', {}); toast(r.sent ? 'Test sent. It should appear in a moment.' : 'Nothing was sent. Try turning notifications off and on.'); } catch (err) { toast(err.message); } el.disabled = false; el.textContent = 'Send a test'; break; }
     case 'icons': prefs.icons = el.dataset.v; savePrefs(); applyIcons(); renderSidebar(); renderMain(); break;
     case 'palette': prefs.palette = el.dataset.v; savePrefs(); applyPalette(); renderSidebar(); renderMain(); break;
     case 'theme-cycle': { const order = ['auto', 'dark', 'light'], cur = prefs.theme || 'auto'; const nx = order[(order.indexOf(cur) + 1) % 3]; setTheme(nx); toast(nx === 'auto' ? 'Auto: follows your device' : nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
@@ -2232,6 +2285,11 @@ document.addEventListener('change', async e => {
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
+  if (el.dataset.act === 'push-pref') {
+    const pp = { ...pushPrefs(), [el.dataset.k]: el.checked }; localStorage.setItem('daybook.pushPrefs', JSON.stringify(pp));
+    if (pushState?.sub) Y.pushApi('push_prefs', { endpoint: pushState.sub.endpoint, prefs: pp }).catch(err => toast(err.message));
+    return;
+  }
   if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
   if (el.dataset.orgPick) { el.checked ? orgPicked.add(el.dataset.orgPick) : orgPicked.delete(el.dataset.orgPick); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
