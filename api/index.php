@@ -19,6 +19,7 @@
 //   POST token   {name}                  new assistant token (shown once)
 //   POST revoke  {id}                    sign one of them out
 //   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
+//   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
 //   GET  file     &id=<attachment id>   download it
 //
@@ -27,6 +28,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/daybook.php';
+require __DIR__ . '/webpush.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -35,6 +37,7 @@ $cfgFile = __DIR__ . '/config.php';
 if (!is_file($cfgFile)) fail(503, 'Daybook sync is not set up yet. Open setup.php on this server.');
 $cfg = require $cfgFile;
 $db = connect($cfg);
+$GLOBALS['daybook_db'] = $db;
 
 $a = $_GET['a'] ?? '';
 $in = $a === 'file_put' ? [] : (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []);
@@ -57,6 +60,11 @@ try {
     case 'tokens': out(token_list($db, auth($db))); break;
     case 'token': out(token_new($db, auth($db), (string)($in['name'] ?? ''))); break;
     case 'revoke': out(token_revoke($db, auth($db), (string)($in['id'] ?? ''))); break;
+    case 'push_key': out(['key' => vapid_keys($db)[1]]); break;
+    case 'push_sub': out(push_sub($db, auth($db), $in)); break;
+    case 'push_unsub': out(push_unsub($db, auth($db), $in)); break;
+    case 'push_prefs': out(push_prefs($db, auth($db), $in)); break;
+    case 'push_test': out(push_test($db, auth($db))); break;
     case 'file_put': out(file_put($db, auth($db), (string)($_GET['id'] ?? ''))); break;
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'capture': out(capture($db, auth($db), $in)); break;

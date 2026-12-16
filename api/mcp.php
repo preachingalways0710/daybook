@@ -6,6 +6,7 @@
 declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/daybook.php';
+require __DIR__ . '/webpush.php';
 
 const PROTOCOL = '2025-06-18';
 const BASE = 'https://todo.brazilministry.com';
@@ -17,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); header('Al
 
 $cfg = require __DIR__ . '/config.php';
 $db = connect($cfg);
+$GLOBALS['daybook_db'] = $db;
 $u = token_user($db, bearer());
 if (!$u) {
   header('WWW-Authenticate: Bearer resource_metadata="' . BASE . '/.well-known/oauth-protected-resource"');
