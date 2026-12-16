@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.10.0';
+export const APP_VERSION = '1.10.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +24,8 @@ const I = {
   waiting: '<svg viewBox="0 0 24 24" fill="none" stroke="#c07a12" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   logbook: '<svg viewBox="0 0 24 24" fill="none" stroke="#3a9a4a" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
   project: c => `<svg viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4"><circle cx="12" cy="12" r="9"/></svg>`,
-  area: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/></svg>',
+  area: '<svg viewBox="0 0 24 24" fill="none" stroke="#2e8540" stroke-width="2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
+  areaW: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
   comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
@@ -257,7 +258,7 @@ function renderSidebar() {
   for (const p of loose) h += projItem(p);
   h += '</div>';
   for (const a of areas) {
-    h += `<div class="nav-area-row" data-drop-area="${a.id}"><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}">${esc(a.title || 'New Area')}</a>
+    h += `<div class="nav-area-row" data-drop-area="${a.id}"><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}"><span class="area-ic">${I.areaW}</span><span class="lbl">${esc(a.title || 'New Area')}</span></a>
       <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
     for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
@@ -1359,16 +1360,27 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// ---------- right-click or long-press a project in the sidebar: Share ----------
+// ---------- right-click or long-press a project in the sidebar: quick menu ----------
+async function sidebarProjectMenu(p) {
+  const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
+    { value: 'area', label: 'Move to area…', primary: true }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
+  if (!r) return;
+  if (r.value === 'share') shareProject(p);
+  if (r.value === 'close') closeProject(p.id);
+  if (r.value === 'area') {
+    const a = await ask({ title: `Move "${p.title || 'New Project'}" to`, fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] });
+    if (a) { S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); toast(a.value === 'none' ? 'Removed from area' : `Moved to ${S.get(a.value).title}`); }
+  }
+}
 document.addEventListener('contextmenu', e => {
   const a = e.target.closest('#sidebar [data-proj]'); if (!a) return;
-  e.preventDefault(); const p = S.get(a.dataset.proj); if (p) shareProject(p);
+  e.preventDefault(); const p = S.get(a.dataset.proj); if (p) sidebarProjectMenu(p);
 });
 let pressTimer = null, pressXY = null, pressFired = false;
 document.addEventListener('pointerdown', e => {
   const a = e.target.closest('#sidebar [data-proj]'); if (!a || e.pointerType !== 'touch') return;
   pressXY = [e.clientX, e.clientY]; pressFired = false;
-  pressTimer = setTimeout(() => { pressFired = true; const p = S.get(a.dataset.proj); if (p) shareProject(p); }, 550);
+  pressTimer = setTimeout(() => { pressFired = true; const p = S.get(a.dataset.proj); if (p) sidebarProjectMenu(p); }, 550);
 });
 document.addEventListener('pointermove', e => { if (pressTimer && Math.hypot(e.clientX - pressXY[0], e.clientY - pressXY[1]) > 8) { clearTimeout(pressTimer); pressTimer = null; } });
 document.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = null; });
@@ -1592,6 +1604,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go });
+if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/today');
 await S.init();
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
