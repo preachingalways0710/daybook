@@ -49,7 +49,7 @@ function connect(array $cfg): DB {
 // Create the tables the first time (cheap check on every request). schema.sql
 // only uses IF NOT EXISTS / INSERT IGNORE, so re-running it adds new tables.
 function ensure_schema(DB $db): void {
-  try { $db->prepare('SELECT 1 FROM #__invites LIMIT 1')->execute(); return; } catch (PDOException $e) {}
+  try { $db->prepare('SELECT 1 FROM #__settings LIMIT 1')->execute(); return; } catch (PDOException $e) {}
   $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
   foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $db->exec($q);
 }
@@ -82,8 +82,10 @@ function signup(PDO $db, array $in): array {
   // Only the first account (the owner) or someone invited to a project may join.
   $anyUser = one($db, 'SELECT 1 FROM #__users LIMIT 1');
   $invited = one($db, 'SELECT 1 FROM #__project_members WHERE email = ? LIMIT 1', [$email])
-    || invite_project($db, (string)($in['invite'] ?? ''));
-  if ($anyUser && !$invited) fail(403, 'This Daybook is private. Ask the owner to share a project with this email first.');
+    || invite_project($db, (string)($in['invite'] ?? ''))
+    || one($db, 'SELECT 1 FROM #__allowed WHERE email = ?', [$email])
+    || setting($db, 'open_signup') === '1';
+  if ($anyUser && !$invited) fail(403, 'This Daybook is private. Ask the owner to add your email under Settings › People.');
   if (one($db, 'SELECT 1 FROM #__users WHERE email = ?', [$email])) fail(409, 'That email already has an account. Sign in instead.');
   $id = uuid4();
   $db->prepare('INSERT INTO #__users (id, email, pass_hash) VALUES (?, ?, ?)')
@@ -298,6 +300,31 @@ function share(PDO $db, array $u, string $project, string $email): array {
   $db->prepare('INSERT IGNORE INTO #__project_members (project_id, email, invited_by) VALUES (?, ?, ?)')->execute([$project, $email, $u['id']]);
   bump_project($db, $project);   // so the new member's next sync downloads it
   return ['ok' => true];
+}
+
+// ---------- people allowed to sign up (owner = the first account) ----------
+function setting(PDO $db, string $name): ?string { $r = one($db, 'SELECT value FROM #__settings WHERE name = ?', [$name]); return $r ? $r['value'] : null; }
+function is_admin(PDO $db, array $u): bool {
+  $first = one($db, 'SELECT id FROM #__users ORDER BY created_at, id LIMIT 1');
+  return $first && $first['id'] === $u['id'];
+}
+function people(PDO $db, array $u, array $in): array {
+  if (!is_admin($db, $u)) fail(403, 'Only the owner can manage who signs up');
+  $act = (string)($in['do'] ?? '');
+  $email = clean_email($in['email'] ?? '');
+  if ($act === 'allow') {
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) fail(400, 'Enter a valid email');
+    $db->prepare('INSERT IGNORE INTO #__allowed (email) VALUES (?)')->execute([$email]);
+  } elseif ($act === 'remove') {
+    $db->prepare('DELETE FROM #__allowed WHERE email = ?')->execute([$email]);
+  } elseif ($act === 'open') {
+    $db->prepare('REPLACE INTO #__settings (name, value) VALUES (?, ?)')->execute(['open_signup', !empty($in['open']) ? '1' : '0']);
+  }
+  $st = $db->prepare('SELECT a.email, (u.id IS NOT NULL) AS joined FROM #__allowed a LEFT JOIN #__users u ON u.email = a.email ORDER BY a.created_at');
+  $st->execute();
+  $acc = $db->prepare('SELECT email FROM #__users ORDER BY created_at'); $acc->execute();
+  return ['allowed' => array_map(fn($r) => ['email' => $r['email'], 'joined' => (bool)$r['joined']], $st->fetchAll()),
+          'accounts' => $acc->fetchAll(PDO::FETCH_COLUMN), 'open' => setting($db, 'open_signup') === '1'];
 }
 
 // ---------- invite links ----------

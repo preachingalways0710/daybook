@@ -48,6 +48,7 @@ try {
     case 'shared': out(shared($db, auth($db))); break;
     case 'members': out(members($db, auth($db), (string)($_GET['project'] ?? ''))); break;
     case 'share': out(share($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;
+    case 'people': out(people($db, auth($db), $in)); break;
     case 'invite': out(invite($db, auth($db), (string)($in['project'] ?? ''))); break;
     case 'join': out(join_project($db, auth($db), (string)($in['code'] ?? ''))); break;
     case 'unshare': out(unshare($db, auth($db), (string)($in['project'] ?? ''), (string)($in['email'] ?? ''))); break;

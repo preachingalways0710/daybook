@@ -77,3 +77,15 @@ CREATE TABLE IF NOT EXISTS #__invites (
   created_by CHAR(36) NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who may create an account besides invited people: emails the owner allowed,
+-- or anyone when the 'open_signup' setting is '1' (off by default).
+CREATE TABLE IF NOT EXISTS #__allowed (
+  email VARCHAR(190) NOT NULL PRIMARY KEY,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS #__settings (
+  name VARCHAR(64) NOT NULL PRIMARY KEY,
+  value TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
