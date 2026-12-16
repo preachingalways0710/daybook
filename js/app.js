@@ -8,7 +8,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.15.0';
+export const APP_VERSION = '1.15.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -788,7 +788,7 @@ function settingsView() {
       <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
       ${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}
     </section>
-    <section class="card">
+    <section class="card kbd-only">
       <h2>Keyboard shortcuts</h2>
       <p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>
     </section>
