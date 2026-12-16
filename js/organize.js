@@ -53,6 +53,13 @@ export function questions() {
     add({ key: `old:${t.id}`, task: t, q: `In the Inbox for ${plural(ageDays(t), 'day')}. What now?`,
       options: [['Today', { when: today }], ['Someday', { when: 'someday' }], ['Keep in Inbox', null]] });
   }
+  // 6. Shared to-dos you gave someone that haven't moved in a week: nudge them (a notification).
+  const me = (() => { try { return JSON.parse(localStorage.getItem('daybook-session'))?.user?.email || ''; } catch { return ''; } })();
+  for (const t of open.filter(t => me && t.assignee && t.assignee !== me && (now - (t.updatedAt || now)) / DAY >= 7).slice(0, 3)) {
+    const who = t.assignee.split('@')[0].split(/[._+-]/)[0].replace(/^./, c => c.toUpperCase());
+    add({ key: `nudge:${t.id}:${t.updatedAt}`, task: t, q: `Assigned to ${who}, no change for ${plural(Math.floor((now - t.updatedAt) / DAY), 'day')}. Nudge ${who}?`,
+      options: [[`Nudge ${who}`, { nudge: true }], ['Not yet', null]] });
+  }
   // Weekly review, Friday to Sunday: tidy projects and Someday before the new week.
   if (isReviewDay()) {
     const wk = weekKey(), stamp = Date.now();

@@ -9,7 +9,7 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.23.0';
+export const APP_VERSION = '1.24.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,6 +32,7 @@ const I = {
   area: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-area,#2e8540)" stroke-width="2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   areaW: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  mine: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-mine,#2f6fe4)" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
   comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
   timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>',
@@ -65,6 +66,7 @@ const LISTS = {
   anytime: { title: 'Anytime', color: '#1f9e95' },
   someday: { title: 'Someday', color: '#b8945a' },
   waiting: { title: 'Waiting On', color: '#c07a12' },
+  mine: { title: 'Assigned to Me', color: '#2f6fe4' },
   logbook: { title: 'Logbook', color: '#3a9a4a' },
 };
 
@@ -99,7 +101,7 @@ const NOTE_ROUTES = ['notes', 'note'];
 // Per-device display preferences (not synced).
 const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
-const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'];
+const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'mine', 'logbook'];
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
 function parseRoute() {
@@ -172,6 +174,7 @@ function counts() {
     inbox: all.filter(inInbox).length,
     today: all.filter(t => inToday(t) && projectActive(t)).length,
     waiting: all.filter(t => t.waitingOn).length,
+    mine: Team.me() ? all.filter(t => t.assignee === Team.me() && projectActive(t)).length : 0,
   };
 }
 
@@ -223,6 +226,10 @@ function viewData(r) {
     case 'waiting': {
       const tasks = openTasks(t => !!t.waitingOn).sort((a, b) => (a.waitingOn.since || '').localeCompare(b.waitingOn.since || ''));
       return { ...LISTS.waiting, groups: [{ tasks }], defaults: { waitingOn: { who: '', since: t0 } }, note: 'Things you handed off or are waiting to hear back on. Open a task to set who and since when.' };
+    }
+    case 'mine': {
+      const tasks = openTasks(t => !!Team.me() && t.assignee === Team.me() && projectActive(t));
+      return { ...LISTS.mine, groups: groupByContainer(tasks), note: 'To-dos in shared projects that someone gave you, or you took.' };
     }
     case 'logbook': {
       const tasks = S.list('task', t => t.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
@@ -292,6 +299,7 @@ function renderSidebar() {
   h += navItem('calendar', 'Calendar', I.calendar);
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
+  if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
   const loose = projects.filter(p => !p.areaId || !S.get(p.areaId));
@@ -404,7 +412,7 @@ function notifyCard() {
       ${Notification.permission === 'denied' ? '<p class="muted small">Notifications are blocked for Daybook. Turn them on in your device’s Settings › Notifications, then try again.</p>' : ''}
       <div class="row"><button class="btn primary" data-act="push-on">Turn on notifications</button></div>`;
   else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
-      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me or assigns me a to-do']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
+      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me, assigns me a to-do or nudges me']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
       <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
   return `<section class="card"><h2>Notifications</h2>${body}</section>`;
 }
@@ -1624,6 +1632,7 @@ document.addEventListener('click', async e => {
       const q = orgList[0]; if (!q) break;
       const [label, patch] = q.options[+el.dataset.i];
       O.skip(q.key);
+      if (patch && patch.nudge) { Y.pushApi('nudge', { task: q.task.id }).then(r => toast(r.sent ? `Nudged ${Team.plainName(q.task.assignee)}` : `${Team.plainName(q.task.assignee)} hasn't turned on notifications yet`), err => toast(err.message)); renderMain(); break; }
       if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
       renderMain(); break;
     }

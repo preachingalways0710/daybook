@@ -201,6 +201,19 @@ function send_shared_alerts(PDO $db): void {
     }
   }
 }
+// "Nudge": someone in a shared project reminds the assignee of a to-do that hasn't moved.
+function push_nudge(PDO $db, array $u, array $in): array {
+  $row = one($db, "SELECT data FROM #__records WHERE id = ? AND type = 'task'", [(string)($in['task'] ?? '')]);
+  if (!$row) fail(404, 'No such to-do');
+  $t = json_decode($row['data']);
+  $pid = (string)($t->projectId ?? '');
+  if (!$pid || !can_access($db, $u, $pid) || empty($t->assignee) || $t->assignee === $u['email'] || !empty($t->deleted)) fail(400, 'Only a to-do assigned to someone else in a shared project can be nudged');
+  $GLOBALS['daybook_direct'][] = ['to' => (string)$t->assignee, 'by' => $u, 'project' => $pid, 'task' => (string)($t->id ?? ''), 'kind' => 'nudge',
+    'text' => display_name($u['email']) . ' nudged you: “' . ((string)($t->title ?? '') ?: 'a to-do') . '”'];
+  $usr = one($db, 'SELECT id FROM #__users WHERE email = ?', [(string)$t->assignee]);
+  $subs = 0; if ($usr) { push_table($db); $c = one($db, 'SELECT COUNT(*) AS n FROM #__push_subs WHERE user_id = ?', [$usr['id']]); $subs = (int)($c['n'] ?? 0); }
+  return ['ok' => true, 'sent' => $subs > 0];
+}
 // @mentions in comments and "assigned to you": straight to that person, if they are in the project.
 function send_direct_alerts(PDO $db): void {
   $list = $GLOBALS['daybook_direct'] ?? []; $GLOBALS['daybook_direct'] = [];
