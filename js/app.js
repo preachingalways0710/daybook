@@ -22,6 +22,10 @@ const I = {
   flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>',
   note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12V4h8l9 9-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg>',
+  move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v10H3z"/><path d="M11 14h6M14 11l3 3-3 3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  cancel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 18L18 6"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 };
 
@@ -45,7 +49,15 @@ const state = {
   keep: new Set(),        // tasks just checked off: stay visible until you leave the list
   openTask: null,
   showDone: false,
+  sel: null,              // keyboard-selected task
+  panel: null,            // open panel in the task editor
 };
+
+// Per-device display preferences (not synced).
+const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
+function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
+const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'];
+const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
@@ -194,25 +206,26 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   let h = `<div class="brand">Daybook</div>`;
+  const show = k => !prefs.hidden[k];
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
-  h += navItem('upcoming', 'Upcoming', I.upcoming);
-  h += navItem('week', 'Next 7 Days', I.week);
-  h += navItem('anytime', 'Anytime', I.anytime);
-  h += navItem('someday', 'Someday', I.someday);
-  h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
-  h += '<div class="gap"></div>';
-  h += navItem('logbook', 'Logbook', I.logbook);
+  for (const k of ['upcoming', 'week', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
+  if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
+  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', I.project(p.color), projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
   const loose = projects.filter(p => !p.areaId || !S.get(p.areaId));
-  if (loose.length) h += '<div class="gap"></div>';
-  for (const p of loose) h += navItem('project/' + p.id, p.title || 'New Project', I.project(p.color), projCount(p));
+  h += `<div class="drop-loose" data-drop-area="">${loose.length ? '' : '<span>Drop here to remove from area</span>'}`;
+  for (const p of loose) h += projItem(p);
+  h += '</div>';
   for (const a of areas) {
-    h += `<a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}">${esc(a.title || 'New Area')}</a>`;
-    for (const p of projects.filter(p => p.areaId === a.id)) h += navItem('project/' + p.id, p.title || 'New Project', I.project(p.color), projCount(p));
+    h += `<div class="nav-area-row" data-drop-area="${a.id}"><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}">${esc(a.title || 'New Area')}</a>
+      <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
+    for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
   h += `<div class="flex"></div><div class="nav-foot">
-    <button class="btn-ghost" data-act="new-list">${I.plus}<span>New List</span></button>
+    <button class="btn-ghost" data-act="new-list" title="New project or area (Shift+N)">${I.plus}<span>New List</span></button>
+    <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     <a class="btn-ghost icon-only" href="#/settings" aria-label="Settings">${I.settings}</a>
   </div>`;
   $('#sidebar').innerHTML = h;
@@ -231,7 +244,7 @@ function taskRow(t, ctx) {
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
-  return `<div class="task${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
+  return `<div class="task${state.sel === t.id ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
     <button class="cb" data-act="toggle" aria-label="${done ? 'Mark open' : 'Complete'}: ${esc(t.title)}">${I.check}</button>
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
@@ -298,6 +311,10 @@ function renderMain() {
     h += `<form class="quick" data-act="quick"><span class="q-plus">${I.plus}</span><input name="q" placeholder="New To-Do${state.tag ? ' tagged ' + esc(S.get(state.tag).title) : ''}  (#tag to tag it)" aria-label="New to-do" autocomplete="off" enterkeyhint="done"></form>`;
   }
 
+  if (r.name === 'someday' && allTasks.length) {
+    h += `<button class="show-done" data-act="someday-toggle">${prefs.somedayHidden ? `Show ${allTasks.length} parked item${allTasks.length > 1 ? 's' : ''}` : 'Hide items'}</button>`;
+    if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
+  }
   let shown = 0;
   for (const g of v.groups) {
     const tasks = g.tasks.filter(pass);
@@ -343,91 +360,106 @@ function settingsView() {
       <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>
     </section>
     <section class="card">
+      <h2>Sidebar</h2>
+      <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
+      ${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}
+    </section>
+    <section class="card">
+      <h2>Keyboard shortcuts</h2>
+      <p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>
+    </section>
+    <section class="card">
       <h2>Install on your devices</h2>
       <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
       <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
-    <p class="muted small">Daybook v0.1</p>
+    <p class="muted small">Daybook v0.2</p>
   </div>`;
 }
 
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
 
 // ---------- task sheet ----------
-function openSheet(id) {
-  state.openTask = id;
+function openSheet(id, panel = null) {
+  state.openTask = id; state.sel = id; state.panel = panel;
   renderSheet();
   const d = $('#sheet');
   if (!d.open) d.showModal();
-  if (!S.get(id).title) $('#sheet [data-f="title"]').focus();
+  if (panel) focusPanel();
+  else if (!S.get(id).title) $('#sheet [data-f="title"]').focus();
+  else { const n = $('#sheet .sh-notes'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+}
+function setPanel(p) {
+  state.panel = state.panel === p ? null : p;
+  renderSheet(); focusPanel();
+}
+function focusPanel() {
+  const sel = { when: '[data-f="when"]', deadline: '[data-f="deadline"]', wait: '[data-f="who"]', tags: '.tag-new', list: '[data-f="list"]', checklist: '[data-act="cl-new"]' }[state.panel];
+  if (sel) $('#sheet ' + sel)?.focus();
 }
 
 function renderSheet() {
   const t = S.get(state.openTask);
   const d = $('#sheet');
   if (!t) { if (d.open) d.close(); return; }
-  const projects = S.list('project', p => p.status === 'open' || p.id === t.projectId);
-  const areas = S.list('area');
+  const P = state.panel;
   const opt = (v, l, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
-  let projOpts = opt('', 'No project (Inbox)', !t.projectId && !t.areaId);
-  for (const a of areas) projOpts += opt('area:' + a.id, `${a.title} (area)`, !t.projectId && t.areaId === a.id);
-  for (const p of projects) projOpts += opt('project:' + p.id, p.title || 'New Project', t.projectId === p.id);
-  const headings = t.projectId ? S.list('heading', h => h.projectId === t.projectId) : [];
-  const tags = S.list('tag');
-  const whenDate = isDated(t) ? t.when : '';
+  const p = projectOf(t), a = !p && t.areaId ? S.get(t.areaId) : null;
+  const chip = (k, html, clear = true) => `<span class="sc"><button type="button" class="sc-main${P === k ? ' on' : ''}" data-act="panel" data-p="${k}">${html}</button>${clear ? `<button type="button" class="sc-x" data-act="clear" data-k="${k}" aria-label="Remove">${I.x}</button>` : ''}</span>`;
+  const chips = [];
+  if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}`));
+  if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
+  if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
+  if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
+  for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
+
+  let panel = '';
+  if (P === 'when') panel = `<div class="seg">
+      <button type="button" data-act="when" data-v="today">${I.today}Today</button>
+      <button type="button" data-act="when" data-v="tomorrow">Tomorrow</button>
+      <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
+      <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
+    </div>`;
+  if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
+  if (P === 'wait') panel = `<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.who || '')}" placeholder="Waiting on who?" aria-label="Waiting on who">
+      <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
+  if (P === 'tags') panel = `<div class="tag-pick">${S.list('tag').map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
+      <input class="tag-new" data-act="tag-new" placeholder="New tag…" aria-label="New tag" enterkeyhint="done"></div>`;
+  if (P === 'list') {
+    let o = opt('', 'Inbox (no list)', !t.projectId && !t.areaId);
+    for (const ar of S.list('area')) o += opt('area:' + ar.id, `${ar.title} (area)`, !t.projectId && t.areaId === ar.id);
+    for (const pr of S.list('project', x => x.status === 'open' || x.id === t.projectId)) o += opt('project:' + pr.id, pr.title || 'New Project', t.projectId === pr.id);
+    const hs = t.projectId ? S.list('heading', h => h.projectId === t.projectId) : [];
+    panel = `<div class="pn-row"><select data-f="list" aria-label="Move to list">${o}</select>
+      ${hs.length ? `<select data-f="headingId" aria-label="Heading">${opt('', 'No heading', !t.headingId)}${hs.map(h => opt(h.id, h.title || 'Heading', h.id === t.headingId)).join('')}</select>` : ''}</div>`;
+  }
+  const showCl = t.checklist.length || P === 'checklist';
+  const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label} (${key})">${icon}</button>`;
+
   d.innerHTML = `<form method="dialog" class="sh">
     <div class="sh-top">
-      <button class="cb big${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-      <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title">
+      <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
+      <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off">
     </div>
     <textarea class="sh-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
-
-    <div class="sh-sec">
-      <div class="sh-label">Checklist</div>
+    ${showCl ? `<div class="cl">
       ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
-      <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add item" aria-label="Add checklist item" enterkeyhint="done"></div>
-    </div>
-
-    <div class="sh-sec">
-      <div class="sh-label">When</div>
-      <div class="seg">
-        <button type="button" class="${t.when === T() ? 'on' : ''}" data-act="when" data-v="today">${I.today}Today</button>
-        <button type="button" class="${t.when === S.addDays(T(), 1) ? 'on' : ''}" data-act="when" data-v="tomorrow">Tomorrow</button>
-        <button type="button" class="${t.when === 'someday' ? 'on' : ''}" data-act="when" data-v="someday">${I.someday}Someday</button>
-        <input type="date" data-f="when" value="${whenDate}" aria-label="Pick a date">
-        ${t.when ? `<button type="button" data-act="when" data-v="" aria-label="Clear date">${I.x}</button>` : ''}
-      </div>
-    </div>
-
-    <div class="sh-grid">
-      <label><span class="sh-label">Deadline</span><input type="date" data-f="deadline" value="${t.deadline || ''}"></label>
-      <label><span class="sh-label">List</span><select data-f="list">${projOpts}</select></label>
-      ${headings.length ? `<label><span class="sh-label">Heading</span><select data-f="headingId">${opt('', 'None', !t.headingId)}${headings.map(h => opt(h.id, h.title || 'Heading', h.id === t.headingId)).join('')}</select></label>` : ''}
-    </div>
-
-    <div class="sh-sec">
-      <div class="sh-label">Tags</div>
-      <div class="tag-pick">
-        ${tags.map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
-        <input class="tag-new" data-act="tag-new" placeholder="+ tag" aria-label="New tag" enterkeyhint="done">
-      </div>
-    </div>
-
-    <div class="sh-sec">
-      <div class="sh-label">Waiting on</div>
-      ${t.waitingOn ? `<div class="wait-row">
-        <input data-f="who" value="${esc(t.waitingOn.who)}" placeholder="Who?" aria-label="Waiting on who">
-        <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn.since || ''}"></label>
-        <button type="button" class="btn-small" data-act="wait-clear">Not waiting</button>
-      </div>` : `<button type="button" class="btn-small" data-act="wait-set">${I.waiting}Mark as waiting on someone</button>`}
-    </div>
-
+      <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
+    </div>` : ''}
+    ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
+    ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
     <div class="sh-foot">
-      <button type="button" class="btn-small danger" data-act="s-delete">Delete</button>
-      ${t.status === 'open' ? `<button type="button" class="btn-small" data-act="s-cancel">Cancel to-do</button>` : ''}
+      <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
+      ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
       <span class="flex"></span>
-      <button class="btn primary" value="close">Done</button>
+      ${t.when ? '' : tool('when', I.upcoming, 'When', 'T / S')}
+      ${tool('tags', I.tag, 'Tags', '#')}
+      ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
+      ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
+      ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
+      ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
+      <button class="btn-done" value="close">Done</button>
     </div>
   </form>`;
   autoGrow($('.sh-notes', d));
@@ -455,13 +487,21 @@ function quickAdd(text, extra = {}) {
   return t;
 }
 
-let toastTimer;
-function toast(msg) {
-  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+let toastTimer, undoFn = null;
+function toast(msg, undo) {
+  const el = $('#toast');
+  undoFn = undo || null;
+  el.innerHTML = esc(msg) + (undo ? ' <button data-act="undo">Undo</button>' : '');
+  el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 6000 : 2200);
+}
+function deleteTask(id) {
+  const t = S.get(id); if (!t) return;
+  S.update(id, { deleted: true });
+  toast('To-do deleted', () => S.update(id, { deleted: false }));
 }
 
-function ask({ title, fields = [], ok = 'OK', danger = false, extra = '' }) {
+function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info = false }) {
   return new Promise(resolve => {
     const d = $('#prompt');
     d.innerHTML = `<form method="dialog" class="pr">
@@ -469,7 +509,7 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '' }) {
       ${fields.map(f => f.type === 'choice'
         ? `<div class="pr-choice">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
         : `<input name="${f.name}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" aria-label="${esc(f.placeholder || f.name)}">`).join('')}
-      <div class="pr-foot"><button value="" class="btn" formnovalidate>Cancel</button>${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}</div>
+      <div class="pr-foot">${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}</div>
     </form>`;
     d.onclose = () => {
       const val = d.returnValue;
@@ -545,7 +585,7 @@ document.addEventListener('click', async e => {
       S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today'); break;
     }
     case 'new-project-in-area': {
-      const p = S.create('project', { title: '', areaId: state.route.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] });
+      const p = S.create('project', { title: '', areaId: el.dataset.area || state.route.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] });
       go('#/project/' + p.id); setTimeout(() => $('[data-field="ptitle"]')?.focus(), 30); break;
     }
     case 'delete-area': {
@@ -564,7 +604,7 @@ document.addEventListener('click', async e => {
     case 'when': {
       const v = el.dataset.v;
       S.update(tid, { when: v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null });
-      renderSheet(); break;
+      state.panel = null; renderSheet(); break;
     }
     case 's-tag': {
       const t = S.get(tid); const id = el.dataset.tag;
@@ -579,10 +619,17 @@ document.addEventListener('click', async e => {
       const t = S.get(tid);
       S.update(tid, { checklist: t.checklist.filter(c => c.id !== el.dataset.cl) }); renderSheet(); break;
     }
-    case 'wait-set': S.update(tid, { waitingOn: { who: '', since: T() } }); renderSheet(); $('#sheet [data-f="who"]')?.focus(); break;
-    case 'wait-clear': S.update(tid, { waitingOn: null }); renderSheet(); break;
+    case 'panel': setPanel(el.dataset.p); break;
+    case 'clear': {
+      const k = el.dataset.k;
+      S.update(tid, k === 'when' ? { when: null } : k === 'deadline' ? { deadline: null } : { waitingOn: null });
+      state.panel = null; renderSheet(); break;
+    }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
-    case 's-delete': S.remove(tid); $('#sheet').close(); toast('To-do deleted'); break;
+    case 's-delete': $('#sheet').close(); deleteTask(tid); break;
+    case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
+    case 'shortcuts': showShortcuts(); break;
+    case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
   }
 });
 
@@ -620,19 +667,156 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"]')) { e.preventDefault(); el.blur(); return; }
-  // "n" anywhere (not typing) starts a new to-do
-  if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !el.closest('input, textarea, select, dialog')) {
-    const q = $('.quick input'); if (q) { e.preventDefault(); q.focus(); }
+});
+
+// ---------- keyboard shortcuts ----------
+const SHORTCUTS = [
+  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/W/S/L', 'Go to Inbox, Today, Upcoming, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
+  ['To-dos', [['N  or  Space', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['X  or  ⌘K', 'Complete / reopen'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['S', 'Someday'], ['0', 'Remove date'], ['⌘S', 'Pick a date']]],
+  ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
+  ['Help', [['?', 'This list']]],
+];
+function showShortcuts() {
+  ask({ title: 'Keyboard shortcuts', ok: 'Got it', info: true, extra: `<div class="keys">${SHORTCUTS.map(([g, rows]) => `<h3>${g}</h3>${rows.map(([k, d]) => `<div class="krow"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}`).join('')}</div>` });
+}
+
+function rowIds() { return [...document.querySelectorAll('#main .task')].map(el => el.dataset.id); }
+function select(id) {
+  state.sel = id;
+  document.querySelectorAll('#main .task.sel').forEach(el => el.classList.remove('sel'));
+  const el = id && document.querySelector(`#main .task[data-id="${id}"]`);
+  if (el) { el.classList.add('sel'); el.scrollIntoView({ block: 'nearest' }); }
+}
+function moveSel(dir) {
+  const ids = rowIds(); if (!ids.length) return;
+  const i = ids.indexOf(state.sel);
+  select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
+}
+function newTodo() {
+  const q = $('.quick input');
+  if (q) { q.focus(); return; }
+  const t = S.create('task', {}); go('#/inbox'); openSheet(t.id);
+}
+function setWhen(id, when) {
+  S.update(id, { when });
+  toast(when ? `Moved to ${fmtDate(when)}` : 'Date removed');
+}
+
+let gPending = 0;
+document.addEventListener('keydown', e => {
+  const el = e.target;
+  const mod = e.metaKey || e.ctrlKey;
+  const k = e.key;
+  const sheetOpen = $('#sheet').open;
+  const typing = el.closest && el.closest('input, textarea, select');
+
+  // In the task editor: ⌘/Ctrl shortcuts
+  if (sheetOpen) {
+    if (mod && k === 'Enter') { e.preventDefault(); $('#sheet').close(); return; }
+    const panelKey = mod && e.shiftKey ? { t: 'tags', c: 'checklist', m: 'move', d: 'deadline' }[k.toLowerCase()] : mod && k.toLowerCase() === 's' ? 'when' : null;
+    if (panelKey) { e.preventDefault(); setPanel(panelKey === 'move' ? 'list' : panelKey); return; }
+    if (mod && k.toLowerCase() === 'k') { e.preventDefault(); toggleTask(state.openTask); renderSheet(); return; }
+    return;
+  }
+  if ($('#prompt').open) return;
+  if (typing) {
+    if (k === 'Escape' && el.matches('.quick input')) { el.value = ''; el.blur(); }
+    return;
+  }
+
+  // ⌘/Ctrl shortcuts outside the editor (some are only catchable in the installed app)
+  if (mod) {
+    const low = k.toLowerCase();
+    if (low === 'n' && !e.shiftKey) { e.preventDefault(); newTodo(); return; }
+    if (low === 'k' && state.sel) { e.preventDefault(); toggleTask(state.sel); return; }
+    if (low === 's' && state.sel) { e.preventDefault(); openSheet(state.sel, 'when'); return; }
+    if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) { e.preventDefault(); go('#/' + l); } return; }
+    if (e.shiftKey && state.sel && ['t', 'c', 'm', 'd'].includes(low)) { e.preventDefault(); openSheet(state.sel, { t: 'tags', c: 'checklist', m: 'list', d: 'deadline' }[low]); }
+    return;
+  }
+  if (e.altKey) return;
+
+  if (gPending && Date.now() - gPending < 1200) {
+    gPending = 0;
+    const dest = { i: 'inbox', t: 'today', u: 'upcoming', n: 'week', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
+    if (dest) { e.preventDefault(); go('#/' + dest); }
+    return;
+  }
+  const sel = state.sel && S.get(state.sel) ? state.sel : null;
+  switch (k) {
+    case 'g': gPending = Date.now(); return;
+    case '?': e.preventDefault(); showShortcuts(); return;
+    case 'n': case ' ': e.preventDefault(); newTodo(); return;
+    case 'N': e.preventDefault(); newList(); return;
+    case 'ArrowDown': case 'j': e.preventDefault(); moveSel(1); return;
+    case 'ArrowUp': case 'k': e.preventDefault(); moveSel(-1); return;
+    case 'Escape': select(null); return;
+  }
+  if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) go('#/' + l); return; }
+  if (!sel) return;
+  switch (k) {
+    case 'Enter': e.preventDefault(); openSheet(sel); break;
+    case 'x': toggleTask(sel); break;
+    case 't': setWhen(sel, T()); break;
+    case 'T': setWhen(sel, S.addDays(T(), 1)); break;
+    case 's': setWhen(sel, 'someday'); break;
+    case '0': setWhen(sel, null); break;
+    case 'd': openSheet(sel, 'deadline'); break;
+    case '#': openSheet(sel, 'tags'); break;
+    case 'c': openSheet(sel, 'checklist'); break;
+    case 'w': openSheet(sel, 'wait'); break;
+    case 'm': openSheet(sel, 'list'); break;
+    case 'Backspace': case 'Delete': { e.preventDefault(); const ids = rowIds(); const i = ids.indexOf(sel); deleteTask(sel); state.sel = ids[i + 1] || ids[i - 1] || null; break; }
+    default: return;
   }
 });
+
+// ---------- drag projects between areas (sidebar) ----------
+document.addEventListener('dragstart', e => {
+  const p = e.target.closest && e.target.closest('[data-proj]');
+  if (!p) return;
+  e.dataTransfer.setData('text/x-daybook-project', p.dataset.proj);
+  e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => $('#sidebar').classList.add('dragging'));
+});
+document.addEventListener('dragend', () => { $('#sidebar').classList.remove('dragging'); document.querySelectorAll('.drop-on').forEach(x => x.classList.remove('drop-on')); });
+function dropTarget(e) { return e.target.closest && (e.target.closest('[data-proj]') || e.target.closest('[data-drop-area]')); }
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/x-daybook-project')) return;
+  const t = dropTarget(e); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on').forEach(x => x !== t && x.classList.remove('drop-on'));
+  t.classList.add('drop-on');
+});
+document.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/x-daybook-project');
+  const t = dropTarget(e);
+  if (!id || !t) return;
+  e.preventDefault();
+  if (t.dataset.proj) {
+    if (t.dataset.proj === id) return;
+    const target = S.get(t.dataset.proj);
+    const sibs = S.list('project', p => p.status === 'open' && (p.areaId || null) === (target.areaId || null) && p.id !== id);
+    const i = sibs.findIndex(p => p.id === target.id);
+    const before = i > 0 ? sibs[i - 1].order : target.order - 1000;
+    S.update(id, { areaId: target.areaId || null, order: (before + target.order) / 2 });
+  } else {
+    const areaId = t.dataset.dropArea || null;
+    const last = S.list('project', p => (p.areaId || null) === areaId).pop();
+    S.update(id, { areaId, order: last ? last.order + 1000 : Date.now() });
+  }
+});
+
 
 document.addEventListener('change', async e => {
   const el = e.target;
   const tid = state.openTask;
   if (el.dataset.f) {
     const f = el.dataset.f;
-    if (f === 'title' || f === 'notes' || f === 'deadline') S.update(tid, { [f]: el.value || (f === 'deadline' ? null : '') });
-    else if (f === 'when') { S.update(tid, { when: el.value || null }); renderSheet(); }
+    if (f === 'title' || f === 'notes') S.update(tid, { [f]: el.value });
+    else if (f === 'when') { S.update(tid, { when: el.value || null }); state.panel = null; renderSheet(); }
+    else if (f === 'deadline') { S.update(tid, { deadline: el.value || null }); state.panel = null; renderSheet(); }
     else if (f === 'headingId') S.update(tid, { headingId: el.value || null });
     else if (f === 'list') {
       const [kind, id] = el.value.split(':');
@@ -640,7 +824,8 @@ document.addEventListener('change', async e => {
       renderSheet();
     } else if (f === 'who' || f === 'since') {
       const t = S.get(tid);
-      S.update(tid, { waitingOn: { ...t.waitingOn, [f]: el.value } });
+      S.update(tid, { waitingOn: { who: '', since: T(), ...t.waitingOn, [f]: el.value } });
+      if (f === 'who') { state.panel = null; renderSheet(); }
     }
     return;
   }
@@ -657,6 +842,7 @@ document.addEventListener('change', async e => {
     const t = S.get(tid);
     S.update(tid, { checklist: t.checklist.map(c => c.id === el.dataset.clTitle ? { ...c, title: el.value } : c) }); return;
   }
+  if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
     try { await S.importAll(JSON.parse(await el.files[0].text())); toast('Backup imported'); }
@@ -673,12 +859,12 @@ $('#sheet').addEventListener('close', () => {
   if (a && a.closest('#sheet') && a.dataset.f) a.dispatchEvent(new Event('change', { bubbles: true }));
   const t = S.get(state.openTask);
   if (t && !t.title.trim() && !t.notes.trim() && !t.checklist.length) S.remove(t.id); // drop empty to-dos
-  state.openTask = null;
+  state.openTask = null; state.panel = null;
 });
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { state.keep.clear(); state.tag = null; state.showDone = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.tag = null; state.showDone = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
