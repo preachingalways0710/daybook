@@ -9,7 +9,7 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.22.0';
+export const APP_VERSION = '1.23.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -750,7 +750,7 @@ function renderMain() {
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
-    if (r.name === 'today' || r.name === 'inbox') h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">Organize</button>`;
+    if (r.name === 'today' || r.name === 'inbox') h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
   }
   h += `</header>`;
   if (r.name === 'today' || r.name === 'inbox') h += organizePanel();

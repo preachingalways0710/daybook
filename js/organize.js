@@ -53,5 +53,18 @@ export function questions() {
     add({ key: `old:${t.id}`, task: t, q: `In the Inbox for ${plural(ageDays(t), 'day')}. What now?`,
       options: [['Today', { when: today }], ['Someday', { when: 'someday' }], ['Keep in Inbox', null]] });
   }
+  // Weekly review, Friday to Sunday: tidy projects and Someday before the new week.
+  if (isReviewDay()) {
+    const wk = weekKey(), stamp = Date.now();
+    for (const p of S.list('project', p => p.status === 'open' && p.title !== 'Welcome to Daybook' && !open.some(t => t.projectId === p.id) && ageDays(p) >= 3).slice(0, 5))
+      add({ key: `rv-proj:${p.id}:${wk}`, task: p, q: 'Weekly review: no to-dos left in this project. Is it done?',
+        options: [['Complete it', { status: 'done', completedAt: stamp }], ['Keep it', null]] });
+    for (const t of open.filter(t => t.when === 'someday' && (now - (t.updatedAt || t.createdAt || now)) / DAY >= 30).slice(0, 5))
+      add({ key: `rv-some:${t.id}:${wk}`, task: t, q: `Weekly review: on Someday for ${plural(Math.floor((now - (t.updatedAt || t.createdAt)) / DAY), 'day')}. Still want it?`,
+        options: [['Keep it', null], ['Next week', { when: nextMonday() }], ['Cancel it', { status: 'canceled', completedAt: stamp }]] });
+  }
   return out;
 }
+export const isReviewDay = () => [5, 6, 0].includes(new Date().getDay());
+function weekKey() { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 2) % 7)); return S.iso(d); }   // the Friday that started this review
+function nextMonday() { let d = S.addDays(S.today(), 1); while (new Date(d + 'T12:00:00').getDay() !== 1) d = S.addDays(d, 1); return d; }
