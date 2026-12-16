@@ -7,7 +7,7 @@ import { API_URL } from './config.js';
 import * as O from './organize.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.11.0';
+export const APP_VERSION = '1.12.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,6 +42,9 @@ const I = {
   cancel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M6 18L18 6"/></svg>',
   more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
+  caret: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   toNote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5M9 14h6M12 11l3 3-3 3"/></svg>',
 };
@@ -67,6 +70,8 @@ const state = {
   openTask: null,
   showDone: false,
   sel: null,              // keyboard-selected task
+  multi: new Set(),       // extra selected tasks (⇧/⌘ select)
+  tags: new Set(),        // tag filter (to-dos must have all)
   panel: null,            // open panel in the task editor
   mode: 'tasks',          // 'tasks' | 'notes' (the switch at the top of the sidebar)
   noteQuery: '',          // notes search text
@@ -259,8 +264,9 @@ function renderSidebar() {
   h += '</div>';
   for (const a of areas) {
     h += `<div class="nav-area-row" data-drop-area="${a.id}"><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}"><span class="area-ic">${I.areaW}</span><span class="lbl">${esc(a.title || 'New Area')}</span></a>
+      <button class="area-plus area-caret${prefs.collapsed?.[a.id] ? ' shut' : ''}" data-act="area-collapse" data-area="${a.id}" aria-label="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects in ${esc(a.title)}" title="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects">${I.caret}</button>
       <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
-    for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
+    if (!prefs.collapsed?.[a.id]) for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
   $('#sidebar').innerHTML = h + sideFoot();
 }
@@ -453,6 +459,7 @@ function sideFoot() {
   const notes = state.mode === 'notes';
   return `<div class="flex"></div><div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
+    <button class="btn-ghost icon-only" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     <a class="btn-ghost icon-only" href="#/settings" aria-label="Settings">${I.settings}</a>
   </div>`;
@@ -520,7 +527,7 @@ function taskRow(t, ctx) {
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
     if (t.assignee) meta.push(Team.avatar(t.assignee, esc));
   }
-  return `<div draggable="true" class="task${state.sel === t.id ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
+  return `<div draggable="true" class="task${state.sel === t.id || state.multi.has(t.id) ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
     <button class="cb" data-act="toggle" aria-label="${done ? 'Mark open' : 'Complete'}: ${esc(t.title)}">${I.check}</button>
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
@@ -543,8 +550,8 @@ function renderMain() {
   // tag filter
   const allTasks = v.groups.flatMap(g => g.tasks);
   const tagIds = [...new Set(allTasks.flatMap(t => t.tagIds))].filter(id => S.get(id));
-  if (state.tag && !tagIds.includes(state.tag)) state.tag = null;
-  const pass = t => !state.tag || t.tagIds.includes(state.tag);
+  for (const id of [...state.tags]) if (!tagIds.includes(id)) state.tags.delete(id);
+  const pass = t => [...state.tags].every(id => t.tagIds.includes(id));
 
   let h = `<div class="view">
     <a class="back" href="#/">${I.back}Lists</a>
@@ -581,8 +588,8 @@ function renderMain() {
 
   if (tagIds.length) {
     h += `<div class="tagbar" role="group" aria-label="Filter by tag">
-      <button class="tagf${!state.tag ? ' on' : ''}" data-act="tag" data-tag="">All</button>
-      ${tagIds.map(id => `<button class="tagf${state.tag === id ? ' on' : ''}" data-act="tag" data-tag="${id}">${esc(S.get(id).title)}</button>`).join('')}
+      <button class="tagf${!state.tags.size ? ' on' : ''}" data-act="tag" data-tag="">All</button>
+      ${tagIds.map(id => `<button class="tagf${state.tags.has(id) ? ' on' : ''}" data-act="tag" data-tag="${id}">${esc(S.get(id).title)}</button>`).join('')}
     </div>`;
   }
 
@@ -600,13 +607,14 @@ function renderMain() {
   for (const g of v.groups) {
     const tasks = g.tasks.filter(pass);
     if (!tasks.length && !g.always) continue;
-    if (!tasks.length && state.tag && !g.heading) continue;
+    if (!tasks.length && state.tags.size && !g.heading) continue;
     if (!tasks.length && !g.heading && !g.title && v.project) { h += `<section class="group empty-drop" data-drop-heading=""></section>`; continue; }
     shown += tasks.length;
     h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}>`;
     if (g.heading) {
-      h += `<div class="g-head heading"><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
+      h += `<div class="g-head heading" draggable="true" data-hd="${g.heading.id}"><span class="grip" title="Drag to move this heading and its to-dos" aria-hidden="true">${I.grip}</span><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
         <button class="icon-btn" data-act="add-in-heading" data-heading="${g.heading.id}" aria-label="Add to-do under ${esc(g.heading.title)}">${I.plus}</button>
+        <button class="icon-btn" data-act="move-heading" data-heading="${g.heading.id}" aria-label="Move heading ${esc(g.heading.title)} to another project" title="Move to another project">${I.move}</button>
         <button class="icon-btn" data-act="del-heading" data-heading="${g.heading.id}" aria-label="Delete heading ${esc(g.heading.title)}">${I.x}</button></div>`;
     } else if (g.title) {
       h += `<h2 class="g-head">${g.link ? `<a href="${g.link}">${esc(g.title)}</a>` : esc(g.title)}${g.sub ? `<span class="g-sub">${esc(g.sub)}</span>` : ''}</h2>`;
@@ -615,7 +623,7 @@ function renderMain() {
     h += `</section>`;
   }
   if (!shown && !v.groups.some(g => g.always)) {
-    h += `<div class="empty">${I[r.name] || I.list}<p>${esc(v.empty || (r.name === 'today' ? 'Nothing for today. Enjoy the quiet.' : 'No to-dos here.'))}</p></div>`;
+    h += `<div class="empty">${typeof I[r.name] === 'string' ? I[r.name] : I.list}<p>${esc(v.empty || (r.name === 'today' ? 'Nothing for today. Enjoy the quiet.' : 'No to-dos here.'))}</p></div>`;
   }
   if (v.project && v.doneCount) {
     h += `<button class="show-done" data-act="show-done">${state.showDone ? 'Hide' : 'Show'} ${v.doneCount} completed</button>`;
@@ -864,7 +872,7 @@ function quickAdd(text, extra = {}) {
   const v = viewData(state.route) || {};
   const tagIds = [];
   const title = text.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { tagIds.push(S.tagByName(name).id); return sp; }).replace(/\s+/g, ' ').trim();
-  if (state.tag && !tagIds.includes(state.tag)) tagIds.push(state.tag);
+  for (const id of state.tags) if (!tagIds.includes(id)) tagIds.push(id);
   const t = S.create('task', { title, tagIds, ...structuredClone(v.defaults || {}), ...extra });
   if (state.route.name === 'anytime' || (state.route.name === 'logbook')) toast('Added to Inbox');
   return t;
@@ -1022,12 +1030,15 @@ document.addEventListener('click', async e => {
     case 'reopen-project': reopenProject(state.route.id); break;
     case 'toggle': toggleTask(row.dataset.id); break;
     case 'open': openSheet(row.dataset.id); break;
-    case 'tag': state.tag = el.dataset.tag || null; renderMain(); break;
+    case 'tag': { const id = el.dataset.tag; if (!id) state.tags.clear(); else state.tags.has(id) ? state.tags.delete(id) : state.tags.add(id); renderMain(); break; }
     case 'new-list': newList(); break;
     case 'show-done': state.showDone = !state.showDone; renderMain(); break;
     case 'add-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`[data-heading="${hd.id}"]`)?.focus(), 30); break; }
     case 'add-in-heading': newTodo({ headingId: el.dataset.heading }); break;
     case 'new-todo': newTodo(); break;
+    case 'area-collapse': prefs.collapsed = prefs.collapsed || {}; prefs.collapsed[el.dataset.area] = !prefs.collapsed[el.dataset.area]; savePrefs(); renderSidebar(); break;
+    case 'find': quickFind(); break;
+    case 'move-heading': moveHeadingMenu(el.dataset.heading); break;
     case 'del-heading': {
       const hd = S.get(el.dataset.heading);
       const n = S.list('task', t => t.headingId === hd.id && t.status === 'open').length;
@@ -1246,6 +1257,7 @@ const SHORTCUTS = [
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓  Enter', 'Pick a note and open it'], ['Enter  or  E', 'Edit the open note'], ['Esc', 'Stop editing / back to the list'], ['P', 'Pin or unpin'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
+  ['Power', [['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
   ['Help', [['?', 'This list']]],
 ];
 function showShortcuts() {
@@ -1254,7 +1266,7 @@ function showShortcuts() {
 
 function rowIds() { return [...document.querySelectorAll('#main .task')].map(el => el.dataset.id); }
 function select(id) {
-  state.sel = id;
+  state.sel = id; state.multi.clear();
   document.querySelectorAll('#main .task.sel').forEach(el => el.classList.remove('sel'));
   const el = id && document.querySelector(`#main .task[data-id="${id}"]`);
   if (el) { el.classList.add('sel'); el.scrollIntoView({ block: 'nearest' }); }
@@ -1267,7 +1279,7 @@ function moveSel(dir) {
 function newTodo(extra = {}) {
   const v = viewData(state.route);
   if (!v || v.noAdd) { const t = S.create('task', {}); toast('Added to Inbox'); openSheet(t.id); return; }
-  const fields = { ...structuredClone(v.defaults || {}), tagIds: state.tag ? [state.tag] : [], ...extra };
+  const fields = { ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
   const sel = state.sel && S.get(state.sel);
   if (v.project && sel && sel.projectId === v.project.id && !('headingId' in extra)) { fields.headingId = sel.headingId; fields.order = sel.order + 0.5; }
   if (state.route.name === 'week' && sel && isDated(sel)) fields.when = sel.when;
@@ -1286,6 +1298,174 @@ function setWhen(id, when) {
   S.update(id, { when });
   toast(when ? `Moved to ${fmtDate(when)}` : 'Date removed');
 }
+
+// ---------- power features: multi-select, find, move, duplicate, paste, nudges ----------
+const selectedIds = () => { const ids = new Set(state.multi); if (state.sel) ids.add(state.sel); return [...ids].filter(id => S.get(id)); };
+function paintSel() { document.querySelectorAll('#main .task').forEach(el => el.classList.toggle('sel', el.dataset.id === state.sel || state.multi.has(el.dataset.id))); }
+function extendSel(dir) {
+  const ids = rowIds(); if (!ids.length) return;
+  if (!state.sel) { select(ids[0]); return; }
+  state.multi.add(state.sel);
+  const j = Math.max(0, Math.min(ids.length - 1, ids.indexOf(state.sel) + dir));
+  state.sel = ids[j]; state.multi.add(ids[j]); paintSel();
+  document.querySelector(`#main .task[data-id="${ids[j]}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+function each(fn, msg) { const ids = selectedIds(); ids.forEach(fn); if (msg && ids.length > 1) toast(msg.replace('#', ids.length)); return ids; }
+function bulkDelete() {
+  const ids = selectedIds(); if (!ids.length) return;
+  if (ids.length === 1) { deleteTask(ids[0]); select(null); return; }
+  ids.forEach(id => S.update(id, { deleted: true }));
+  state.multi.clear(); state.sel = null;
+  toast(`${ids.length} to-dos deleted`, () => ids.forEach(id => S.update(id, { deleted: false })));
+}
+async function bulkMove() {
+  const ids = selectedIds(); if (!ids.length) return;
+  if (ids.length === 1) { openSheet(ids[0], 'list'); return; }
+  const opts = [{ value: 'inbox', label: 'Inbox' }, ...S.list('area').map(a => ({ value: 'area:' + a.id, label: `${a.title} (area)` })), ...S.list('project', p => p.status === 'open').map(p => ({ value: 'project:' + p.id, label: p.title || 'New Project' }))];
+  const r = await ask({ title: `Move ${ids.length} to-dos to`, fields: [{ type: 'choice', stack: true, options: opts }] });
+  if (!r) return;
+  const [kind, id] = r.value.split(':');
+  ids.forEach(t => S.update(t, { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null }));
+  toast(`Moved ${ids.length} to-dos`);
+}
+function duplicateTasks() {
+  let last = null;
+  for (const id of selectedIds()) {
+    const t = S.get(id);
+    last = S.create('task', { title: t.title, notes: t.notes, when: t.when, deadline: t.deadline, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
+      checklist: t.checklist.map(c => ({ ...c, id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), done: false })), waitingOn: t.waitingOn ? { ...t.waitingOn } : null, order: t.order + 0.1 });
+  }
+  if (last) { requestAnimationFrame(() => select(last.id)); toast('Duplicated'); }
+}
+// Move the selected to-do within its section: -1/+1, or 'top' / 'bottom'.
+function moveWithin(dir) {
+  const id = state.sel; const row = id && document.querySelector(`#main .task[data-id="${id}"]`); if (!row) return;
+  const rows = [...row.parentElement.querySelectorAll(':scope > .task')].map(r => S.get(r.dataset.id)).filter(Boolean);
+  const i = rows.findIndex(t => t.id === id), others = rows.filter(t => t.id !== id);
+  const j = dir === 'top' ? 0 : dir === 'bottom' ? others.length : Math.max(0, Math.min(others.length, i + dir));
+  if (j === i) return;
+  const before = others[j - 1], after = others[j];
+  const order = before && after ? (before.order + after.order) / 2 : before ? before.order + 1000 : after.order - 1000;
+  S.update(id, { order });
+}
+function nudge(field, days) {
+  each(id => {
+    const t = S.get(id); const cur = t[field] && t[field] !== 'someday' ? t[field] : T();
+    S.update(id, { [field]: S.addDays(cur, days) });
+  });
+  const t = S.get(state.sel); if (t) toast(`${field === 'when' ? 'When' : 'Deadline'}: ${fmtDate(t[field])}`);
+}
+function newHeading() {
+  if (state.route.name !== 'project') return false;
+  const hd = S.create('heading', { title: '', projectId: state.route.id });
+  setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); return true;
+}
+function toggleSidebar() { prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); }
+
+// Quick find: lists, projects, areas, tags and to-dos.
+function findItems(q) {
+  const n = q.trim().toLowerCase(); if (!n) return [];
+  const hit = s => (s || '').toLowerCase().includes(n);
+  const out = [];
+  for (const k of NAV_LISTS) if (hit(LISTS[k].title)) out.push({ kind: 'List', label: LISTS[k].title, go: '#/' + k });
+  for (const p of S.list('project')) if (hit(p.title)) out.push({ kind: p.status === 'open' ? 'Project' : 'Closed project', label: p.title, go: '#/project/' + p.id });
+  for (const a of S.list('area')) if (hit(a.title)) out.push({ kind: 'Area', label: a.title, go: '#/area/' + a.id });
+  for (const t of S.list('tag')) if (hit(t.title)) out.push({ kind: 'Tag', label: '#' + t.title, tag: t.id });
+  for (const t of S.list('task', t => hit(t.title) || hit(t.notes)).sort((a, b) => (a.status !== 'open') - (b.status !== 'open')).slice(0, 40))
+    out.push({ kind: t.status === 'open' ? (projectOf(t)?.title || 'To-do') : 'Logbook', label: t.title || 'New To-Do', task: t.id, done: t.status !== 'open' });
+  return out.slice(0, 50);
+}
+function quickFind() {
+  let d = $('#find');
+  if (!d) { d = document.createElement('dialog'); d.id = 'find'; d.className = 'prompt find'; document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
+  d.innerHTML = `<div class="fd"><div class="fd-in">${I.search}<input placeholder="Find to-dos, projects, tags…" aria-label="Find" autocomplete="off"></div><div class="fd-list" role="listbox"></div></div>`;
+  const input = $('input', d), list = $('.fd-list', d);
+  let items = [], idx = 0;
+  const draw = () => { list.innerHTML = items.map((it, i) => `<button class="fd-row${i === idx ? ' on' : ''}${it.done ? ' done' : ''}" data-i="${i}"><span>${esc(it.label)}</span><span class="muted small">${esc(it.kind)}</span></button>`).join('') || (input.value ? '<p class="muted small fd-empty">Nothing found</p>' : ''); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); };
+  const pick = i => {
+    const it = items[i]; if (!it) return; d.close();
+    if (it.go) go(it.go);
+    else if (it.tag) { state.tags = new Set([it.tag]); renderMain(); }
+    else if (it.task) { const t = S.get(it.task); go(t.projectId ? '#/project/' + t.projectId : t.status !== 'open' ? '#/logbook' : inInbox(t) ? '#/inbox' : '#/today'); setTimeout(() => { select(it.task); openSheet(it.task); }, 60); }
+  };
+  input.addEventListener('input', () => { items = findItems(input.value); idx = 0; draw(); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); idx = Math.min(items.length - 1, idx + 1); draw(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); idx = Math.max(0, idx - 1); draw(); }
+    if (e.key === 'Enter') { e.preventDefault(); pick(idx); }
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  d.showModal(); input.focus();
+}
+
+// Runs before the main shortcut handler; handles the newer shortcuts and multi-selection.
+window.addEventListener('keydown', e => {
+  if ($('#sheet').open || $('#prompt').open || $('#find')?.open) return;
+  const el = e.target, typing = el.closest && el.closest('input, textarea, select, [contenteditable]');
+  if (typing || state.mode !== 'tasks') return;
+  const k = e.key, low = k.toLowerCase(), cmd = e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform));
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if ((cmd && low === 'f') || (k === '/' && !e.metaKey && !e.ctrlKey)) { stop(); quickFind(); return; }
+  if (cmd && k === '/') { stop(); toggleSidebar(); return; }
+  if (e.ctrlKey && !e.metaKey && ['BracketRight', 'BracketLeft', 'Period', 'Comma'].includes(e.code) && selectedIds().length) {
+    stop(); const sign = e.code === 'BracketRight' || e.code === 'Period' ? 1 : -1;
+    nudge(e.code.startsWith('Bracket') ? 'when' : 'deadline', sign * (e.shiftKey ? 7 : 1)); return;
+  }
+  if (cmd && e.shiftKey && low === 'n') { if (newHeading()) stop(); return; }
+  if (!e.metaKey && !e.ctrlKey && !e.altKey && k === 'h' && state.route.name === 'project') { stop(); newHeading(); return; }
+  if (cmd && low === 'a' && document.querySelector('#main .task')) { stop(); const ids = rowIds(); state.multi = new Set(ids); state.sel = ids[0]; paintSel(); return; }
+  if (cmd && low === 'd' && selectedIds().length) { stop(); duplicateTasks(); return; }
+  if (cmd && e.altKey && low === 'k' && selectedIds().length) { stop(); each(id => { state.keep.add(id); S.update(id, { status: 'canceled', completedAt: Date.now() }); }); toast('Canceled'); return; }
+  if (cmd && (k === 'ArrowUp' || k === 'ArrowDown') && state.sel) { stop(); moveWithin(e.altKey ? (k === 'ArrowUp' ? 'top' : 'bottom') : (k === 'ArrowUp' ? -1 : 1)); return; }
+  if (e.shiftKey && !cmd && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); extendSel(k === 'ArrowUp' ? -1 : 1); return; }
+  // With several selected, act on all of them.
+  if (state.multi.size > 1 && !cmd) {
+    const map = { ' ': () => each(id => toggleTask(id), '# to-dos updated'), x: () => each(id => toggleTask(id), '# to-dos updated'),
+      t: () => each(id => S.update(id, { when: T() }), '# moved to Today'), T: () => each(id => S.update(id, { when: S.addDays(T(), 1) }), '# moved to Tomorrow'),
+      s: () => each(id => S.update(id, { when: 'someday' }), '# moved to Someday'), 0: () => each(id => S.update(id, { when: null }), 'Dates removed from #'),
+      m: bulkMove, Backspace: bulkDelete, Delete: bulkDelete };
+    if (map[k]) { stop(); map[k](); }
+  }
+  if (cmd && low === 'k' && state.multi.size > 1) { stop(); each(id => toggleTask(id), '# to-dos updated'); }
+}, true);
+
+// ⇧-click selects a range, ⌘-click adds or removes one (instead of opening the to-do).
+document.addEventListener('click', e => {
+  const row = e.target.closest && e.target.closest('#main .task');
+  if (!row || !(e.shiftKey || e.metaKey || e.ctrlKey) || e.target.closest('.cb')) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const id = row.dataset.id;
+  if (e.shiftKey && state.sel) {
+    const ids = rowIds(); const [a, b] = [ids.indexOf(state.sel), ids.indexOf(id)].sort((x, y) => x - y);
+    state.multi.add(state.sel); ids.slice(a, b + 1).forEach(x => state.multi.add(x));
+  } else {
+    if (state.sel && !state.multi.size) state.multi.add(state.sel);
+    state.multi.has(id) ? state.multi.delete(id) : state.multi.add(id);
+  }
+  state.sel = id; paintSel();
+}, true);
+
+// Paste lines as to-dos (when not typing), or multi-line text into a new to-do's title.
+document.addEventListener('paste', e => {
+  const text = e.clipboardData?.getData('text/plain') || '';
+  const lines = text.split(/\r?\n/).map(l => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ x]\])\s+/i, '').trim()).filter(Boolean);
+  if (!lines.length) return;
+  const el = e.target;
+  if (el.matches && el.matches('#sheet .sh-title') && lines.length > 1) {
+    e.preventDefault();
+    const t = S.get(state.openTask); el.value = (el.value + lines[0]).trim(); S.update(t.id, { title: el.value });
+    lines.slice(1).forEach((title, i) => S.create('task', { title, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, when: t.when, tagIds: [...t.tagIds], order: t.order + (i + 1) / 100 }));
+    toast(`Added ${lines.length - 1} more to-do${lines.length > 2 ? 's' : ''}`); return;
+  }
+  if ((el.closest && el.closest('input, textarea, [contenteditable], dialog')) || state.mode !== 'tasks') return;
+  const v = viewData(state.route); if (!v) return;
+  e.preventDefault();
+  const base = { ...structuredClone(v.defaults || {}), tagIds: [...state.tags] };
+  const sel = state.sel && S.get(state.sel);
+  if (v.project && sel && sel.projectId === v.project.id) { base.headingId = sel.headingId; base.order = sel.order; }
+  lines.forEach((title, i) => { const t = S.create('task', { ...base, title, ...(base.order != null ? { order: base.order + (i + 1) / 100 } : {}) }); pullTags(t.id); });
+  toast(`Added ${lines.length} to-do${lines.length > 1 ? 's' : ''}${v.noAdd || state.route.name === 'anytime' ? ' to Inbox' : ''}`);
+});
 
 let gPending = 0;
 document.addEventListener('keydown', e => {
@@ -1341,7 +1521,7 @@ document.addEventListener('keydown', e => {
     case 'N': e.preventDefault(); newList(); return;
     case 'ArrowDown': case 'j': e.preventDefault(); moveSel(1); return;
     case 'ArrowUp': case 'k': e.preventDefault(); moveSel(-1); return;
-    case 'Escape': select(null); return;
+    case 'Escape': select(null); paintSel(); return;
   }
   if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) go('#/' + l); return; }
   if (k === 'f') { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null); return; }
@@ -1483,6 +1663,51 @@ document.addEventListener('drop', e => {
   S.update(id, { folderId: t.dataset.dropFolder }); toast(`Moved to ${S.get(t.dataset.dropFolder).title || 'folder'}`);
 });
 
+// ---------- headings: drag to reorder (to-dos come along) or onto a sidebar project ----------
+function moveHeadingTo(hid, projectId) {
+  const hd = S.get(hid); if (!hd || hd.projectId === projectId) return;
+  const last = S.list('heading', h => h.projectId === projectId).pop();
+  S.update(hid, { projectId, order: last ? last.order + 1000 : hd.order });
+  for (const t of S.list('task', t => t.headingId === hid)) S.update(t.id, { projectId, areaId: null });
+  toast(`Moved "${hd.title || 'Heading'}" to ${S.get(projectId).title || 'project'}`);
+}
+async function moveHeadingMenu(hid) {
+  const hd = S.get(hid);
+  const r = await ask({ title: `Move "${hd.title || 'Heading'}" to`, fields: [{ type: 'choice', stack: true, options: S.list('project', p => p.status === 'open' && p.id !== hd.projectId).map(p => ({ value: p.id, label: p.title || 'New Project' })) }] });
+  if (r) moveHeadingTo(hid, r.value);
+}
+document.addEventListener('dragstart', e => {
+  const h = e.target.closest && e.target.closest('#main [data-hd]');
+  if (!h) return;
+  e.dataTransfer.setData('text/x-daybook-heading', h.dataset.hd);
+  e.dataTransfer.effectAllowed = 'move';
+  requestAnimationFrame(() => h.closest('.group').classList.add('dragging-row'));
+});
+document.addEventListener('dragend', () => document.querySelectorAll('.group.dragging-row').forEach(x => x.classList.remove('dragging-row')));
+function headingTarget(e) { return e.target.closest && (e.target.closest('#sidebar [data-proj]') || e.target.closest('#main [data-drop-heading]')); }
+document.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes('text/x-daybook-heading')) return;
+  const t = headingTarget(e); if (!t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on, .drop-before').forEach(x => x !== t && x.classList.remove('drop-on', 'drop-before'));
+  t.classList.add(t.matches('[data-proj]') ? 'drop-on' : 'drop-before');
+});
+document.addEventListener('drop', e => {
+  const hid = e.dataTransfer.getData('text/x-daybook-heading');
+  const t = headingTarget(e);
+  if (!hid || !t) return;
+  e.preventDefault();
+  document.querySelectorAll('.drop-on, .drop-before').forEach(x => x.classList.remove('drop-on', 'drop-before'));
+  if (t.dataset.proj) { moveHeadingTo(hid, t.dataset.proj); return; }
+  const hd = S.get(hid); const target = t.dataset.dropHeading;
+  const heads = S.list('heading', h => h.projectId === hd.projectId && h.id !== hid);
+  if (!target) { S.update(hid, { order: (heads[0]?.order ?? hd.order) - 1000 }); return; }   // dropped on the top section: first heading
+  if (target === hid) return;
+  const i = heads.findIndex(h => h.id === target);
+  const before = i > 0 ? heads[i - 1].order : heads[i].order - 1000;
+  S.update(hid, { order: (before + heads[i].order) / 2 });
+});
+
 // ---------- drag projects between areas (sidebar) ----------
 document.addEventListener('dragstart', e => {
   const p = e.target.closest && e.target.closest('[data-proj]');
@@ -1595,7 +1820,7 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.tag = null; state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
+window.addEventListener('hashchange', () => { state.keep.clear(); state.sel = null; state.multi.clear(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (parseRoute().name !== 'note') state.noteEdit = false; render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; });
 matchMedia('(max-width: 760px)').addEventListener('change', render);
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
@@ -1637,6 +1862,7 @@ document.addEventListener('visibilitychange', () => {
   if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
 });
 await S.init();
+if (prefs.sideHidden) $('#app').classList.add('no-side');
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
   tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
