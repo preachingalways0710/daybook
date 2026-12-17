@@ -1442,7 +1442,6 @@ input.sw:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .pr-wrap { padding: 12px 16px 40px; }
   .pr-today h1 { font-size: 28px; }
-  .pr-card { min-height: 52vh; }
   .prm .pr-name, .prm .pr-lhead .h2-input { font-size: 24px !important; }
 }
 .jr-mklist { max-height: 55vh; overflow-y: auto; margin: 6px 0 4px; }
