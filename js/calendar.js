@@ -213,7 +213,14 @@ document.addEventListener('click', e => {
   else if (act === 'today') { setCursor(S.today()); rerender(); }
   else if (act === 'add') addOn(el.dataset.day || cal.cursor);
   else if (act === 'month') { setCursor(el.dataset.day); cal.mode = 'month'; save(); rerender(); }
-  else if (act === 'pick') { setCursor(el.dataset.day); rerender(); }
+  else if (act === 'pick') {
+    // In the year view, a second tap (or a double-click) on the same day opens its week.
+    const again = lastPick.day === el.dataset.day && Date.now() - lastPick.at < 450;
+    lastPick = { day: el.dataset.day, at: Date.now() };
+    setCursor(el.dataset.day);
+    if (again && cal.mode === 'year') { cal.mode = 'week'; cal.sel = null; save(); lastPick = { day: null, at: 0 }; }
+    rerender();
+  }
   else if (item) {
     const [kind, id] = item.dataset.key.split(':');
     cal.sel = item.dataset.key; cal.cursor = item.dataset.day;
@@ -221,6 +228,7 @@ document.addEventListener('click', e => {
     if (act === 'open') open(kind, id);
   }
 }, true);
+let lastPick = { day: null, at: 0 };
 document.addEventListener('dblclick', e => {
   if (!document.querySelector('#main .cal-view') || e.target.closest('.ci, button')) return;
   const dayEl = e.target.closest('#main [data-day]');

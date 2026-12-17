@@ -12,7 +12,7 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.28.2';
+export const APP_VERSION = '1.29.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -268,8 +268,10 @@ function render() {
   const rn = state.route.name;
   if (NOTE_ROUTES.includes(rn)) { state.mode = 'notes'; state.lastNotes = location.hash; }
   else if (rn === 'timer') state.mode = 'timer';
+  else if (rn === 'calendar') state.mode = 'calendar';
   else if (rn !== 'home' && rn !== 'settings') { state.mode = 'tasks'; state.lastTasks = location.hash; }
-  if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : { name: 'today', id: null };
+  if (rn === 'home' && narrow && (state.mode === 'timer' || state.mode === 'calendar')) state.mode = 'tasks';   // phone lists screen shows the task lists
+  if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : state.mode === 'calendar' ? { name: 'calendar', id: null } : { name: 'today', id: null };
   $('#app').classList.toggle('on-home', state.route.name === 'home');
   renderSidebar();
   renderMain();
@@ -291,7 +293,7 @@ function renderSidebar() {
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
-    <button role="tab" id="timer-tab" data-act="mode" data-mode="timer" aria-selected="${state.mode === 'timer'}" title="Focus timer (F)">${F.tabLabel()}</button></div>`;
+    <button role="tab" data-act="mode" data-mode="calendar" aria-selected="${state.mode === 'calendar'}" title="Calendar (G then C)">Calendar</button></div>`;
   if (state.mode === 'notes') {
     $('#sidebar').innerHTML = N.sidebar({ route: state.route, esc, navItem, I, pie, brand, switcher }) + sideFoot();
     return;
@@ -302,7 +304,6 @@ function renderSidebar() {
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
   for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
-  h += navItem('calendar', 'Calendar', I.calendar);
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
@@ -706,6 +707,7 @@ function sideFoot() {
   return `<div class="flex"></div>${syncLine()}<div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+    <button class="btn-ghost icon-only timer-btn${state.mode === 'timer' ? ' on' : ''}" id="timer-tab" data-act="mode" data-mode="timer" aria-label="Focus timer" title="Focus timer (F)">${F.tabLabel()}</button>
   </div>`;
 }
 
@@ -1029,8 +1031,8 @@ function turnIntoNote(tid) {
 function switchMode(mode) {
   if (mode === state.mode && !matchMedia(PHONE_MQ).matches) return;
   state.mode = mode;
-  if (mode !== 'timer' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
-  go(mode === 'timer' ? '#/timer' : mode === 'notes' ? state.lastNotes : state.lastTasks);
+  if (mode !== 'timer' && mode !== 'calendar' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
+  go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
 function settingsView() {
@@ -2301,7 +2303,7 @@ initMagicPlus({ onDrop(spot) {
 window.addEventListener('keydown', e => {
   if ($('#sheet').open || $('#prompt').open || $('#find')?.open) return;
   const el = e.target, typing = el.closest && el.closest('input, textarea, select, [contenteditable]');
-  if (typing || state.mode !== 'tasks') return;
+  if (typing || (state.mode !== 'tasks' && state.mode !== 'calendar')) return;
   const k = e.key, low = k.toLowerCase(), cmd = e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform));
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   if ((cmd && low === 'f') || (k === '/' && !e.metaKey && !e.ctrlKey)) { stop(); quickFind(); return; }
