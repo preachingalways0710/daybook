@@ -1026,3 +1026,18 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .pn-label ~ .pn-label { margin-top: 12px; }
 /* dark mode: text fields that look like plain text must not get the browser’s grey field color */
 .sh-title, .sh-notes, .qa-notes, .h1-input, .h2-input, [data-cl-title], .cl-row input { background: transparent; }
+/* Today: events and time planned */
+.planned { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-small, 13px); color: var(--ink2); }
+.planned svg, .m-icon svg.hg { width: 14px; height: 14px; }
+.today-evs { display: flex; flex-direction: column; gap: 2px; margin: 12px 0 4px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tev { display: flex; align-items: baseline; gap: 10px; padding: 3px 4px; border-radius: 6px; color: var(--ink); font-size: var(--fs-small, 14px); }
+.tev::before { content: ''; width: 3px; align-self: stretch; border-radius: 2px; background: var(--ev); }
+.tev-time { flex: none; min-width: 64px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.tev-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-moved { background: color-mix(in srgb, #e07a1f 16%, transparent); color: #c0620e; }
+.sc-moved { color: #c0620e; cursor: default; }
+/* Call / Email / Map from notes */
+.cacts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.cact { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 16px; background: var(--chip, var(--soft)); color: var(--blue); font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cact svg { width: 15px; height: 15px; flex: none; }
+.chk input[type=checkbox] { flex: none; }

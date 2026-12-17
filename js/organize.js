@@ -60,6 +60,18 @@ export function questions() {
     add({ key: `nudge:${t.id}:${t.updatedAt}`, task: t, q: `Assigned to ${who}, no change for ${plural(Math.floor((now - t.updatedAt) / DAY), 'day')}. Nudge ${who}?`,
       options: [[`Nudge ${who}`, { nudge: true }], ['Not yet', null]] });
   }
+  // 7. Stalled projects: open to-dos, but nothing in them has changed for 3 weeks (Settings › Features).
+  let feats = {}; try { feats = JSON.parse(localStorage.getItem('daybook.prefs') || '{}').features || {}; } catch {}
+  if (feats.stalled !== false) {
+    for (const p of S.list('project', p => p.status === 'open' && p.when !== 'someday' && p.title !== 'Welcome to Daybook')) {
+      const ts = open.filter(t => t.projectId === p.id); if (!ts.length) continue;
+      const last = Math.max(p.updatedAt || 0, ...ts.map(t => t.updatedAt || t.createdAt || 0));
+      const idle = Math.floor((now - last) / DAY); if (idle < 21) continue;
+      add({ key: `stall:${p.id}:${Math.floor(last / DAY)}`, task: p, q: `Nothing has moved in this project for ${plural(Math.floor(idle / 7), 'week')}. What next?`,
+        options: [['Pick a next step', { open: true }], ['Complete it', { status: 'done', completedAt: now }], ['It’s fine', null]] });
+      if (out.filter(q => q.key.startsWith('stall:')).length >= 2) break;
+    }
+  }
   // Weekly review, Friday to Sunday: tidy projects and Someday before the new week.
   if (isReviewDay()) {
     const wk = weekKey(), stamp = Date.now();

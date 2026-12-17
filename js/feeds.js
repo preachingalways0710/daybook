@@ -116,7 +116,7 @@ function eventsIn(feed, a, b) {
       if (ev.start.allDay) {   // all-day, maybe several days (DTEND is the day after)
         const span = Math.max(1, Math.min(31, Math.round(len / 86400000)));
         for (let k = 0; k < span; k++) { const d = S.addDays(dayOf(ms), k); if (d >= a && d <= b) out.push({ date: d, title: ev.title || 'Event', color: feed.color }); }
-      } else { const d = dayOf(ms); if (d >= a && d <= b) out.push({ date: d, title: ev.title || 'Event', time: fmtTime(ms), color: feed.color }); }
+      } else { const d = dayOf(ms); if (d >= a && d <= b) out.push({ date: d, title: ev.title || 'Event', time: fmtTime(ms), at: ms, color: feed.color }); }
     }
   }
   return out;
