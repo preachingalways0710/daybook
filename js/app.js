@@ -17,7 +17,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.41.1';
+export const APP_VERSION = '1.42.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,7 +130,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
   ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
   ['prayer', 'Prayer list', false, 'Tabs', 'Daily prayer cards like PrayerMate'],
-  ['yearGoals', 'Yearly goals', false, 'Tabs', 'Best Year Ever: SMARTER goals, weekly and quarterly previews'],
+  ['yearGoals', 'Goals', true, 'Tabs', 'Best Year Ever: SMARTER goals, weekly and quarterly previews'],
   ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
@@ -355,10 +355,10 @@ function renderSidebar() {
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
   for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
-  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
+  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);

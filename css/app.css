@@ -1675,6 +1675,49 @@ input.gl-line { border-bottom: 1px solid var(--line); }
   .wz-cards.dom { grid-template-columns: 1fr 1fr; }
   .wz-nav { position: sticky; bottom: 0; background: var(--bg); padding-bottom: calc(10px + var(--safe-bottom)); }
 }
+
+/* ---------- Goals: the year at a glance (50,000-foot view) ---------- */
+.gl-h2 { margin: 26px 0 10px; font-size: var(--fs-lg); font-weight: 700; }
+.gl-be { margin: 14px 0 6px; }
+.gl-be-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.gl-be-head h2 { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
+.gl-be-head.sub { margin-top: 20px; }
+.gl-be-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.gl-be-year { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.gl-be-q { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); min-height: 120px; }
+.gl-be-q.now { border-color: var(--gl); background: color-mix(in srgb, var(--gl) 5%, var(--card)); }
+.gl-be-q.past { opacity: .7; }
+.gl-be-qh { display: flex; align-items: baseline; gap: 6px; margin-bottom: 2px; }
+.gl-be-qh b { font-size: var(--fs-md); }
+.gl-be-qh span { font-size: var(--fs-2xs); color: var(--ink3); flex: 1; }
+.gl-be-qh em { font-style: normal; font-size: var(--fs-2xs); font-weight: 700; color: var(--gl); text-transform: uppercase; letter-spacing: .05em; }
+.gl-be-qh em.warn { color: #c98216; }
+.gl-be-goal { display: flex; flex-direction: column; gap: 4px; padding: 8px 9px; border-radius: 9px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--dm); color: var(--ink); }
+@media (hover: hover) { .gl-be-goal:hover { border-color: var(--dm); } }
+.gl-be-t { display: flex; gap: 4px; align-items: flex-start; font-size: var(--fs-sm); line-height: 1.3; font-weight: 500; }
+.gl-be-t svg { width: 13px; height: 13px; color: #2ea44f; margin-top: 2px; }
+.gl-be-goal.done .gl-be-t { color: var(--ink3); }
+.gl-be-sub { font-size: var(--fs-2xs); color: var(--ink3); }
+.gl-be-bar { display: block; height: 4px; border-radius: 2px; background: var(--chip); overflow: hidden; }
+.gl-be-bar i { display: block; height: 100%; border-radius: 2px; background: var(--dm); }
+.gl-be-empty { margin: auto 0; text-align: center; font-size: var(--fs-xs); color: var(--ink3); }
+.gl-be-noq { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.gl-be-noq .gl-be-goal { min-width: 180px; }
+.gl-be-doms { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.gl-be-dom { display: flex; flex-direction: column; gap: 4px; padding: 9px 10px; border-radius: 10px; background: color-mix(in srgb, var(--dm) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--dm) 25%, var(--line)); min-height: 72px; }
+.gl-be-dom.none { background: var(--soft); border-color: var(--line); }
+.gl-be-dh { display: flex; align-items: center; gap: 6px; }
+.gl-be-dh b { flex: 1; font-size: var(--fs-xs); font-weight: 700; color: var(--dm); text-transform: uppercase; letter-spacing: .04em; }
+.gl-be-dom.none .gl-be-dh b { color: var(--ink3); }
+.gl-be-score { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--dm); color: #fff; font-size: var(--fs-2xs); font-weight: 700; display: grid; place-items: center; }
+.gl-be-dom a { font-size: var(--fs-xs); color: var(--ink); line-height: 1.3; }
+.gl-be-none { font-size: var(--fs-2xs); color: var(--ink3); }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .gl-be-year { grid-template-columns: 1fr 1fr; }
+  .gl-be-doms { grid-template-columns: 1fr 1fr; }
+}
+.view.gl { max-width: 980px; }
+.gl-detail, .wz, .gl-lead, .gl-step-sec, .gl-intro { max-width: 700px; }
 /* Dragging a project in the sidebar: an insertion line instead of "drop into" */
 #sidebar [data-proj].drop-above, #sidebar [data-proj].drop-below { position: relative; background: none !important; box-shadow: none !important; }
 #sidebar [data-proj].drop-above::before, #sidebar [data-proj].drop-below::before { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px; background: var(--blue); pointer-events: none; }

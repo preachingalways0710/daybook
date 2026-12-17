@@ -157,15 +157,13 @@ function overview() {
   let h = `${back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Goals</h1>
     <span class="gl-year"><button class="icon-btn" data-gact="year" data-v="${y - 1}" aria-label="${y - 1}">${G.prev}</button><b>${y}</b><button class="icon-btn" data-gact="year" data-v="${y + 1}" aria-label="${y + 1}">${G.next}</button></span>
     <button class="btn-small" data-gact="new">+ New Goal</button></header>`;
-  h += journey(y, live);
   if (!gs.length) {
+    h += journey(y, live);
     return h + `<div class="gl-intro"><p><b>Your best year starts here.</b> Look back at ${y - 1} first, then write 7 to 12 goals for ${y} across the parts of your life. Keep no more than three in focus each quarter.</p>
       <p class="muted small">Write each one SMARTER: specific, measurable, actionable, risky, time-keyed, exciting and relevant. Then give it your reasons why and a first next step.</p>
       <a class="btn primary" href="#/goals/year">Start with step 1</a> <button class="btn" data-gact="new">Write a goal now</button></div>`;
   }
-  // life domain balance
-  const used = new Set(live.map(g => g.domain));
-  h += `<div class="gl-domains" title="Life domains with a goal">${DOMAINS.map(([k, l, c]) => `<span class="gl-dm${used.has(k) ? ' on' : ''}" style="--dm:${c}">${l}</span>`).join('')}</div>`;
+  h += birdsEye(y, gs) + journey(y, live) + `<h2 class="gl-h2">All goals</h2>`;
   const groups = [];
   const focusQ = y === nowY ? nowQ : y > nowY ? 1 : 4;
   for (let q = 1; q <= 4; q++) {
@@ -327,6 +325,44 @@ function yearView() {
   h += step(5, 'What will you do differently?', 'Turn each lesson into a change in how you act.', ta(period, 'change', 'I will…'));
   h += `<div class="gl-foot"><button class="btn primary" data-gact="finish" data-p="${period}" data-then="#/goals">${rv?.done ? 'Done' : `Done, set goals for ${y + 1}`}</button></div>`;
   return h;
+}
+
+// ---------- the 50,000-foot view: the whole year on one screen ----------
+// Hyatt keeps all the year's goals on one page and looks at it often. Here: the year as four
+// quarters (where each goal is in focus, how far along it is), then the ten life domains, so
+// gaps and overload show at a glance.
+function latestScores() {
+  const r = S.list('goal', g => g.kind === 'review' && /^Q:/.test(g.period || '') && g.scores && Object.values(g.scores).some(Boolean))
+    .sort((a, b) => (b.period > a.period ? 1 : -1))[0];
+  return r ? [r.scores, r.period.slice(2).replace('-', ' Q')] : [{}, ''];
+}
+function birdsEye(y, gs) {
+  const t0 = S.today(), nowY = +t0.slice(0, 4), nowQ = qOf(t0);
+  const shown = gs.filter(g => g.status !== 'dropped');
+  const chip = g => {
+    const d = dom(g.domain), [p] = progress(g), done = g.status === 'done';
+    return `<a class="gl-be-goal${done ? ' done' : ''}" href="#/goals/g:${g.id}" style="--dm:${d ? d[2] : 'var(--ink3)'}"><span class="gl-be-t">${done ? G.check : ''}${C.esc(g.title || 'New Goal')}</span>
+      <span class="gl-be-bar"><i style="width:${Math.round(p * 100)}%"></i></span><span class="gl-be-sub">${C.esc([g.gtype === 'habit' ? 'Habit' : g.due ? 'Due ' + fmt(g.due) : '', d ? d[1] : ''].filter(Boolean).join(' · '))}</span></a>`;
+  };
+  const col = q => {
+    const list = shown.filter(g => +g.q === q), now = y === nowY && q === nowQ, past = y < nowY || (y === nowY && q < nowQ);
+    return `<div class="gl-be-q${now ? ' now' : ''}${past ? ' past' : ''}"><div class="gl-be-qh"><b>Q${q}</b><span>${['Jan–Mar', 'Apr–Jun', 'Jul–Sep', 'Oct–Dec'][q - 1]}</span>${now ? '<em>Now</em>' : ''}${list.length > 3 ? `<em class="warn">${list.length}</em>` : ''}</div>
+      ${list.map(chip).join('') || '<p class="gl-be-empty">No goals in focus</p>'}</div>`;
+  };
+  const noQ = shown.filter(g => !+g.q);
+  const [scores, when] = latestScores();
+  const tiles = DOMAINS.map(([k, l, c]) => {
+    const list = shown.filter(g => g.domain === k), sc = scores[k];
+    const avg = list.length ? list.reduce((a, g) => a + progress(g)[0], 0) / list.length : 0;
+    return `<div class="gl-be-dom${list.length ? '' : ' none'}" style="--dm:${c}"><div class="gl-be-dh"><b>${l}</b>${sc ? `<span class="gl-be-score" title="Life score ${when}">${sc}</span>` : ''}</div>
+      ${list.length ? `${list.map(g => `<a href="#/goals/g:${g.id}">${C.esc(g.title || 'Goal')}</a>`).join('')}<span class="gl-be-bar"><i style="width:${Math.round(avg * 100)}%"></i></span>` : '<span class="gl-be-none">No goal</span>'}</div>`;
+  }).join('');
+  const done = gs.filter(g => g.status === 'done').length, live = gs.filter(g => g.status === 'open' || !g.status).length;
+  return `<section class="gl-be"><div class="gl-be-head"><h2>${y} at a glance</h2><span class="muted small">${live} active · ${done} achieved${live + done < 7 ? ' · Hyatt suggests 7 to 12 a year' : live + done > 12 ? ' · more than 12 is a lot' : ''}</span></div>
+    <div class="gl-be-year">${[1, 2, 3, 4].map(col).join('')}</div>
+    ${noQ.length ? `<div class="gl-be-noq"><span class="muted small">Not in a quarter yet:</span> ${noQ.map(chip).join('')}</div>` : ''}
+    <div class="gl-be-head sub"><h3>Life domains</h3>${when ? `<span class="muted small">Life scores from ${when}</span>` : '<a class="small" href="#/goals/quarter">Score your life domains</a>'}</div>
+    <div class="gl-be-doms">${tiles}</div></section>`;
 }
 
 // ---------- the five steps of Best Year Ever, as a path on the Goals page ----------
