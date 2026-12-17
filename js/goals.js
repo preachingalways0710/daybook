@@ -145,6 +145,7 @@ export function view(r) {
   else if (id === 'week') body = weekView();
   else if (id === 'quarter') body = quarterView();
   else if (id === 'year') body = yearView();
+  else if (id === 'new') body = wizardView();
   else body = overview();
   return `<div class="view gl">${body}</div>`;
 }
@@ -156,17 +157,11 @@ function overview() {
   let h = `${back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Goals</h1>
     <span class="gl-year"><button class="icon-btn" data-gact="year" data-v="${y - 1}" aria-label="${y - 1}">${G.prev}</button><b>${y}</b><button class="icon-btn" data-gact="year" data-v="${y + 1}" aria-label="${y + 1}">${G.next}</button></span>
     <button class="btn-small" data-gact="new">+ New Goal</button></header>`;
-  // the three previews
-  const wk = previewWeek(), [py, pq] = previewQuarter();
-  const card = (href, title, sub, done) => `<a class="gl-rv${done ? ' done' : ''}" href="${href}"><b>${title}</b><span>${done ? `${G.check}Done` : sub}</span></a>`;
-  h += `<div class="gl-rvs">
-    ${card('#/goals/week', 'Weekly Preview', `For the week of ${fmt(wk)}`, reviewDone('W:' + wk))}
-    ${card('#/goals/quarter', 'Quarterly Preview', `Q${pq} ${py}`, reviewDone(`Q:${py}-${pq}`))}
-    ${card('#/goals/year', `Look back at ${y - 1}`, 'Before you set goals', reviewDone('Y:' + (y - 1)))}</div>`;
+  h += journey(y, live);
   if (!gs.length) {
     return h + `<div class="gl-intro"><p><b>Your best year starts here.</b> Look back at ${y - 1} first, then write 7 to 12 goals for ${y} across the parts of your life. Keep no more than three in focus each quarter.</p>
       <p class="muted small">Write each one SMARTER: specific, measurable, actionable, risky, time-keyed, exciting and relevant. Then give it your reasons why and a first next step.</p>
-      <button class="btn primary" data-gact="new">Write your first goal</button> <a class="btn" href="#/goals/year">Look back at ${y - 1}</a></div>`;
+      <a class="btn primary" href="#/goals/year">Start with step 1</a> <button class="btn" data-gact="new">Write a goal now</button></div>`;
   }
   // life domain balance
   const used = new Set(live.map(g => g.domain));
@@ -334,13 +329,133 @@ function yearView() {
   return h;
 }
 
-// ---------- actions ----------
-function newGoal(y = curYear(), q = 0) {
-  const g = S.create('goal', { kind: 'year', week: '', title: '', year: +y, gtype: 'achieve', domain: '', q: +q || 0, due: '', target: 0, current: 0, unit: '',
-    start: S.today(), freq: 'daily', trigger: '', streak: 0, checks: [], why: ['', '', ''], reward: '', share: '', ifthen: '', smarter: {}, projectId: null, status: 'open', doneAt: null, done: false });
-  C.go('#/goals/g:' + g.id);
-  setTimeout(() => $('.gl-h1')?.focus(), 60);
+// ---------- the five steps of Best Year Ever, as a path on the Goals page ----------
+function journey(y, live) {
+  const yr = review('Y:' + (y - 1)), a = yr?.answers || {};
+  const wk = previewWeek(), [py, pq] = previewQuarter();
+  const noWhy = live.filter(g => !(g.why || []).some(w => w && w.trim()));
+  const steps = [
+    ['Believe the possibility', 'Trade a limiting belief for a liberating truth', '#/goals/year', !!(a.belief && a.truth)],
+    ['Complete the past', `Look back at ${y - 1} and learn from it`, '#/goals/year', !!yr?.done],
+    ['Design your future', live.length ? `${live.length} goal${live.length === 1 ? '' : 's'} · aim for 7 to 12` : 'Write SMARTER goals', null, live.length >= 7],
+    ['Find your why', noWhy.length ? `${noWhy.length} goal${noWhy.length === 1 ? '' : 's'} without reasons` : 'Reasons for every goal', noWhy[0] ? '#/goals/g:' + noWhy[0].id : null, live.length > 0 && !noWhy.length],
+    ['Make it happen', reviewDone('W:' + wk) ? 'Weekly Preview done' : `Weekly Preview for ${fmt(wk)}`, '#/goals/week', reviewDone('W:' + wk)],
+  ];
+  const cur = steps.findIndex(s => !s[3]);
+  return `<ol class="gl-path">${steps.map(([t, sub, href, done], i) => {
+    const inner = `<span class="gl-path-n">${done ? G.check : i + 1}</span><span class="gl-path-t"><b>${t}</b><span>${C.esc(sub)}</span></span>`;
+    const cls = `gl-path-s${done ? ' done' : ''}${i === cur ? ' cur' : ''}`;
+    return `<li>${href ? `<a class="${cls}" href="${href}">${inner}</a>` : `<button class="${cls}" data-gact="new">${inner}</button>`}</li>`;
+  }).join('')}</ol>
+  <div class="gl-rvlinks"><a href="#/goals/week">Weekly Preview</a><a href="#/goals/quarter">Quarterly Preview · Q${pq} ${py}</a><a href="#/goals/year">Look back at ${y - 1}</a></div>`;
 }
+
+// ---------- New Goal: a guided walk through Hyatt's goal-setting, one question at a time ----------
+const DOMAIN_HINT = { spiritual: 'Your walk with God', intellectual: 'Learning, reading, growing', emotional: 'Inner health, peace', physical: 'Health, fitness, sleep', marital: 'Your marriage',
+  parental: 'Your children', social: 'Friends, community', vocational: 'Ministry, work', avocational: 'Hobbies, rest, fun', financial: 'Giving, saving, debt' };
+const WZ_STEPS = ['Life domain', 'Kind of goal', 'Write it', 'Time-key it', 'Stretch check', 'Your why', 'First step', 'Celebrate'];
+let wiz = null;
+function wizStart(y = curYear(), q = 0, nav = true) {
+  wiz = { step: 0, year: +y, q: +q || 0, domain: '', gtype: '', title: '', due: '', target: '', unit: '', start: S.today(), freq: 'daily', trigger: '', streak: '', smarter: {}, why: ['', '', ''], stepTitle: '', stepWhen: 'today', reward: '', share: '' };
+  if (nav) C.go('#/goals/new');
+}
+const coach = d => {
+  const sm = smarterOf({ ...d, target: +d.target, gtype: d.gtype });
+  const tips = [['S', 'Specific', 'Say exactly what. “Read 24 books”, not “read more”.'], ['M', 'Measurable', d.gtype === 'habit' ? 'A habit counts itself: how often you do it.' : 'Put a number in it, so you’ll know when it’s done.'], ['A', 'Actionable', 'Start with a doing verb: run, write, read, save. Not “be” or “have”.']];
+  return tips.map(([k, n, tip]) => `<div class="wz-tip${sm[k] ? ' ok' : ''}"><span class="wz-tick">${sm[k] ? G.check : k}</span><span><b>${n}</b> ${tip}</span></div>`).join('');
+};
+function wizardView() {
+  if (!wiz) wizStart(curYear(), 0, false);
+  const d = wiz, e = C.esc, n = d.step, habit = d.gtype === 'habit';
+  const dm = dom(d.domain);
+  let body = '', can = true;
+  switch (n) {
+    case 0:
+      body = `<h2 class="wz-q">Which part of your life is this goal for?</h2><p class="wz-sub">Hyatt’s life domains. Spreading goals across them keeps one area from crowding out the rest.</p>
+        <div class="wz-cards dom">${DOMAINS.map(([k, l, c]) => `<button class="wz-card${d.domain === k ? ' on' : ''}" style="--dm:${c}" data-wact="set" data-f="domain" data-v="${k}" data-next="1"><b>${l}</b><span>${DOMAIN_HINT[k]}</span></button>`).join('')}</div>`;
+      can = !!d.domain; break;
+    case 1:
+      body = `<h2 class="wz-q">What kind of goal is it?</h2><p class="wz-sub">Some goals are a finish line. Others are something you keep doing until it sticks.</p>
+        <div class="wz-cards two">
+          <button class="wz-card big${d.gtype === 'achieve' ? ' on' : ''}" data-wact="set" data-f="gtype" data-v="achieve" data-next="1"><span class="wz-ic">${G.achieve}</span><b>Achievement</b><span>A one-time result with a deadline.</span><i>Read 24 books by December 31 · Pay off the car by June 30</i></button>
+          <button class="wz-card big${habit ? ' on' : ''}" data-wact="set" data-f="gtype" data-v="habit" data-next="1"><span class="wz-ic">${G.habit}</span><b>Habit</b><span>A repeated action, kept up until it’s part of you.</span><i>Read the Bible every morning · Date night every Friday</i></button></div>`;
+      can = !!d.gtype; break;
+    case 2:
+      body = `<h2 class="wz-q">Write your goal.</h2><p class="wz-sub">One sentence. Make it <b>SMARTER</b>: specific, measurable, actionable, risky, time-keyed, exciting and relevant. Daybook checks the first three as you type.</p>
+        <textarea class="wz-title" data-wz="title" rows="2" placeholder="${habit ? 'e.g. Run 3 mornings a week before breakfast' : 'e.g. Read 24 books by December 31'}">${e(d.title)}</textarea>
+        <div class="wz-coach">${coach(d)}</div>`;
+      can = !!d.title.trim(); break;
+    case 3:
+      if (habit) body = `<h2 class="wz-q">When will you do it?</h2><p class="wz-sub">A habit is time-keyed four ways: when it starts, how often, what triggers it, and how long a streak until it sticks.</p>
+        <div class="wz-form">
+          <label><span>Start</span><input type="date" data-wz="start" value="${e(d.start)}"></label>
+          <label><span>How often</span><div class="seg">${Object.entries(FREQ).map(([k, l]) => `<button class="${d.freq === k ? 'on' : ''}" data-wact="set" data-f="freq" data-v="${k}">${l}</button>`).join('')}</div></label>
+          <label class="wide"><span>Trigger: right after…</span><input data-wz="trigger" value="${e(d.trigger)}" placeholder="my morning coffee"></label>
+          <label><span>Streak target</span><input type="number" min="1" data-wz="streak" value="${e(d.streak)}" placeholder="${d.freq === 'weekly' ? '12' : '70'}"><small>${d.freq === 'weekly' ? 'weeks in a row' : 'times in a row. About 66 days makes a habit, so 70 is a good target.'}</small></label></div>`;
+      else {
+        const qe = [1, 2, 3, 4].map(q => S.iso(new Date(d.year, q * 3, 0)));
+        body = `<h2 class="wz-q">By when?</h2><p class="wz-sub">A goal without a date is a wish. Pick a deadline, and a number to track if there is one.</p>
+          <div class="wz-form"><label class="wide"><span>Due</span><div class="seg">${qe.map((x, i) => `<button class="${d.due === x ? 'on' : ''}" data-wact="set" data-f="due" data-v="${x}">${i === 3 ? 'End of year' : 'End of Q' + (i + 1)}</button>`).join('')}<input type="date" data-wz="due" value="${e(d.due)}"></div></label>
+          <label><span>Number to reach (optional)</span><input type="number" min="0" step="any" data-wz="target" value="${e(d.target)}" placeholder="${(d.title.match(/\d+/) || [''])[0] || '24'}"></label>
+          <label><span>Of what</span><input data-wz="unit" value="${e(d.unit)}" placeholder="books, sermons, $…"></label></div>`;
+        can = !!d.due;
+      }
+      break;
+    case 4: {
+      const sm = smarterOf({ ...d, target: +d.target });
+      const qs = [['risky', 'Is it risky?', 'Does it stretch you into the discomfort zone, where you’re not sure you can do it? Not so far that it’s delusional.'],
+        ['exciting', 'Does it excite you?', 'Do you really want it, for yourself, not because someone expects it?'],
+        ['relevant', 'Is it relevant?', 'Does it fit this season of your life, your values and your other goals?']];
+      body = `<h2 class="wz-q">Is it the right goal?</h2><p class="wz-sub">The last three letters of SMARTER are questions only you can answer.</p>
+        <div class="wz-asks">${qs.map(([k, q, sub]) => `<button class="wz-ask${d.smarter[k] ? ' on' : ''}" data-wact="smarter" data-k="${k}"><span class="wz-tick">${d.smarter[k] ? G.check : ''}</span><span><b>${q}</b><span>${sub}</span></span></button>`).join('')}</div>
+        <div class="gl-smarter wz-sum">${SMARTER.map(([l, name], i) => `<span class="gl-sm auto${sm[SMARTER_KEYS[i]] ? ' on' : ''}">${l}<span>${name}</span></span>`).join('')}</div>
+        ${SMARTER_KEYS.every(k => sm[k]) ? '<p class="wz-good">That’s a SMARTER goal.</p>' : '<p class="muted small">Not every box needs a tick. If one is missing, you can go back and sharpen the wording.</p>'}`;
+      break;
+    }
+    case 5:
+      body = `<h2 class="wz-q">Why does this matter to you?</h2><p class="wz-sub">Your key motivations. Write your reasons, most important first. On hard days you’ll read these, not the goal.</p>
+        <div class="wz-why">${[0, 1, 2].map(i => `<label><span>${i + 1}</span><input data-wz="why" data-i="${i}" value="${e(d.why[i])}" placeholder="${['The biggest reason', 'Another reason', 'One more (optional)'][i]}"></label>`).join('')}</div>`;
+      can = !!d.why[0].trim(); break;
+    case 6: {
+      const counts = [1, 2, 3, 4].map(q => yearGoals(d.year).filter(g => +g.q === q && g.status !== 'done' && g.status !== 'dropped').length);
+      body = `<h2 class="wz-q">What’s the first step?</h2><p class="wz-sub">Don’t plan everything. What’s the easiest thing you can do next? Hyatt: schedule the action required today.</p>
+        <div class="wz-form"><label class="wide"><span>Next step</span><input data-wz="stepTitle" value="${e(d.stepTitle)}" placeholder="${habit ? 'e.g. Lay out running clothes tonight' : 'e.g. Pick the first 6 books'}"></label>
+        <label class="wide"><span>When</span><div class="seg">${[['today', 'Today'], ['tomorrow', 'Tomorrow'], ['', 'Inbox']].map(([k, l]) => `<button class="${d.stepWhen === k ? 'on' : ''}" data-wact="set" data-f="stepWhen" data-v="${k}">${l}</button>`).join('')}</div></label>
+        <label class="wide"><span>Which quarter will you focus on it?</span><div class="seg">${[1, 2, 3, 4].map(q => `<button class="${d.q === q ? 'on' : ''}" data-wact="set" data-f="q" data-v="${q}" data-num="1">Q${q}${counts[q - 1] ? ` <small>· ${counts[q - 1]}</small>` : ''}</button>`).join('')}</div>
+        <small>${d.q && counts[d.q - 1] >= 3 ? 'Q' + d.q + ' already has three goals. Hyatt suggests no more than three at a time.' : 'No more than three goals in focus each quarter.'}</small></label></div>`;
+      break;
+    }
+    case 7:
+      body = `<h2 class="wz-q">How will you celebrate?</h2><p class="wz-sub">Decide the reward now. And pick two or three people who will cheer you on, not a crowd.</p>
+        <div class="wz-form"><label class="wide"><span>When it’s done, I’ll…</span><input data-wz="reward" value="${e(d.reward)}" placeholder="go out for a special dinner"></label>
+        <label class="wide"><span>I’ll share it with…</span><input data-wz="share" value="${e(d.share)}" placeholder="two or three names"></label></div>
+        <div class="wz-review" style="--dm:${dm ? dm[2] : 'var(--gl)'}"><span class="gl-kicker">${e(dm ? dm[1] : '')} · ${habit ? 'Habit' : 'Achievement'}</span><b>${e(d.title)}</b>
+          <span class="muted small">${habit ? `${e(FREQ[d.freq])}${d.trigger ? ', after ' + e(d.trigger) : ''}` : `Due ${fmt(d.due, { month: 'long', day: 'numeric', year: 'numeric' })}`}${d.q ? ` · focus in Q${d.q}` : ''}</span>
+          ${d.why[0] ? `<span class="small">Because ${e(d.why[0])}</span>` : ''}</div>`;
+      break;
+  }
+  return `${back('#/goals', 'Goals')}<div class="wz" style="--dm:${dm ? dm[2] : 'var(--gl)'}">
+    <div class="wz-top"><span class="wz-count">Step ${n + 1} of ${WZ_STEPS.length} · ${WZ_STEPS[n]}</span><div class="wz-bar">${WZ_STEPS.map((_, i) => `<i class="${i < n ? 'done' : i === n ? 'cur' : ''}"></i>`).join('')}</div></div>
+    ${body}
+    <div class="wz-nav">${n ? `<button class="btn" data-wact="back">Back</button>` : `<a class="btn" href="#/goals">Cancel</a>`}<span class="flex"></span>
+      ${n === WZ_STEPS.length - 1 ? `<button class="btn primary" data-wact="finish">Save goal</button>` : `<button class="btn primary wz-next" data-wact="next"${can ? '' : ' disabled'}>Next</button>`}</div></div>`;
+}
+function wizCan() {
+  const d = wiz;
+  return [!!d.domain, !!d.gtype, !!d.title.trim(), d.gtype === 'habit' || !!d.due, true, !!d.why[0].trim(), true, true][d.step];
+}
+function wizFinish() {
+  const d = wiz, habit = d.gtype === 'habit';
+  const g = S.create('goal', { kind: 'year', week: '', title: d.title.trim(), year: d.year, gtype: d.gtype, domain: d.domain, q: d.q, due: habit ? '' : d.due,
+    target: +d.target || 0, current: 0, unit: d.unit.trim(), start: habit ? d.start : '', freq: d.freq, trigger: d.trigger.trim(), streak: habit ? (+d.streak || (d.freq === 'weekly' ? 12 : 70)) : 0,
+    checks: [], why: d.why.map(w => w.trim()), reward: d.reward.trim(), share: d.share.trim(), ifthen: '', smarter: d.smarter, projectId: null, status: 'open', doneAt: null, done: false });
+  if (d.stepTitle.trim()) addStep(g.id, d.stepTitle.trim(), d.stepWhen);
+  wiz = null;
+  C.go('#/goals/g:' + g.id);
+  C.toast('Goal set. Read your reasons often.');
+}
+
+// ---------- actions ----------
 function toggleCheck(id, day = null) {
   const g = S.get(id); if (!g) return;
   const t0 = S.today(); let c = [...(g.checks || [])];
@@ -364,12 +479,35 @@ function setBig(week, i, patch) {
 
 export function initGoals(ctx) {
   C = ctx;
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-wact]'); if (!b || !wiz) return;
+    ev.preventDefault();
+    const a = b.dataset.wact;
+    if (a === 'set') { wiz[b.dataset.f] = b.dataset.num ? +b.dataset.v : b.dataset.v; if (b.dataset.next && wizCan()) wiz.step++; }
+    else if (a === 'smarter') wiz.smarter = { ...wiz.smarter, [b.dataset.k]: !wiz.smarter[b.dataset.k] };
+    else if (a === 'back') wiz.step = Math.max(0, wiz.step - 1);
+    else if (a === 'next') { if (wizCan()) wiz.step++; }
+    else if (a === 'finish') { wizFinish(); return; }
+    C.render();
+    setTimeout(() => { const f = document.querySelector('.wz input:not([type=date]), .wz textarea'); if (f && !f.value && !matchMedia('(pointer: coarse)').matches) f.focus(); }, 30);
+  });
+  document.addEventListener('input', ev => {
+    const el = ev.target, f = el.dataset?.wz; if (!f || !wiz) return;
+    if (f === 'why') wiz.why[+el.dataset.i] = el.value; else wiz[f] = el.value;
+    const c = document.querySelector('.wz-coach'); if (c) c.innerHTML = coach(wiz);
+    const nx = document.querySelector('.wz-next'); if (nx) nx.disabled = !wizCan();
+  });
+  document.addEventListener('keydown', ev => {
+    if (!wiz || ev.key !== 'Enter' || !ev.target.dataset?.wz || ev.isComposing) return;
+    if (ev.target.tagName === 'TEXTAREA' && ev.shiftKey) return;
+    ev.preventDefault(); if (wizCan()) { if (wiz.step === WZ_STEPS.length - 1) wizFinish(); else { wiz.step++; C.render(); } }
+  });
   document.addEventListener('click', async ev => {
     const b = ev.target.closest('[data-gact]'); if (!b) return;
     const id = b.dataset.id, g = id && S.get(id), cur = () => S.get(location.hash.match(/g:([^/?]+)/)?.[1] || '');
     switch (b.dataset.gact) {
       case 'year': viewYear = +b.dataset.v; C.render(); break;
-      case 'new': newGoal(b.dataset.y || curYear(), b.dataset.q || 0); break;
+      case 'new': wizStart(b.dataset.y || curYear(), b.dataset.q || 0); break;
       case 'type': { const x = cur(); if (x) S.update(x.id, { gtype: b.dataset.v, ...(b.dataset.v === 'habit' && !x.start ? { start: S.today() } : {}) }); break; }
       case 'smarter': { const x = cur(); if (x) S.update(x.id, { smarter: { ...(x.smarter || {}), [b.dataset.k]: !(x.smarter || {})[b.dataset.k] } }); break; }
       case 'check': ev.preventDefault(); toggleCheck(id); break;
