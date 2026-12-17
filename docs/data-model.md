@@ -30,6 +30,9 @@ Notes live in their own folders (`folder` records: `title`), not in the task pro
 
 Private to its owner (no project scope on the server). Photos are `attachment` records with `entryId` instead of `taskId`; they are deleted when their entry is.
 
+## Prayer (`prayerlist`, `prayer`, Prayer add-on)
+`prayerlist`: `title, perDay` (how many of its subjects come up each day). `prayer`: `listId, title, notes, every ('rotate'|'daily'|'weekday'|'monthly'), dow, dom, lastPrayed, count, answered, answeredAt, answer`. Private to the owner. Today's cards are worked out from these (see js/prayer.js `session()`), so every device shows the same ones.
+
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)
 
