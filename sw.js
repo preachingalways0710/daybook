@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached, so Daybook opens with no internet.
 // Bump VERSION whenever any file below changes so devices pick up the update.
-const VERSION = 'daybook-1.38.0';
+const VERSION = 'daybook-1.38.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/notes.js', 'js/noteeditor.js', 'js/calendar.js', 'js/sync.js', 'js/team.js', 'js/focus.js', 'js/organize.js', 'js/feeds.js', 'js/journal.js', 'js/prayer.js', 'js/polish.js', 'js/config.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -36,7 +36,8 @@ self.addEventListener('fetch', e => {
 // App icon badge: +1 for each notification; the app sets the real count when opened.
 async function bumpBadge() {
   try {
-    const c = await caches.open('daybook-badge'), r = await c.match('badge');
+    const c = await caches.open('daybook-badge'), r = await c.match('badge'), m = await c.match('mode');
+    if (m && (await m.text()) !== 'activity') return;   // Today / Due counts are set by the app
     const n = (r ? +(await r.text()) || 0 : 0) + 1;
     await c.put('badge', new Response(String(n)));
     if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
