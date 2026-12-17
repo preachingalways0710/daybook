@@ -9,11 +9,15 @@ function mailin_cfg(PDO $db): ?array { $j = setting($db, 'mail_in'); $c = $j ? j
 function mailin_open(string $host, string $user, string $pass) {
   return @imap_open('{' . $host . ':993/imap/ssl}INBOX', $user, $pass, 0, 1, ['DISABLE_AUTHENTICATOR' => 'GSSAPI']);
 }
+function mailin_note(PDO $db, string $addr, string $result): void {
+  $db->prepare('REPLACE INTO #__settings (name, value) VALUES (?, ?)')->execute(['mail_in_try', json_encode(['at' => gmdate('c'), 'address' => $addr, 'result' => $result])]);
+}
 function mailin_api(PDO $db, array $u, array $in): array {
   $cfg = mailin_cfg($db); $owner = is_admin($db, $u);
   if (($in['do'] ?? '') === 'save') {
     if (!$owner) fail(403, 'Only the owner can set this up');
     $addr = strtolower(trim((string)($in['address'] ?? '')));
+    if ($addr === '' && ($in['password'] ?? '') !== '') fail(400, 'Enter the mailbox address too, like daybook@brazilministry.com');
     if ($addr === '') { $db->prepare('DELETE FROM #__settings WHERE name = ?')->execute(['mail_in']); return ['address' => '', 'owner' => true]; }
     if (!filter_var($addr, FILTER_VALIDATE_EMAIL)) fail(400, 'Enter the mailbox address, like daybook@brazilministry.com');
     $pass = (string)($in['password'] ?? '');
@@ -22,8 +26,13 @@ function mailin_api(PDO $db, array $u, array $in): array {
     $host = preg_replace('/[^a-z0-9.-]/i', '', (string)($in['host'] ?? '')) ?: 'imap.hostinger.com';
     if (!function_exists('imap_open')) fail(500, 'This server cannot read email (no IMAP)');
     $m = mailin_open($host, $addr, $pass);
-    if (!$m) { $e = imap_last_error() ?: 'unknown error'; imap_errors(); fail(400, 'Could not sign in to that mailbox: ' . $e); }
+    if (!$m) {
+      $e = imap_last_error() ?: 'unknown error'; imap_errors();
+      mailin_note($db, $addr, $e);   // so a failed try can be looked up later (never the password)
+      fail(400, stripos($e, 'auth') !== false ? 'The mailbox password was not accepted. Copy it again from Hostinger › Emails and paste it here.' : 'Could not sign in to that mailbox: ' . $e);
+    }
     imap_close($m); imap_errors(); imap_alerts();
+    mailin_note($db, $addr, 'ok');
     $db->prepare('REPLACE INTO #__settings (name, value) VALUES (?, ?)')->execute(['mail_in', json_encode(['address' => $addr, 'password' => $pass, 'host' => $host])]);
     return ['address' => $addr, 'owner' => true, 'ok' => true];
   }

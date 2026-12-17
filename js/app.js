@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.35.0';
+export const APP_VERSION = '1.35.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -597,6 +597,7 @@ function mailCard() {
     <h2>Email to Inbox</h2>
     <p>Send or forward an email to <b>${esc(M.address)}</b> from <b>${me}</b>. The subject becomes a to-do in your Inbox and the message goes in its notes, usually within a minute.</p>
     <div class="row"><button type="button" class="btn" data-act="copy" data-text="${esc(M.address)}">Copy address</button>${M.owner ? '<button type="button" class="btn" data-act="mail-edit">Change</button>' : ''}</div>
+    ${M.msg ? `<p class="mail-status good" role="status">${esc(M.msg)}</p>` : ''}
     <p class="muted small">Only emails from a Daybook account's own address are accepted. Anything else is deleted.</p>
   </section>`;
   if (!M.owner) return '';
@@ -608,9 +609,10 @@ function mailCard() {
       <li>Enter that address and password here. Daybook checks it every minute.</li>
     </ol>
     <form data-act="mail-save">
-      <div class="row"><input name="address" type="email" placeholder="daybook@brazilministry.com" value="${esc(M.address || '')}" aria-label="Mailbox address"></div>
+      <div class="row"><input name="address" type="email" required placeholder="Mailbox address" value="${esc(M.address || 'daybook@brazilministry.com')}" aria-label="Mailbox address"></div>
       <div class="row"><input name="password" type="password" autocomplete="new-password" placeholder="${M.address ? 'Password (leave empty to keep it)' : 'Mailbox password'}" aria-label="Mailbox password"></div>
       <div class="row"><button class="btn">Save</button>${M.editing ? '<button type="button" class="btn" data-act="mail-cancel">Cancel</button>' : ''}</div>
+      <p class="mail-status" role="status"></p>
     </form>
     <p class="muted small">The password is kept on your server only, so it can read that mailbox.</p>
   </section>`;
@@ -618,11 +620,15 @@ function mailCard() {
 async function loadMail(body, btn) {
   if (mailLoading && !body) return; mailLoading = true;
   if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
-  try { mailCache = await Y.pushApi('mailin', body); if (body) toast(mailCache.address ? 'Email to Inbox is on' : 'Email to Inbox is off'); }
+  try { mailCache = await Y.pushApi('mailin', body); if (body) { mailCache.msg = mailCache.address ? 'Saved. Email to Inbox is on.' : 'Email to Inbox is off.'; toast(mailCache.msg); } }
   catch (err) {
     if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
     mailLoading = false;
-    if (body) toast(err.message);
+    if (body) {   // keep the message on the card, a toast is too easy to miss
+      toast(err.message);
+      const st = btn?.closest('section')?.querySelector('.mail-status');
+      if (st) { st.textContent = err.message.match(/fetch|network/i) ? 'No connection to the server. Try again when you are online.' : err.message; st.className = 'mail-status bad'; }
+    }
     return;   // offline: don't re-render, or Settings would retry in a loop
   }
   mailLoading = false;
