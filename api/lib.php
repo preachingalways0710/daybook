@@ -279,6 +279,28 @@ function members(PDO $db, array $u, string $project): array {
   return ['members' => $st->fetchAll(PDO::FETCH_COLUMN)];
 }
 
+// ---------- display names ("Mike" instead of the email), used for @mentions and alerts ----------
+function names_table(PDO $db): void {
+  static $done = false; if ($done) return; $done = true;
+  $db->exec('CREATE TABLE IF NOT EXISTS #__names (email VARCHAR(190) NOT NULL PRIMARY KEY, name VARCHAR(60) NOT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+}
+function names_for(PDO $db, array $emails): array {
+  $emails = array_values(array_unique(array_filter($emails))); if (!$emails) return [];
+  names_table($db);
+  $st = $db->prepare('SELECT email, name FROM #__names WHERE email IN (' . implode(',', array_fill(0, count($emails), '?')) . ')');
+  $st->execute($emails);
+  $out = []; foreach ($st->fetchAll() as $r) $out[$r['email']] = $r['name'];
+  return $out;
+}
+function set_name(PDO $db, array $u, array $in): array {
+  $name = trim(preg_replace('/\s+/u', ' ', (string)($in['name'] ?? '')));
+  if (mb_strlen($name) > 60) $name = mb_substr($name, 0, 60);
+  names_table($db);
+  if ($name === '') $db->prepare('DELETE FROM #__names WHERE email = ?')->execute([$u['email']]);
+  else $db->prepare('REPLACE INTO #__names (email, name) VALUES (?, ?)')->execute([$u['email'], $name]);
+  return ['ok' => true, 'name' => $name];
+}
+
 // Every shared project this user can see, with everyone in it (owner first).
 function shared(PDO $db, array $u): array {
   $st = $db->prepare(
@@ -293,7 +315,8 @@ function shared(PDO $db, array $u): array {
     $out[$row['project_id']] ??= [$row['owner']];
     if (!in_array($row['email'], $out[$row['project_id']], true)) $out[$row['project_id']][] = $row['email'];
   }
-  return ['projects' => (object)$out];
+  $emails = [$u['email']]; foreach ($out as $list) $emails = array_merge($emails, $list);
+  return ['projects' => (object)$out, 'names' => (object)names_for($db, $emails)];
 }
 
 function share(PDO $db, array $u, string $project, string $email): array {

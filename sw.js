@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached, so Daybook opens with no internet.
 // Bump VERSION whenever any file below changes so devices pick up the update.
-const VERSION = 'daybook-1.27.0';
+const VERSION = 'daybook-1.28.0';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/notes.js', 'js/noteeditor.js', 'js/calendar.js', 'js/sync.js', 'js/team.js', 'js/focus.js', 'js/organize.js', 'js/feeds.js', 'js/polish.js', 'js/config.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== 'daybook-badge').map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Open instantly: try the network, but if it has not answered in 1.2 s use the
@@ -33,12 +33,21 @@ self.addEventListener('fetch', e => {
   }));
 });
 
+// App icon badge: +1 for each notification; the app sets the real count when opened.
+async function bumpBadge() {
+  try {
+    const c = await caches.open('daybook-badge'), r = await c.match('badge');
+    const n = (r ? +(await r.text()) || 0 : 0) + 1;
+    await c.put('badge', new Response(String(n)));
+    if (self.navigator.setAppBadge) await self.navigator.setAppBadge(n);
+  } catch {}
+}
 // Push notifications (shared-list alerts, reminders): see api/webpush.php.
 self.addEventListener('push', e => {
   let m = {}; try { m = e.data ? e.data.json() : {}; } catch { m = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(m.title || 'Daybook', {
+  e.waitUntil(Promise.all([self.registration.showNotification(m.title || 'Daybook', {
     body: m.body || '', tag: m.tag || undefined, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: m.url || '#/today' },
-  }));
+  }), bumpBadge()]));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

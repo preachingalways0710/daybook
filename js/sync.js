@@ -182,10 +182,23 @@ let shared = {};
 try { shared = JSON.parse(localStorage.getItem('daybook-shared') || '{}'); } catch {}
 export const people = projectId => shared[projectId] || [];
 export const isShared = projectId => !!projectId && people(projectId).length > 1;
+// Display names people chose ("Mike"), by email: for @mentions, Waiting On and alerts.
+let names = {};
+try { names = JSON.parse(localStorage.getItem('daybook-names') || '{}'); } catch {}
+export const nameFor = email => names[email] || '';
+export const knownPeople = () => [...new Set(Object.values(shared).flat())];
+export async function setName(name) {
+  const r = await api('name', { body: { name } });
+  const u = user(); if (u) { names = { ...names, [u.email]: r.name }; if (!r.name) delete names[u.email]; localStorage.setItem('daybook-names', JSON.stringify(names)); }
+  setStatus({});
+  return r.name;
+}
 async function refreshShared() {
-  const next = (await api('shared')).projects || {};
-  if (JSON.stringify(next) !== JSON.stringify(shared)) {
+  const res = await api('shared');
+  const next = res.projects || {}, nextNames = res.names || {};
+  if (JSON.stringify(next) !== JSON.stringify(shared) || JSON.stringify(nextNames) !== JSON.stringify(names)) {
     shared = next; localStorage.setItem('daybook-shared', JSON.stringify(shared));
+    names = nextNames; localStorage.setItem('daybook-names', JSON.stringify(names));
     setStatus({});   // re-render
   }
 }

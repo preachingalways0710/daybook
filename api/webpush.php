@@ -160,6 +160,11 @@ function note_change(array $u, ?object $before, object $after): void {
   if ($type === 'task' && !empty($after->projectId) && empty($after->deleted) && !empty($after->assignee) && ($before->assignee ?? null) !== $after->assignee)
     $GLOBALS['daybook_direct'][] = ['to' => (string)$after->assignee, 'by' => $u, 'project' => (string)$after->projectId, 'task' => (string)$after->id,
       'kind' => 'assigned', 'text' => display_name($u['email']) . ' assigned you “' . ((string)($after->title ?? '') ?: 'a to-do') . '”'];
+  $wFor = is_object($after->waitingOn ?? null) ? (string)($after->waitingOn->email ?? '') : '';
+  $wWas = is_object($before->waitingOn ?? null) ? (string)($before->waitingOn->email ?? '') : '';
+  if ($type === 'task' && !empty($after->projectId) && empty($after->deleted) && $wFor !== '' && $wFor !== $wWas)
+    $GLOBALS['daybook_direct'][] = ['to' => $wFor, 'by' => $u, 'project' => (string)$after->projectId, 'task' => (string)$after->id,
+      'kind' => 'waiting', 'text' => display_name($u['email']) . ' is waiting on you: “' . ((string)($after->title ?? '') ?: 'a to-do') . '”'];
   if (($after->type ?? '') !== 'task' || empty($after->projectId) || !empty($after->deleted)) return;
   $kind = null;
   if (!$before) $kind = 'added';
@@ -168,7 +173,10 @@ function note_change(array $u, ?object $before, object $after): void {
   if (!$kind) return;
   $GLOBALS['daybook_changes'][] = ['by' => $u, 'kind' => $kind, 'project' => (string)$after->projectId, 'title' => (string)($after->title ?? '')];
 }
-function display_name(string $email): string { return ucfirst(preg_replace('/[._+-].*$/', '', explode('@', $email)[0])); }
+function display_name(string $email): string {
+  try { $n = names_for($GLOBALS['daybook_db'], [$email])[$email] ?? ''; if ($n !== '') return explode(' ', $n)[0]; } catch (Throwable $e) {}
+  return ucfirst(preg_replace('/[._+-].*$/', '', explode('@', $email)[0]));
+}
 
 function send_shared_alerts(PDO $db): void {
   $changes = $GLOBALS['daybook_changes']; if (!$changes) return;
