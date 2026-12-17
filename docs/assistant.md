@@ -17,6 +17,9 @@ Changes are written with `push_records()` and per-field clocks (device id `serve
 5. A Daybook page opens: enter your Daybook email and password, tap **Allow**.
 6. In a chat, the **+** button › Connectors shows Daybook switched on. It also works in the Claude iPhone app and in Duet, which use the same connectors.
 
+## Prompts: Morning brief and Ramble (v1.25.1)
+`api/mcp.php` offers two MCP prompts (Claude's **+** menu › Daybook): `morning_brief` (today + overdue, next-7 deadlines, waiting on > a week, inbox count, a suggested top 3; changes nothing) and `ramble` (optional `text`; turns a messy EN/PT brain-dump into to-dos, shows the list, adds with `add_task` after a yes). Mike chose this over an AI key in the app (Dec 16).
+
 ## Apple Shortcut: Siri and Reminders → Inbox
 `POST https://todo.brazilministry.com/api/index.php?a=capture` with `Authorization: Bearer <token>` and JSON `{"title": "...", "notes": "...", "when": "YYYY-MM-DD"}` adds a to-do to the Inbox. Make the token in Settings › Connect an assistant › New token.
 

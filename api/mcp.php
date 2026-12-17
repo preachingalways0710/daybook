@@ -50,11 +50,18 @@ function handle(PDO $db, array $u, array $cfg, array $m): ?array {
       $v = (string)($p['protocolVersion'] ?? PROTOCOL);
       return $ok([
         'protocolVersion' => in_array($v, ['2024-11-05', '2025-03-26', '2025-06-18'], true) ? $v : PROTOCOL,
-        'capabilities' => ['tools' => (object)[]],
+        'capabilities' => ['tools' => (object)[], 'prompts' => (object)[]],
         'serverInfo' => ['name' => 'daybook', 'title' => 'Daybook', 'version' => '1.0.0'],
         'instructions' => "Daybook is Mike's Things-style task and notes app. Lists: inbox, today, upcoming, anytime, someday, waiting, logbook. Dates are YYYY-MM-DD in Mike's time zone; today is " . today_iso($cfg) . ". Ask before deleting or bulk-changing many items.",
       ]);
     case 'ping': return $ok((object)[]);
+    case 'prompts/list': return $ok(['prompts' => array_map(fn($x) => array_diff_key($x, ['text' => 1]), prompts($cfg))]);
+    case 'prompts/get':
+      foreach (prompts($cfg) as $pr) if ($pr['name'] === ($p['name'] ?? '')) {
+        $text = str_replace('{text}', trim((string)($p['arguments']['text'] ?? '')) ?: '(I will type or paste it next.)', $pr['text']);
+        return $ok(['description' => $pr['description'], 'messages' => [['role' => 'user', 'content' => ['type' => 'text', 'text' => $text]]]]);
+      }
+      return ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => -32602, 'message' => 'Unknown prompt']];
     case 'tools/list': return $ok(['tools' => tools()]);
     case 'tools/call':
       $name = (string)($p['name'] ?? ''); $args = is_array($p['arguments'] ?? null) ? $p['arguments'] : [];
@@ -66,6 +73,23 @@ function handle(PDO $db, array $u, array $cfg, array $m): ?array {
       }
     default: return ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => -32601, 'message' => "Unknown method $method"]];
   }
+}
+
+// ---------- prompts (Claude's + menu / slash commands) ----------
+// Morning brief and Ramble run in Claude or Duet, using the tools below: no AI key in the app.
+function prompts(array $cfg): array {
+  $today = today_iso($cfg);
+  return [
+    ['name' => 'morning_brief', 'title' => 'Morning brief', 'description' => "Today's plan from Daybook: what's due, what's late, top 3.",
+     'text' => "Give me my Daybook morning brief for today, $today. Use the Daybook tools:\n"
+       . "1. list_tasks list=today (it includes anything overdue).\n2. list_tasks list=next7 for deadlines coming up.\n3. list_tasks list=waiting, and point out anything waiting more than a week.\n4. list_tasks list=inbox, just the count.\n"
+       . "Then suggest my top 3 for today, one short line each on why. Keep the whole brief short and easy to skim. Don't change anything until I say so. Answer in the language I write in."],
+    ['name' => 'ramble', 'title' => 'Ramble to to-dos', 'description' => 'Dump what is on your mind (English or Portuguese); Claude turns it into Daybook to-dos.',
+     'arguments' => [['name' => 'text', 'description' => 'Everything on your mind, as messy as you like', 'required' => false]],
+     'text' => "Here is a ramble of things on my mind, in English or Portuguese:\n\n{text}\n\n"
+       . "Turn it into Daybook to-dos: one per real action, short titles in the language I used, extra detail in notes. Today is $today: add when/deadline only where I mentioned a time (\"sexta\", \"next week\", \"by the 20th\"). "
+       . "Check list_projects and put a to-do in a project or area only when it clearly fits. Show me the list first; after I say yes, add them with add_task. Leave anything unclear in the Inbox."],
+  ];
 }
 
 // ---------- tool list ----------
