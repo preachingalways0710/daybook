@@ -10,10 +10,11 @@ import * as Feeds from './feeds.js';
 import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 import * as Cal from './calendar.js';
+import * as Jr from './journal.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.36.0';
+export const APP_VERSION = '1.37.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -113,6 +114,7 @@ const state = {
   noteSel: null,          // keyboard-selected note in a notes list
   lastTasks: '#/today',   // where the Tasks switch returns to
   lastNotes: '#/notes',
+  lastJournal: '#/journal',
 };
 const NOTE_ROUTES = ['notes', 'note'];
 
@@ -123,6 +125,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['notes', 'Notes', true, 'Tabs'],
   ['calendar', 'Calendar', true, 'Tabs'],
   ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
+  ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
@@ -308,9 +311,10 @@ function render() {
   if (NOTE_ROUTES.includes(rn)) { state.mode = 'notes'; state.lastNotes = location.hash; }
   else if (rn === 'timer') state.mode = 'timer';
   else if (rn === 'calendar') state.mode = 'calendar';
+  else if (Jr.ROUTES.includes(rn)) { state.mode = 'journal'; state.lastJournal = location.hash; }
   else if (rn !== 'home' && rn !== 'settings') { state.mode = 'tasks'; state.lastTasks = location.hash; }
-  if (rn === 'home' && narrow && (state.mode === 'timer' || state.mode === 'calendar')) state.mode = 'tasks';   // phone lists screen shows the task lists
-  if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : state.mode === 'calendar' ? { name: 'calendar', id: null } : { name: 'today', id: null };
+  if (rn === 'home' && narrow && (state.mode === 'timer' || state.mode === 'calendar' || state.mode === 'journal')) state.mode = 'tasks';   // phone lists screen shows the task lists
+  if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : state.mode === 'calendar' ? { name: 'calendar', id: null } : state.mode === 'journal' ? { name: 'journal', id: null } : { name: 'today', id: null };
   $('#app').classList.toggle('on-home', state.route.name === 'home');
   renderSidebar();
   renderMain();
@@ -332,7 +336,9 @@ function renderSidebar() {
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     ${feat('notes') ? `<button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>` : ''}
-    ${feat('calendar') ? `<button role="tab" data-act="mode" data-mode="calendar" aria-selected="${state.mode === 'calendar'}" title="Calendar (G then C)">Calendar</button>` : ''}</div>`.replace(/^<div class="mode-switch"[\s\S]*$/, s => feat('notes') || feat('calendar') ? s : '');
+    ${feat('calendar') ? `<button role="tab" data-act="mode" data-mode="calendar" aria-selected="${state.mode === 'calendar'}" title="Calendar (G then C)">Calendar</button>` : ''}
+    ${feat('journal') ? `<button role="tab" data-act="mode" data-mode="journal" aria-selected="${state.mode === 'journal'}" title="Journal">Journal</button>` : ''}</div>`.replace(/^<div class="mode-switch"[\s\S]*$/, s => feat('notes') || feat('calendar') || feat('journal') ? s : '').replace('<div class="mode-switch"', `<div class="mode-switch${[feat('notes'), feat('calendar'), feat('journal')].filter(Boolean).length > 2 ? ' four' : ''}"`);
+  if (state.mode === 'journal') { $('#sidebar').innerHTML = Jr.sidebar({ route: state.route, esc, navItem, brand, switcher }) + sideFoot(); return; }
   if (state.mode === 'notes') {
     $('#sidebar').innerHTML = N.sidebar({ route: state.route, esc, navItem, I, pie, brand, switcher }) + sideFoot();
     return;
@@ -791,9 +797,9 @@ function syncLine() {
   return `<a href="#/settings" id="sync-line" class="sync-line ${cls}" role="status" title="${esc(syncText())}"><i></i>${esc(text)}</a>`;
 }
 function sideFoot() {
-  const notes = state.mode === 'notes';
+  const notes = state.mode === 'notes', jr = state.mode === 'journal';
   return `<div class="flex"></div>${syncLine()}<div class="nav-foot">
-    <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
+    ${jr ? `<button class="btn-ghost" data-jact="new" title="New entry (N)">${I.plus}<span>New Entry</span></button>` : `<button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>`}
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
     ${feat('timer') ? '' : '<!--'}<button class="btn-ghost icon-only timer-btn${state.mode === 'timer' ? ' on' : ''}" id="timer-tab" data-act="mode" data-mode="timer" aria-label="Focus timer" title="Focus timer (F)">${F.tabLabel()}</button>${feat('timer') ? '' : '-->'}
   </div>`;
@@ -1047,6 +1053,7 @@ function renderMainNow() {
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
+  if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -1276,8 +1283,8 @@ function turnIntoNote(tid) {
 function switchMode(mode) {
   if (mode === state.mode && !matchMedia(PHONE_MQ).matches) return;
   state.mode = mode;
-  if (mode !== 'timer' && mode !== 'calendar' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
-  go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'notes' ? state.lastNotes : state.lastTasks);
+  if (mode !== 'timer' && mode !== 'calendar' && mode !== 'journal' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
+  go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'journal' ? (matchMedia(PHONE_MQ).matches ? '#/journal' : state.lastJournal) : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
 function settingsView() {
@@ -1927,6 +1934,7 @@ async function uploadPending() {
 // Attachments follow their to-do: same project (so sharing works), and gone when it is deleted.
 function sweepAttachments() {
   for (const a of S.list('attachment')) {
+    if (a.entryId) { if (!S.get(a.entryId)) S.update(a.id, { deleted: true }); continue; }   // journal photos follow their entry
     const t = S.get(a.taskId);
     if (!t || t.deleted) S.update(a.id, { deleted: true });
     else if ((t.projectId || null) !== (a.projectId || null)) S.update(a.id, { projectId: t.projectId || null });
@@ -3249,6 +3257,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
+Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.

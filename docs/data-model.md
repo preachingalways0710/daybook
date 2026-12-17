@@ -25,6 +25,11 @@ Common fields on every record:
 
 Notes live in their own folders (`folder` records: `title`), not in the task projects. `projectId`/`areaId`/`taskId` are optional links back to tasks. Deleting a folder keeps its notes (they lose the folder). Deleting a project keeps its notes linked to the project's area. Backups and imports carry notes and folders as ordinary records, so older backup files still import unchanged.
 
+## Journal entry (`entry`, Journal add-on)
+`title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
+
+Private to its owner (no project scope on the server). Photos are `attachment` records with `entryId` instead of `taskId`; they are deleted when their entry is.
+
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)
 
