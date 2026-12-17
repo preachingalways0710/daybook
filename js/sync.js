@@ -10,7 +10,7 @@ import * as S from './store.js';
 import { API_URL } from './config.js';
 
 const SESSION_KEY = 'daybook-session';
-const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'attachment', 'note', 'feed', 'goal'];
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'entry', 'attachment', 'note', 'feed', 'goal'];
 
 export const configured = () => !!API_URL;
 
