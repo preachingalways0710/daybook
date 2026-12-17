@@ -53,3 +53,8 @@ Private to its owner (no project scope on the server). Photos are `attachment` r
 
 ## Claude connector (step 3)
 `create`, `update`, `remove`, `list` in `store.js` are the operations an MCP server will expose (list tasks for a view, add, complete, set waiting on).
+
+## Goals and the Eisenhower matrix (add-ons, v1.40)
+- `task.quad`: matrix box 1 Do first, 2 Schedule, 3 Delegate, 4 Later (null = not sorted); `task.quadOrder` orders inside a box (js/matrix.js).
+- `task.goalId`: links a to-do to a yearly goal as a next step.
+- `goal.kind`: `week` (Weekly Big 3 on Today, may carry `goalId`), `year` (a Best Year Ever goal), `review` (a Weekly / Quarterly Preview or year look-back, keyed by `period` `W:<monday>`, `Q:<year>-<n>`, `Y:<year>`). Field list in js/goals.js. Old weekly goals have no `kind` and count as `week`.

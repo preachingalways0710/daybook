@@ -114,6 +114,8 @@ const DEFAULTS = {
     repeat: null,        // null | {every, unit: day|weekday|week|month|year, dow?, dom?, after?}
     nextId: null,        // the next repeat, once this one is done
     evening: false,      // This Evening (in Today)
+    quad: null,          // Eisenhower matrix box 1-4 (matrix.js), quadOrder = order inside it
+    goalId: null,        // linked yearly goal (goals.js)
     status: 'open',      // 'open' | 'done' | 'canceled'
     completedAt: null,
     order: 0,
@@ -132,7 +134,8 @@ const DEFAULTS = {
   attachment: { taskId: null, entryId: null, prayerId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
   // A calendar subscription (Google / Apple / .ics address), shown in Calendar. Private to its owner.
   feed: { title: '', url: '', color: '#8e8e93', order: 0 },
-  goal: { title: '', week: '', done: false, order: 0 },
+  // kind: week (Weekly Big 3) | year (a yearly goal) | review (a weekly/quarterly/year preview); see goals.js
+  goal: { kind: 'week', title: '', week: '', done: false, goalId: null, order: 0 },
   // Journal entry (Journal add-on). Private to its owner. Photos are attachments with entryId. template: true = the daily template.
   // Prayer add-on: a list (category) and a subject in it. every: rotate | daily | weekday (dow) | monthly (dom).
   prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', order: 0 },
@@ -144,7 +147,7 @@ export function create(type, fields = {}) {
   const t = stamp();
   const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: fields.id || uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
   if (rec.order === 0) rec.order = t;
-  for (const k of Object.keys(DEFAULTS[type])) rec.clock[k] = t;
+  for (const k of Object.keys({ ...DEFAULTS[type], ...fields })) if (k !== 'id') rec.clock[k] = t;
   rec._dirty = true;
   records.set(rec.id, rec);
   persist(rec);

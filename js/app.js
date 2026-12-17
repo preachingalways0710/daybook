@@ -12,10 +12,12 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 import * as Cal from './calendar.js';
 import * as Jr from './journal.js';
 import * as Pr from './prayer.js';
+import * as Mx from './matrix.js';
+import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.39.0';
+export const APP_VERSION = '1.40.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -128,6 +130,8 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
   ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
   ['prayer', 'Prayer list', false, 'Tabs', 'Daily prayer cards like PrayerMate'],
+  ['yearGoals', 'Yearly goals', false, 'Tabs', 'Best Year Ever: SMARTER goals, weekly and quarterly previews'],
+  ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
@@ -355,6 +359,8 @@ function renderSidebar() {
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
+  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
+  if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const unseen = unseenMap();
   const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`).replace(/(<span class="lbl">[^<]*<\/span>)/, unseen[p.id] ? `$1<span class="unseen" title="${unseen[p.id]} new from others">${unseen[p.id]}</span>` : '$1');
@@ -931,12 +937,13 @@ function todayTop(tasks) {
 }
 // ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
-const goalsNow = () => S.list('goal', g => g.week === weekOf(T()));
+const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
 function goalsBlock() {
   const gs = goalsNow();
-  if (!gs.length) return `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>`;
-  return `<div class="goals"><div class="goals-head">${I.target}<span>This week</span><button class="btn-small" data-act="goals-edit">Edit</button></div>
-    ${gs.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span>${esc(g.title)}</span></button>`).join('')}</div>`;
+  const yg = feat('yearGoals'), prev = yg && Gl.previewDue() ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
+  if (!gs.length) return `<div class="goals-empty-row"><button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>${prev}</div>`;
+  return `<div class="goals"><div class="goals-head">${I.target}<span>This week</span>${prev}${yg ? `<a class="btn-small" href="#/goals">Goals</a>` : ''}<button class="btn-small" data-act="goals-edit">Edit</button></div>
+    ${gs.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span>${esc(g.title)}${yg ? Gl.goalTag(g.goalId) : ''}</span></button>`).join('')}</div>`;
 }
 async function editGoals() {
   const gs = goalsNow();
@@ -947,7 +954,7 @@ async function editGoals() {
     const v = (r['g' + i] || '').trim(), g = gs[i];
     if (g && !v) S.remove(g.id);
     else if (g && v !== g.title) S.update(g.id, { title: v });
-    else if (!g && v) S.create('goal', { title: v, week: weekOf(T()), done: false, order: i + 1 });
+    else if (!g && v) S.create('goal', { kind: 'week', title: v, week: weekOf(T()), done: false, order: i + 1 });
   });
 }
 // ---------- Plan my day (morning) and Shut down (evening): a short routine on Today ----------
@@ -1034,6 +1041,8 @@ function taskRow(t, ctx) {
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
+  if (t.goalId && feat('yearGoals') && ctx !== 'goal') { const g = S.get(t.goalId); if (g) meta.push(`<span class="chip chip-goal" title="Goal">${I.target}${esc(g.title || 'Goal')}</span>`); }
+  if (t.quad && feat('matrix') && ctx !== 'matrix' && !done) meta.push(`<span class="chip chip-quad q${t.quad}" title="Matrix">${esc(Mx.quadName(t.quad))}</span>`);
   if (t.repeat) meta.push(`<span class="m-icon" title="${esc(repeatText(t.repeat))}">${I.repeat}</span>`);
   if (t.evening && ctx !== 'today' && inToday(t)) meta.push(`<span class="m-icon">${I.moon}</span>`);
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
@@ -1075,6 +1084,8 @@ function renderMainNow() {
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
+  if (r.name === 'goals' && feat('yearGoals')) { main.innerHTML = Gl.view(r); Gl.mount(); return; }
+  if (r.name === 'matrix' && feat('matrix')) { main.innerHTML = Mx.view(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -1494,6 +1505,8 @@ function renderSheet() {
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
   if (t.estimate && feat('estimates')) chips.push(chip('estimate', `${I.hourglass}${fmtMins(t.estimate)}`));
   if ((t.moves || 0) >= 3 && feat('moved') && t.status === 'open') chips.push(`<span class="sc"><span class="sc-main sc-moved">Moved ${t.moves}× · do it, schedule it for real, or drop it?</span></span>`);
+  if (t.quad && feat('matrix')) chips.push(chip('quad', `<span class="chip-quad q${t.quad}" style="background:none;padding:0">${Mx.ICON}</span>${esc(Mx.quadName(t.quad))}`));
+  if (t.goalId && feat('yearGoals') && S.get(t.goalId)) chips.push(chip('goal', `${I.target}${esc(S.get(t.goalId).title || 'Goal')}`));
   { const b = blocker(t); if (b) chips.push(chip('blocked', `${I.lock}After “${esc(b.title || 'New To-Do')}”`)); }
   if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
@@ -1552,10 +1565,17 @@ function renderSheet() {
     const pool = S.list('task', x => x.id !== t.id && x.status === 'open' && x.blockedBy !== t.id && (t.projectId ? x.projectId === t.projectId : inToday(x))).slice(0, 40);
     panel = `<p class="muted small">This to-do waits, out of Today and Upcoming, until the one you pick is done.</p><div class="more-list">${pool.length ? pool.map(x => `<button type="button" data-act="block-by" data-id="${x.id}" class="${t.blockedBy === x.id ? 'on' : ''}">${I.lock}${esc(x.title || 'New To-Do')}</button>`).join('') : '<p class="muted small">No other open to-dos in this project.</p>'}</div>`;
   }
+  if (P === 'quad') panel = `<p class="muted small">Where does it go in the Eisenhower matrix?</p><div class="seg">${Mx.QUADS.map(q => `<button type="button" data-act="s-quad" data-v="${q.k}" class="${+t.quad === q.k ? 'on' : ''}" title="${q.sub}">${q.name}</button>`).join('')}</div>`;
+  if (P === 'goal') {
+    const gs = S.list('goal', g => g.kind === 'year' && (g.status === 'open' || !g.status) && +g.year >= +T().slice(0, 4));
+    panel = `<p class="muted small">Link this to-do to a yearly goal. It counts as one of the goal’s next steps.</p><div class="more-list">${gs.length ? gs.map(g => `<button type="button" data-act="s-goal" data-id="${g.id}" class="${t.goalId === g.id ? 'on' : ''}">${I.target}${esc(g.title || 'Goal')}</button>`).join('') + (t.goalId ? `<button type="button" data-act="s-goal" data-id="">${I.x}Unlink</button>` : '') : '<p class="muted small">No yearly goals yet. Add them under Goals.</p>'}</div>`;
+  }
   if (P === 'more') panel = `<div class="more-list">
       ${feat('blockedBy') ? `<button type="button" data-act="panel" data-p="blocked">${I.lock}Blocked by…</button>` : ''}
       ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
       ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
+      ${feat('matrix') ? `<button type="button" data-act="panel" data-p="quad">${Mx.ICON}Matrix${t.quad ? ': ' + esc(Mx.quadName(t.quad)) : '…'}</button>` : ''}
+      ${feat('yearGoals') ? `<button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>` : ''}
       <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
       <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
       <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
@@ -1631,6 +1651,8 @@ ${attBlock(t)}
       ${t.blockedBy || !feat('blockedBy') ? '' : tool('blocked', I.lock, 'Blocked by…', '')}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
+      ${t.quad || !feat('matrix') ? '' : tool('quad', Mx.ICON.replace(/ style="[^"]*"/, ' stroke="currentColor"'), 'Matrix', '')}
+      ${t.goalId || !feat('yearGoals') ? '' : tool('goal', I.target, 'Link to a goal', '')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
       <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
       ${t.status === 'open' && feat('timer') ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
@@ -2317,7 +2339,7 @@ document.addEventListener('click', async e => {
     case 'estimate': S.update(tid, { estimate: S.get(tid).estimate === +el.dataset.v ? null : +el.dataset.v }); state.panel = null; renderSheet(); break;
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : { waitingOn: null });
+      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : k === 'quad' ? { quad: null } : k === 'goal' ? { goalId: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
@@ -2363,6 +2385,8 @@ document.addEventListener('click', async e => {
     case 'goto-note': $('#sheet').close(); go('#/note/' + el.dataset.id); break;
     case 's-note': { const t = S.get(tid); $('#sheet').close(); newNote({ title: t.title, taskId: t.id, projectId: t.projectId, areaId: t.projectId ? null : t.areaId }); setTimeout(() => editNote(), 40); break; }
     case 's-to-note': turnIntoNote(tid); break;
+    case 's-quad': { const v = +el.dataset.v; S.update(tid, { quad: S.get(tid).quad === v ? null : v, quadOrder: Date.now() }); state.panel = null; renderSheet(); break; }
+    case 's-goal': S.update(tid, { goalId: el.dataset.id || null }); state.panel = null; renderSheet(); break;
   }
 });
 
@@ -3288,6 +3312,8 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
     if (!t) t = S.create('task', { title: 'Pray 🙏', repeat: { every: 1, unit: 'day' }, when: T(), order: Date.now() });
     setReminder(t.id, hhmm);
   } });
+Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
+Gl.initGoals({ esc, I, toast, go, ask, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
