@@ -892,3 +892,14 @@ body.picking .fab { display: none; }
 .feed-dot { width: 16px; height: 16px; border-radius: 50%; border: 0; flex: none; cursor: pointer; padding: 0; }
 .feed-err { color: var(--red); }
 .feed-help p { margin: 6px 0; }
+/* Timer: focus per project */
+.fv-stats { width: 100%; max-width: 420px; margin: 28px auto 0; text-align: left; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+.fv-stats-h { display: flex; justify-content: space-between; }
+.fv-row { display: grid; grid-template-columns: minmax(0, 1.2fr) 1fr auto; gap: 10px; align-items: center; }
+.fv-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-name i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.fv-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.fv-bar i { display: block; height: 100%; border-radius: 3px; }
+.fv-m { font-variant-numeric: tabular-nums; color: var(--ink2); }
+.fv-stats-f { margin-top: 4px; }
+.fv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

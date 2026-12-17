@@ -51,7 +51,12 @@ function logFocus() {
   const worked = Math.min(prefs.focus * 60000, prefs.focus * 60000 - left());
   const m = mins(worked);
   const t = S.get(st.taskId);
-  if (t && m >= 1 && st.taskId) S.update(t.id, { focusMin: (t.focusMin || 0) + m });
+  if (t && m >= 1 && st.taskId) {
+    const day = S.today(), cut = S.addDays(day, -120), days = {};
+    for (const [d, v] of Object.entries(t.focusDays || {})) if (d >= cut) days[d] = v;
+    days[day] = (days[day] || 0) + m;
+    S.update(t.id, { focusMin: (t.focusMin || 0) + m, focusDays: days });
+  }
   return m;
 }
 
@@ -100,7 +105,8 @@ function inner() {
       <div class="fv-time" id="fv-time">${fmt(prefs.focus * 60000)}</div>
       <div class="fv-lens">${[15, 25, 45, 60].map(m => `<button data-f-act="len" data-min="${m}" class="${prefs.focus === m ? 'on' : ''}">${m} min</button>`).join('')}</div>
       <button class="btn primary fv-go" data-f-act="begin">Start focus</button>
-      <p class="muted small">${prefs.short} min break after each focus. Change in Settings › Focus timer.</p>`;
+      <p class="muted small">${prefs.short} min break after each focus. Change in Settings › Focus timer.</p>
+      ${statsHtml()}`;
   }
   const t = st.taskId ? S.get(st.taskId) : null;
   const paused = st.left != null && st.phase !== 'done';
@@ -130,4 +136,25 @@ function alertUser(title, body) {
   deps.toast(`${title}. ${body}`);
 }
 
+// Minutes focused per project: the last 7 days (from task.focusDays) and all time (task.focusMin).
+export function projectFocus(pid) { return S.list('task', t => t.projectId === pid && t.focusMin).reduce((n, t) => n + t.focusMin, 0); }
+function statsHtml() {
+  const esc = deps.esc, from = S.addDays(S.today(), -6), by = new Map();
+  let week = 0, all = 0;
+  for (const t of S.list('task', t => t.focusMin)) {
+    const w = Object.entries(t.focusDays || {}).reduce((n, [d, v]) => n + (d >= from ? v : 0), 0);
+    all += t.focusMin; week += w;
+    if (!w) continue;
+    const p = t.projectId && S.get(t.projectId), k = p ? p.id : '';
+    const e = by.get(k) || { name: p ? p.title || 'New Project' : 'No project', color: p ? p.color : 'var(--ink3)', m: 0 };
+    e.m += w; by.set(k, e);
+  }
+  if (!all) return '';
+  const rows = [...by.values()].sort((a, b) => b.m - a.m), max = rows[0]?.m || 1;
+  return `<div class="fv-stats">
+    <div class="fv-stats-h"><b>Last 7 days</b><span>${week ? fmtFocus(week) : 'nothing yet'}</span></div>
+    ${rows.map(r => `<div class="fv-row"><span class="fv-name"><i style="background:${esc(r.color)}"></i><span>${esc(r.name)}</span></span><span class="fv-bar"><i style="width:${Math.max(4, Math.round(r.m / max * 100))}%;background:${esc(r.color)}"></i></span><span class="fv-m">${fmtFocus(r.m)}</span></div>`).join('')}
+    <div class="fv-stats-f muted small">All time: ${fmtFocus(all)} on to-dos. Focus from a to-do (F) to count it.</div>
+  </div>`;
+}
 export function fmtFocus(m) { return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60 ? (m % 60) + 'm' : ''}`.trim() : `${m}m`; }
