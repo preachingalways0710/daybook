@@ -20,6 +20,7 @@
 //   POST revoke  {id}                    sign one of them out
 //   GET  ical     &id=<feed id>         a calendar subscription's .ics, fetched by the server
 //   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
+//   GET  backups / GET backup &name= / POST backup_now   weekly server backups (backup.php)
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
 //   GET  file     &id=<attachment id>   download it
@@ -30,6 +31,7 @@ declare(strict_types=1);
 require __DIR__ . '/lib.php';
 require __DIR__ . '/daybook.php';
 require __DIR__ . '/webpush.php';
+require __DIR__ . '/backup.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -71,6 +73,9 @@ try {
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'ical': $txt = ical_get($db, auth($db), (string)($_GET['id'] ?? '')); header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store'); echo $txt; exit;
     case 'capture': out(capture($db, auth($db), $in)); break;
+    case 'backups': out(backup_list($db, auth($db))); break;
+    case 'backup': backup_get($db, auth($db), (string)($_GET['name'] ?? ''));
+    case 'backup_now': out(backup_user($db, auth($db)['id'])); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {

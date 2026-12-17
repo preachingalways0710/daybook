@@ -210,3 +210,12 @@ export async function unshare(projectId, email) {
   await api('unshare', { body: { project: projectId, email } });
   await refreshShared();
 }
+
+// ---------- weekly server backups (api/backup.php) ----------
+export const backups = () => api('backups');
+export const backupNow = () => api('backup_now', { body: {} });
+export async function backupText(name) {
+  const res = await fetch(`${API_URL}index.php?a=backup&name=${encodeURIComponent(name)}`, { headers: { Authorization: `Bearer ${session.token}` } });
+  if (!res.ok) throw new ApiError(`Server error ${res.status}`, res.status);
+  return res.text();
+}

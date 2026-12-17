@@ -15,6 +15,7 @@ const DB_NAME = 'daybook';
 const DB_VERSION = 1;
 
 let db;
+export let firstRun = false;   // true on the very first launch on this device (sample data was just added)
 let deviceId;
 let lastStamp = 0;
 const records = new Map();
@@ -93,7 +94,8 @@ export async function init() {
   const all = await reqP((await tx('records')).getAll());
   for (const r of all) { records.set(r.id, r); lastStamp = Math.max(lastStamp, r.updatedAt || 0); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if (!(await getMeta('seeded'))) { await seed(); await setMeta('seeded', true); }
+  if (!(await getMeta('seeded'))) { await seed(); await setMeta('seeded', true); firstRun = true; }
+  undoStack.length = 0;
 }
 
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -140,6 +142,7 @@ export function create(type, fields = {}) {
   rec._dirty = true;
   records.set(rec.id, rec);
   persist(rec);
+  track(rec.id, null, true, null);
   hooks.forEach(fn => fn(rec, Object.keys(fields), true));
   emit();
   return rec;
@@ -153,12 +156,14 @@ export function update(id, patch) {
   const rec = records.get(id);
   if (!rec) return null;
   const t = stamp();
-  const keys = [];
+  const keys = [], prev = {};
   for (const [k, v] of Object.entries(patch)) {
     if (JSON.stringify(rec[k]) === JSON.stringify(v)) continue;
+    prev[k] = structuredClone(rec[k] ?? null);
     rec[k] = v; rec.clock[k] = t; keys.push(k);
   }
   if (!keys.length) return rec;
+  track(id, prev, false, keys.join(','));
   rec.updatedAt = t; rec.deviceId = deviceId; rec._dirty = true;
   persist(rec);
   hooks.forEach(fn => fn(rec, keys, false));
@@ -192,6 +197,44 @@ export function remove(id) {
   }
   update(id, { deleted: true });
 }
+
+// ---------- undo / redo (⌘Z, ⇧⌘Z, and the Undo button in toasts) ----------
+// Local changes made in the same moment form one step. Repeated edits of the
+// same fields on one record within 1.5 s (typing a title) also form one step.
+// Changes from other devices are never undone.
+const undoStack = [], redoStack = [];
+let step = null, replaying = false;
+function track(id, prev, isNew, sig) {
+  if (replaying) return;
+  const now = Date.now(), last = undoStack[undoStack.length - 1];
+  if (!step && last && sig && last.sig === id + ':' + sig && now - last.at < 1500) { last.at = now; return; }
+  if (!step) {
+    step = { items: [], at: now, sig: null };
+    undoStack.push(step); if (undoStack.length > 200) undoStack.shift();
+    redoStack.length = 0;
+    setTimeout(() => { step = null; }, 0);
+  }
+  step.items.push({ id, prev: isNew ? { deleted: false } : prev, isNew });
+  step.sig = step.items.length === 1 && sig ? id + ':' + sig : null;
+  step.at = now;
+}
+function replay(s) {
+  const inverse = { items: [], at: 0, sig: null };
+  replaying = true;
+  try {
+    for (const it of [...s.items].reverse()) {
+      const rec = records.get(it.id); if (!rec) continue;
+      const patch = it.isNew && !rec.deleted ? { deleted: true } : it.prev;
+      inverse.items.push({ id: it.id, prev: Object.fromEntries(Object.keys(patch).map(k => [k, structuredClone(rec[k] ?? null)])), isNew: false });
+      update(it.id, patch);
+    }
+  } finally { replaying = false; }
+  return inverse;
+}
+export function canUndo() { return undoStack.length > 0; }
+export function canRedo() { return redoStack.length > 0; }
+export function undo() { const s = undoStack.pop(); if (!s) return false; step = null; redoStack.push(replay(s)); return true; }
+export function redo() { const s = redoStack.pop(); if (!s) return false; step = null; undoStack.push(replay(s)); return true; }
 
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
 
