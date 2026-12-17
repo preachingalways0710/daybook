@@ -11,10 +11,11 @@ import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 import * as Cal from './calendar.js';
 import * as Jr from './journal.js';
+import * as Pr from './prayer.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.37.0';
+export const APP_VERSION = '1.38.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -126,6 +127,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['calendar', 'Calendar', true, 'Tabs'],
   ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
   ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
+  ['prayer', 'Prayer list', false, 'Tabs', 'Daily prayer cards like PrayerMate'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
@@ -352,6 +354,7 @@ function renderSidebar() {
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
+  if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const unseen = unseenMap();
   const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`).replace(/(<span class="lbl">[^<]*<\/span>)/, unseen[p.id] ? `$1<span class="unseen" title="${unseen[p.id]} new from others">${unseen[p.id]}</span>` : '$1');
@@ -1054,6 +1057,7 @@ function renderMainNow() {
   if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
+  if (r.name === 'prayer') { main.innerHTML = Pr.view(r); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -3257,6 +3261,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
+Pr.initPrayer({ esc, linkify, I, toast, go, ask, render: () => renderMain() });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.

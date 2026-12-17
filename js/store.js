@@ -134,6 +134,9 @@ const DEFAULTS = {
   feed: { title: '', url: '', color: '#8e8e93', order: 0 },
   goal: { title: '', week: '', done: false, order: 0 },
   // Journal entry (Journal add-on). Private to its owner. Photos are attachments with entryId. template: true = the daily template.
+  // Prayer add-on: a list (category) and a subject in it. every: rotate | daily | weekday (dow) | monthly (dom).
+  prayerlist: { title: '', perDay: 1, order: 0 },
+  prayer: { listId: null, title: '', notes: '', every: 'rotate', dow: 0, dom: 1, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
   entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, madeTodos: [], template: false, order: 0 },
 };
 

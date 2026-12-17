@@ -1252,3 +1252,53 @@ input.sw:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   .jr-todo-btn span { display: none; }
   .jr-todo-btn { width: 37px; padding: 0; justify-content: center; }
 }
+
+/* ---------- Prayer add-on (PrayerMate style cards) ---------- */
+.pr { --pr: #b8742a; --pr-soft: #fbf3e8; }
+:root[data-theme="dark"] .pr { --pr: #e0a25c; --pr-soft: #2c2418; }
+.pr-tabs { display: flex; gap: 2px; margin: 14px 0 18px; padding: 3px; border-radius: 10px; background: var(--chip); }
+.pr-tabs a { flex: 1; text-align: center; min-height: 32px; line-height: 32px; border-radius: 8px; color: var(--ink3); font-size: var(--fs-sm); font-weight: 600; }
+.pr-tabs a[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.pr-empty { padding: 20px 0; color: var(--ink2); line-height: 1.5; }
+.pr-empty .btn { margin: 6px 6px 0 0; }
+.pr-progress { display: flex; gap: 4px; margin-bottom: 12px; }
+.pr-progress i { flex: 1; height: 4px; border-radius: 2px; background: var(--chip); }
+.pr-progress i.on { background: var(--pr); }
+.pr-progress i.cur { box-shadow: 0 0 0 1px var(--pr); }
+.pr-card { min-height: 280px; padding: 22px 24px; border-radius: 16px; background: var(--pr-soft); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.06); display: flex; flex-direction: column; }
+.pr-card-top { display: flex; align-items: center; justify-content: space-between; }
+.pr-cat { font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--pr); }
+.pr-edit { font-size: var(--fs-sm); }
+.pr .pr-card .pr-title { margin: 14px 0 10px; font-size: var(--fs-3xl); font-weight: 700; line-height: 1.2; color: var(--ink); }
+.pr-notes { flex: 1; font-size: var(--fs-md); line-height: 1.55; color: var(--ink2); overflow-wrap: anywhere; }
+.pr-card-foot { margin-top: 16px; }
+.pr-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.pr-actions .btn { gap: 6px; }
+.pr-actions .btn svg { width: 16px; height: 16px; }
+.pr-prayed { flex: 1; }
+.pr .btn.primary { background: var(--pr); color: #fff; }
+.pr-nav[disabled] { opacity: .3; }
+.pr-hint { text-align: center; margin-top: 10px; }
+.pr-done { text-align: center; padding: 40px 10px; }
+.pr-done-ic { width: 64px; height: 64px; border-radius: 32px; margin: 0 auto; display: grid; place-items: center; background: var(--pr); color: #fff; }
+.pr-done-ic svg { width: 32px; height: 32px; }
+.pr-done h2 { margin: 14px 0 4px; font-size: var(--fs-3xl); }
+.pr-lists, .pr-items { display: flex; flex-direction: column; margin-bottom: 14px; }
+.pr-list, .pr-item { display: flex; flex-direction: column; gap: 2px; padding: 10px 4px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.pr-list-t, .pr-item-t { font-weight: 600; font-size: var(--fs-md); }
+.pr-lhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pr-lhead .h2-input, .pr-form .h2-input { color: var(--ink); flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-size: var(--fs-2xl); font-weight: 700; padding: 2px 0; }
+.pr-lhead select, .pr-field select, .pr-field input { border: 1px solid var(--line); border-radius: 7px; padding: 4px 6px; background: var(--card); }
+.pr-add input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: var(--card); }
+.pr-add { display: flex; gap: 8px; margin-bottom: 8px; }
+.pr-up { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 8px -4px; }
+.pr-form { display: flex; flex-direction: column; gap: 10px; }
+.pr-form textarea { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--card); line-height: 1.5; resize: vertical; }
+.pr-field { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ink2); }
+.pr-form .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.pr-answer { font-size: var(--fs-sm); color: var(--ink2); font-style: italic; }
+.pr-ans .btn-small { align-self: flex-start; margin-top: 4px; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .pr-card { min-height: 46vh; padding: 18px; }
+  .pr-actions .btn { padding: 0 12px; }
+}
