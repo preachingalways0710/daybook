@@ -59,6 +59,12 @@ function collect(a, b) {
   return by;
 }
 const key = it => it.kind + ':' + it.id;
+// Events from calendar subscriptions on one day (all-day first, then by time), for Today.
+export function eventsOn(day) {
+  const out = [];
+  for (const fn of sources) { try { out.push(...(fn(day, day) || [])); } catch { /* ignore a broken source */ } }
+  return out.sort((x, y) => (x.at ?? -1) - (y.at ?? -1));
+}
 function itemsOn(day) { return (collect(day, day).get(day) || []).filter(it => it.kind !== 'ev'); }
 
 // ---------- render ----------

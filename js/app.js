@@ -9,10 +9,11 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
+import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.29.0';
+export const APP_VERSION = '1.30.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,6 +37,10 @@ const I = {
   areaW: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   mine: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-mine,#2f6fe4)" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
+  hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></svg>',
+  phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>',
+  mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
   at: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
   comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
@@ -105,6 +110,19 @@ const NOTE_ROUTES = ['notes', 'note'];
 
 // Per-device display preferences (not synced).
 const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
+// Extras that can be switched off in Settings › Features (on unless the list says otherwise).
+const FEATURES = [
+  ['notes', 'Notes tab', true],
+  ['calendar', 'Calendar tab', true],
+  ['timer', 'Focus timer', true],
+  ['organize', 'Organize button on Today and Inbox', true],
+  ['todayEvents', 'Calendar events at the top of Today', true],
+  ['estimates', 'Time estimates, with the total planned on Today', true],
+  ['moved', '“Moved 3×” on to-dos you keep pushing back', true],
+  ['contacts', 'Call, Email and Map buttons for numbers, emails and addresses in notes', true],
+  ['stalled', 'Organize points out projects that stopped moving', true],
+];
+const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
 const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'mine', 'logbook'];
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
@@ -293,8 +311,8 @@ function renderSidebar() {
     <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
-    <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
-    <button role="tab" data-act="mode" data-mode="calendar" aria-selected="${state.mode === 'calendar'}" title="Calendar (G then C)">Calendar</button></div>`;
+    ${feat('notes') ? `<button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>` : ''}
+    ${feat('calendar') ? `<button role="tab" data-act="mode" data-mode="calendar" aria-selected="${state.mode === 'calendar'}" title="Calendar (G then C)">Calendar</button>` : ''}</div>`.replace(/^<div class="mode-switch"[\s\S]*$/, s => feat('notes') || feat('calendar') ? s : '');
   if (state.mode === 'notes') {
     $('#sidebar').innerHTML = N.sidebar({ route: state.route, esc, navItem, I, pie, brand, switcher }) + sideFoot();
     return;
@@ -710,7 +728,7 @@ function sideFoot() {
   return `<div class="flex"></div>${syncLine()}<div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
-    <button class="btn-ghost icon-only timer-btn${state.mode === 'timer' ? ' on' : ''}" id="timer-tab" data-act="mode" data-mode="timer" aria-label="Focus timer" title="Focus timer (F)">${F.tabLabel()}</button>
+    ${feat('timer') ? '' : '<!--'}<button class="btn-ghost icon-only timer-btn${state.mode === 'timer' ? ' on' : ''}" id="timer-tab" data-act="mode" data-mode="timer" aria-label="Focus timer" title="Focus timer (F)">${F.tabLabel()}</button>${feat('timer') ? '' : '-->'}
   </div>`;
 }
 
@@ -787,6 +805,44 @@ function editNotes(el) {
 
 function projCount(p) { return S.list('task', t => t.projectId === p.id && t.status === 'open').length || ''; }
 
+// ---------- Today: the day's calendar events and the time planned ----------
+const allTasksOf = v => v.groups.flatMap(g => g.tasks);
+const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
+function todayTop(tasks) {
+  let h = '';
+  if (feat('estimates')) {
+    const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
+    if (mins) h += `<p class="planned">${I.hourglass}<b>${fmtMins(mins)} planned</b>${n < open.length ? ` <span class="muted">· ${open.length - n} without an estimate</span>` : ''}</p>`;
+  }
+  if (feat('todayEvents')) {
+    const evs = Cal.eventsOn(T());
+    if (evs.length) h += `<div class="today-evs">${evs.map(e => `<a class="tev" href="#/calendar" style="--ev:${esc(e.color || '#8e8e93')}"><span class="tev-time">${esc(e.time || 'All day')}</span><span class="tev-title">${esc(e.title)}</span></a>`).join('')}</div>`;
+  }
+  return h;
+}
+// ---------- phone numbers, emails and addresses in notes: Call, Email, Map ----------
+const RE_MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+const RE_TEL = /(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,3}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4}\b/g;
+const RE_ADDR = /^(?:\s*(?:address|endereço|endereco|local|📍)\s*:?\s*)(.+)$|^(\d+\s+.+\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|way|ct|court|hwy)\b.*|(?:rua|r\.|av\.|avenida|travessa|alameda|estrada|rodovia)\s+.+)$/gim;
+function contactActions(text) {
+  if (!feat('contacts') || !text) return '';
+  const plain = text.replace(/https?:\/\/\S+/g, ' ');
+  const out = [], seen = new Set();
+  const add = (k, href, label, icon) => { if (seen.has(k) || out.length >= 6) return; seen.add(k); out.push(`<a class="cact" href="${esc(href)}" target="_blank" rel="noopener">${icon}${esc(label)}</a>`); };
+  for (const m of plain.matchAll(RE_TEL)) { const digits = m[0].replace(/[^\d+]/g, ''); if (digits.replace('+', '').length >= 8) add('t' + digits, 'tel:' + digits, 'Call ' + m[0].trim(), I.phone); }
+  for (const m of plain.matchAll(RE_MAIL)) add('m' + m[0].toLowerCase(), 'mailto:' + m[0], 'Email ' + m[0], I.mail);
+  for (const m of plain.matchAll(RE_ADDR)) { const addr = (m[1] || m[2] || '').trim().replace(/[*_#>]/g, ''); if (addr.length > 5) add('a' + addr, 'https://maps.apple.com/?q=' + encodeURIComponent(addr), 'Map', I.pin); }
+  return out.length ? `<div class="cacts">${out.join('')}</div>` : '';
+}
+// ---------- "moved 3×": count how often a to-do's date is pushed later ----------
+S.onLocalChange((r, keys) => {
+  if (r.type !== 'task' || !keys.includes('when') || keys.includes('lastWhen')) return;
+  const was = r.lastWhen, now = r.when, dated = d => d && d !== 'someday';
+  const patch = { lastWhen: dated(now) ? now : (r.lastWhen || null) };
+  // counts only when something due by tomorrow is pushed later (not when a far-off plan is rearranged)
+  if (dated(was) && was <= S.addDays(T(), 1) && (now === 'someday' || (dated(now) && now > was))) patch.moves = (r.moves || 0) + 1;
+  S.update(r.id, patch);
+});
 function taskRow(t, ctx) {
   const done = t.status !== 'open';
   const p = projectOf(t);
@@ -802,6 +858,8 @@ function taskRow(t, ctx) {
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
+  if (t.estimate && feat('estimates') && !done) meta.push(`<span class="m-icon" title="Time estimate">${I.hourglass}${fmtMins(t.estimate)}</span>`);
+  if ((t.moves || 0) >= 3 && feat('moved') && !done) meta.push(`<span class="chip chip-moved" title="Pushed to a later day ${t.moves} times">Moved ${t.moves}×</span>`);
   if (t.remindTime && isDated(t) && t.status === 'open') meta.push(`<span class="m-icon m-remind" aria-label="Reminder at ${esc(fmtTime(t.remindTime))}">${I.bell}${esc(fmtTime(t.remindTime))}</span>`);
   if (Team.shared(t.projectId)) {
     const nc = Team.comments(t.id).length;
@@ -851,10 +909,11 @@ function renderMainNow() {
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
-    if (r.name === 'today' || r.name === 'inbox') h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
+    if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
   }
   h += `</header>`;
-  if (r.name === 'today' || r.name === 'inbox') h += organizePanel();
+  if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
+  if (r.name === 'today') h += todayTop(allTasksOf(v));
 
   if (v.project) {
     const pr = v.project;
@@ -1056,6 +1115,11 @@ function settingsView() {
       <h3 class="small ap-h">Sidebar icons</h3>
       <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
     </section>
+    <section class="card">
+      <h2>Features</h2>
+      <p class="muted small">Make Daybook as light or as full as you like. Turning a feature off only hides it; nothing is deleted.</p>
+      ${FEATURES.map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}> ${l}</label>`).join('')}
+    </section>
     ${syncCard()}
     ${notifyCard()}
     ${calendarsCard()}
@@ -1151,6 +1215,8 @@ function renderSheet() {
   if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}${t.remindTime && isDated(t) ? ` ${I.bell}${esc(fmtTime(t.remindTime))}` : ''}`));
   if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
+  if (t.estimate && feat('estimates')) chips.push(chip('estimate', `${I.hourglass}${fmtMins(t.estimate)}`));
+  if ((t.moves || 0) >= 3 && feat('moved') && t.status === 'open') chips.push(`<span class="sc"><span class="sc-main sc-moved">Moved ${t.moves}× · do it, schedule it for real, or drop it?</span></span>`);
   if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
@@ -1201,8 +1267,11 @@ function renderSheet() {
 
   d.classList.toggle('compose', !!state.compose);
   const attTool = `<button type="button" class="tb" data-act="att-add" aria-label="Add attachment" title="Add a photo or file">${I.clip}</button>`;
+  if (P === 'estimate') panel = `<div class="seg">${[15, 30, 45, 60, 90, 120, 180].map(m => `<button type="button" data-act="estimate" data-v="${m}" class="${t.estimate === m ? 'on' : ''}">${fmtMins(m)}</button>`).join('')}
+      <label class="muted">min <input type="number" min="1" max="1440" data-f="estimate" value="${t.estimate || ''}" aria-label="Minutes" style="width:70px"></label></div>`;
   if (P === 'more') panel = `<div class="more-list">
-      ${t.status === 'open' ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
+      ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
+      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
       <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
       <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
       <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
@@ -1247,6 +1316,7 @@ function renderSheet() {
       <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off">
     </div>
     ${notesBlock('notes', t.notes)}
+    ${contactActions(t.notes)}
     ${showCl ? `<div class="cl">
       ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
       <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
@@ -1273,11 +1343,12 @@ ${attBlock(t)}
       ${tool('tags', I.tag, 'Tags', '#')}
       ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
       ${t.repeat ? '' : tool('repeat', I.repeat, 'Repeat', '⇧⌘R')}
+      ${t.estimate || !feat('estimates') ? '' : tool('estimate', I.hourglass, 'Time estimate', '')}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
       <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
-      ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
+      ${t.status === 'open' && feat('timer') ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
       ${attTool}
       <button class="btn-done" value="close">Done</button>
     </div>`}
@@ -1734,17 +1805,32 @@ async function closeProject(id) {
 }
 function reopenProject(id) { S.update(id, { status: 'open', completedAt: null }); }
 
+// A clean checklist of a project's open to-dos: Share sheet on iPhone, print dialog on the Mac.
+async function printChecklist(p) {
+  const heads = S.list('heading', h => h.projectId === p.id), open = S.list('task', t => t.projectId === p.id && t.status === 'open');
+  const groups = [{ title: '', tasks: open.filter(t => !t.headingId || !heads.some(h => h.id === t.headingId)) }, ...heads.map(h => ({ title: h.title, tasks: open.filter(t => t.headingId === h.id) }))].filter(g => g.tasks.length);
+  const line = t => `☐ ${t.title || 'New To-Do'}${t.deadline ? ` (due ${fmtDate(t.deadline)})` : ''}${t.checklist.filter(c => !c.done).map(c => `\n    ☐ ${c.title}`).join('')}`;
+  const text = `${p.title || 'Checklist'}\n\n` + groups.map(g => (g.title ? g.title + '\n' : '') + g.tasks.map(line).join('\n')).join('\n\n');
+  if (isPhone() && navigator.share) { try { await navigator.share({ title: p.title || 'Checklist', text }); } catch { /* closed */ } return; }
+  const w = window.open('', '_blank');
+  if (!w) { await navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied the checklist'); return; }
+  const li = t => `<li><span class="b"></span>${esc(t.title || 'New To-Do')}${t.deadline ? ` <small>due ${esc(fmtDate(t.deadline))}</small>` : ''}${t.checklist.some(c => !c.done) ? `<ul>${t.checklist.filter(c => !c.done).map(c => `<li><span class="b"></span>${esc(c.title)}</li>`).join('')}</ul>` : ''}</li>`;
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(p.title || 'Checklist')}</title><style>body{font:15px/1.5 -apple-system,system-ui,sans-serif;margin:40px;color:#111}h1{font-size:22px;margin:0 0 4px}p{color:#777;margin:0 0 20px;font-size:12px}h2{font-size:15px;margin:22px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}ul{list-style:none;padding:0;margin:0}ul ul{margin-left:28px}li{margin:6px 0}.b{display:inline-block;width:13px;height:13px;border:1.5px solid #555;border-radius:3px;margin-right:10px;vertical-align:-2px}small{color:#777}</style>
+    <h1>${esc(p.title || 'Checklist')}</h1><p>${esc(new Date().toLocaleDateString([], { dateStyle: 'long' }))}</p>${groups.map(g => (g.title ? `<h2>${esc(g.title)}</h2>` : '') + `<ul>${g.tasks.map(li).join('')}</ul>`).join('')}`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
+}
 async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'print', label: 'Print or share as a checklist' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'duplicate') duplicateProject(p);
+  if (r.value === 'print') printChecklist(p);
   if (r.value === 'color') { const c = await pickColor('Project color', PROJECT_COLORS, p.color); if (c) S.update(p.id, { color: c }); }
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'share') shareProject(p);
@@ -1812,6 +1898,7 @@ document.addEventListener('click', async e => {
       const q = orgList[0]; if (!q) break;
       const [label, patch] = q.options[+el.dataset.i];
       O.skip(q.key);
+      if (patch && patch.open) { state.orgOpen = false; go('#/project/' + q.task.id); break; }
       if (patch && patch.nudge) { Y.pushApi('nudge', { task: q.task.id }).then(r => toast(r.sent ? `Nudged ${Team.plainName(q.task.assignee)}` : `${Team.plainName(q.task.assignee)} hasn't turned on notifications yet`), err => toast(err.message)); renderMain(); break; }
       if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
       renderMain(); break;
@@ -1926,9 +2013,10 @@ document.addEventListener('click', async e => {
       S.update(tid, { repeat: { ...r, after: !!t.repeat?.after }, ...(isDated(t) ? {} : { when: T() }) });
       renderSheet(); break;
     }
+    case 'estimate': S.update(tid, { estimate: S.get(tid).estimate === +el.dataset.v ? null : +el.dataset.v }); state.panel = null; renderSheet(); break;
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : { waitingOn: null });
+      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
@@ -2437,7 +2525,7 @@ document.addEventListener('keydown', e => {
     case 'Escape': select(null); paintSel(); return;
   }
   if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) go('#/' + l); return; }
-  if (k === 'f') { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null); return; }
+  if (k === 'f' && feat('timer')) { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null); return; }
   if (!sel) return;
   switch (k) {
     case 'Enter': e.preventDefault(); openSheet(sel); break;
@@ -2481,6 +2569,7 @@ async function sidebarProjectMenu(p) {
     { value: 'area', label: 'Move to area…', primary: true }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
   if (!r) return;
   if (r.value === 'duplicate') duplicateProject(p);
+  if (r.value === 'print') printChecklist(p);
   if (r.value === 'share') shareProject(p);
   if (r.value === 'close') closeProject(p.id);
   if (r.value === 'area') {
@@ -2749,6 +2838,8 @@ document.addEventListener('change', async e => {
       const [kind, id] = el.value.split(':');
       S.update(tid, { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null });
       renderSheet();
+    } else if (f === 'estimate') {
+      const m = Math.round(+el.value); S.update(tid, { estimate: m > 0 ? Math.min(m, 1440) : null }); state.panel = null; renderSheet();
     } else if (f === 'who' || f === 'since') {
       const t = S.get(tid);
       let v = { [f]: el.value };
@@ -2781,6 +2872,7 @@ document.addEventListener('change', async e => {
   }
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
+  if (el.dataset.act === 'feature') { prefs.features = { ...(prefs.features || {}), [el.dataset.k]: el.checked }; savePrefs(); renderSidebar(); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
   if (el.dataset.act === 'push-pref') {
     const pp = { ...pushPrefs(), [el.dataset.k]: el.checked }; localStorage.setItem('daybook.pushPrefs', JSON.stringify(pp));
