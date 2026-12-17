@@ -7,11 +7,12 @@ import * as F from './focus.js';
 import { API_URL } from './config.js';
 import * as O from './organize.js';
 import * as Feeds from './feeds.js';
+import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.26.0';
+export const APP_VERSION = '1.27.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,6 +86,7 @@ const state = {
   route: { name: 'today', id: null },
   tag: null,              // tag id used to filter the current list
   keep: new Set(),        // tasks just checked off: stay visible until you leave the list
+  pop: new Set(),         // tasks checked off a moment ago: play the check animation once
   openTask: null,
   showDone: false,
   sel: null,              // keyboard-selected task
@@ -628,9 +630,18 @@ async function shareProject(p) {
   } catch (err) { toast(/row-level security/i.test(err.message) ? 'Only the person who made this project can share it' : err.message); }
 }
 
+function syncLine() {
+  const off = !navigator.onLine;
+  if (!Y.configured() || !Y.user()) return off ? `<div id="sync-line" class="sync-line offline" role="status"><i></i>Offline</div>` : '';
+  const st = Y.getStatus(), n = S.dirtyRecords().length;
+  const [cls, text] = off || st.state === 'offline' ? ['offline', `Offline${n ? ` · ${n} change${n > 1 ? 's' : ''} waiting` : ' · saved on this device'}`]
+    : st.state === 'syncing' ? ['syncing', 'Syncing…'] : st.state === 'error' ? ['error', 'Sync problem · tap for details']
+    : st.state === 'ok' ? ['ok', `Synced ${ago(st.at)}`] : ['', 'Not synced yet'];
+  return `<a href="#/settings" id="sync-line" class="sync-line ${cls}" role="status" title="${esc(syncText())}"><i></i>${esc(text)}</a>`;
+}
 function sideFoot() {
   const notes = state.mode === 'notes';
-  return `<div class="flex"></div><div class="nav-foot">
+  return `<div class="flex"></div>${syncLine()}<div class="nav-foot">
     <button class="btn-ghost" data-act="${notes ? 'new-note' : 'new-list'}" title="${notes ? 'New note (N)' : 'New project or area (Shift+N)'}">${I.plus}<span>${notes ? 'New Note' : 'New List'}</span></button>
     <button class="btn-ghost icon-only kbd-hint" data-act="shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
   </div>`;
@@ -724,8 +735,8 @@ function taskRow(t, ctx) {
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
     if (t.assignee) meta.push(Team.avatar(t.assignee, esc));
   }
-  return `<div draggable="true" class="task${state.sel === t.id || state.multi.has(t.id) ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}" data-id="${t.id}">
-    <button class="cb" data-act="toggle" aria-label="${done ? 'Mark open' : 'Complete'}: ${esc(t.title)}">${I.check}</button>
+  return `<div draggable="true" class="task${state.sel === t.id || state.multi.has(t.id) ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}${state.pop.has(t.id) ? ' pop' : ''}" data-id="${t.id}">
+    <button class="cb" data-act="toggle" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title || 'New To-Do')}${t.status === 'canceled' ? ' (canceled)' : ''}">${I.check}</button>
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
       ${meta.length ? `<span class="t-meta">${meta.join('')}</span>` : ''}
@@ -734,6 +745,10 @@ function taskRow(t, ctx) {
 }
 
 function renderMain() {
+  const r = state.route;
+  flip($('#main'), r.name + '/' + (r.id || ''), renderMainNow);
+}
+function renderMainNow() {
   const r = state.route;
   const main = $('#main');
   if (r.name === 'home') { main.innerHTML = ''; return; }
@@ -809,7 +824,8 @@ function renderMain() {
     if (!tasks.length && state.tags.size && !g.heading) continue;
     if (!tasks.length && !g.heading && !g.title && v.project) { h += `<section class="group empty-drop" data-drop-heading=""></section>`; continue; }
     shown += tasks.length;
-    h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}>`;
+    const day = g.day || (r.name === 'upcoming' ? g.sub : null);
+    h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}${day ? ` data-day="${day}"` : ''}${g.title === 'This Evening' ? ' data-evening="1"' : ''}>`;
     if (g.heading) {
       h += `<div class="g-head heading" draggable="true" data-hd="${g.heading.id}"><span class="grip" title="Drag to move this heading and its to-dos" aria-hidden="true">${I.grip}</span><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
         <button class="icon-btn" data-act="add-in-heading" data-heading="${g.heading.id}" aria-label="Add to-do under ${esc(g.heading.title)}">${I.plus}</button>
@@ -822,7 +838,7 @@ function renderMain() {
     h += `</section>`;
   }
   if (!shown && !v.groups.some(g => g.always)) {
-    h += `<div class="empty">${typeof I[r.name] === 'string' ? I[r.name] : I.list}<p>${esc(v.empty || (r.name === 'today' ? 'Nothing for today. Enjoy the quiet.' : 'No to-dos here.'))}</p></div>`;
+    h += emptyState(state.tags.size ? 'filtered' : r.name, state.tags.size ? 'No to-dos with these tags.' : v.empty, esc);
   }
   if (v.project && v.doneCount) {
     h += `<button class="show-done" data-act="show-done">${state.showDone ? 'Hide' : 'Show'} ${v.doneCount} completed</button>`;
@@ -959,6 +975,11 @@ function settingsView() {
       <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <h3 class="small ap-h">Colors</h3>
       <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
+      <h3 class="small ap-h">Text size</h3>
+      <div class="seg">${TEXT_SIZES.map(([v, l]) => `<button type="button" data-act="text-size" data-v="${v}" class="${(prefs.textSize || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <p class="muted small">Auto follows your iPhone's Text Size setting.</p>
+      <label class="chk"><input type="checkbox" data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}> Haptic taps on iPhone when you complete, swipe or drag</label>
+      <div class="row"><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
       <h3 class="small ap-h">Sidebar icons</h3>
       <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
     </section>
@@ -967,12 +988,7 @@ function settingsView() {
     ${calendarsCard()}
     ${peopleCard()}
     ${assistantCard()}
-    <section class="card">
-      <h2>Backup</h2>
-      <p>Exports everything on this device to a file. Worth doing now and then, and before turning on sync.</p>
-      <div class="row"><button class="btn" data-act="export">Export backup</button>
-      <label class="btn">Import backup<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
-    </section>
+    ${backupCard()}
     <section class="card">
       <h2>Focus timer</h2>
       <p>Start it from a to-do (the timer button, or press F). Focus time is added to the to-do.</p>
@@ -1000,6 +1016,32 @@ function settingsView() {
     </section>
     <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
   </div>`;
+}
+
+// ---------- backups: on this device (export/import) and weekly on the server ----------
+let backupCache = null, backupLoading = false;
+function backupCard() {
+  const on = Y.configured() && Y.user();
+  if (on && !backupCache && !backupLoading) loadBackups();
+  if (!on) backupCache = null;
+  const list = backupCache?.backups || [];
+  const server = on ? `<h3 class="small">Weekly server backups</h3>
+      <p>Every week your server keeps a full copy of your Daybook (the last 8 weeks). Download one and use Import to restore it.</p>
+      ${backupCache ? (list.length ? list.map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made within a week, or now:</p>') : '<p class="muted small">Loading…</p>'}
+      <div class="row"><button class="btn" data-act="backup-now">Back up now</button></div>` : '<p class="muted small">Turn on sync to get automatic weekly backups on your server too.</p>';
+  return `<section class="card">
+      <h2>Backup</h2>
+      <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed).</p>
+      <div class="row"><button class="btn" data-act="export">Export backup</button>
+      <label class="btn">Import backup<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
+      ${server}
+    </section>`;
+}
+async function loadBackups() {
+  backupLoading = true;
+  try { backupCache = await Y.backups(); } catch { backupCache = { backups: [] }; }
+  backupLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
 }
 
 function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
@@ -1169,8 +1211,12 @@ function toggleTask(id) {
   if (!t) return;
   if (t.status === 'open') {
     state.keep.add(id);
+    state.pop.add(id); setTimeout(() => state.pop.delete(id), 700);
+    haptic('success');
     S.update(id, { status: 'done', completedAt: Date.now() });
-    if (t.repeat) { const n = spawnRepeat(S.get(id)); if (n) toast(`Next: ${fmtDate(n.when || n.deadline)}`); }
+    let msg = 'Completed';
+    if (t.repeat) { const n = spawnRepeat(S.get(id)); if (n) msg += ` · Next: ${fmtDate(n.when || n.deadline)}`; }
+    toast(msg, () => { if (S.get(id)?.status === 'done') toggleTask(id); });
   } else {
     // Reopening a repeating to-do takes back its untouched next copy.
     const next = t.nextId && S.get(t.nextId);
@@ -1259,6 +1305,50 @@ const PALETTES = [['classic', 'Classic', ['#f4f5f7', '#2f6fe4', '#2e8540']], ['f
   ['plum', 'Plum', ['#37263d', '#f2dcf5', '#d4a6ef']], ['terracotta', 'Terracotta', ['#512d25', '#ffe3d1', '#f0a287']], ['graphite', 'Graphite', ['#252c33', '#f7e9b5', '#eec666']]];
 const ICON_SETS = [['color', 'Colorful', ['#2f6fe4', '#f2b100', '#e0464e', '#3a9a4a']], ['pastel', 'Pastel', ['#7fa7f0', '#f3cf6b', '#f09ca0', '#8fd0a0']], ['jewel', 'Jewel', ['#1f4fb8', '#c98a00', '#a3243b', '#11795e']],
   ['earth', 'Earth', ['#4f7a8a', '#c69a3c', '#b0603e', '#6c8b4a']], ['accent', 'One color', ['var(--blue)', 'var(--blue)', 'var(--blue)', 'var(--blue)']], ['mono', 'Gray', ['#6b7079', '#6b7079', '#6b7079', '#6b7079']]];
+// ---------- text size: Auto follows the iPhone's Text Size (Dynamic Type) ----------
+const TEXT_SIZES = [['auto', 'Auto'], ['1', 'Default'], ['1.15', 'Large'], ['1.3', 'Larger']];
+function textScale() {
+  const v = prefs.textSize || 'auto';
+  if (v !== 'auto') return +v || 1;
+  if (!matchMedia('(pointer: coarse)').matches) return 1;
+  const p = document.createElement('span'); p.style.font = '-apple-system-body'; p.style.position = 'absolute'; p.style.visibility = 'hidden'; p.textContent = 'x';
+  document.body.appendChild(p); const px = p.style.font ? parseFloat(getComputedStyle(p).fontSize) : 0; p.remove();
+  return px ? Math.min(1.6, Math.max(1, px / 17)) : 1;
+}
+function applyTextSize() { const ts = Math.round(textScale() * 100) / 100; document.documentElement.style.setProperty('--ts', String(ts)); document.documentElement.classList.toggle('big-text', ts >= 1.2); }
+
+// ---------- welcome tour: first launch, and for anyone who opens an invite link ----------
+function showWelcome(force = false) {
+  if (!force && localStorage.getItem('daybook.welcomed')) return;
+  localStorage.setItem('daybook.welcomed', '1');
+  const invited = !!Y.pendingInvite();
+  const phone = isPhone();
+  const slides = [
+    { art: `<img src="icons/icon.svg" alt="" width="84" height="84">`, title: 'Welcome to Daybook', body: 'A calm home for your to-dos, projects and notes. It works without internet and keeps your devices in step when you are online.' },
+    { art: emptyState('inbox', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Capture, then plan', body: phone ? 'Tap + to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Swipe right to schedule, swipe left to select.' : 'Press N or Space to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Press ⌘K to jump anywhere.' },
+    invited
+      ? { art: emptyState('mine', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'A project is waiting for you', body: 'Someone shared a project with you. Create your account on the next screen and it appears in your sidebar. Comments, assignments and alerts keep you both in step.' }
+      : { art: emptyState('today', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Share and focus', body: 'Share a project to plan together, with comments, assignments and gentle nudges. Press F, or the timer, to focus on one thing at a time.' + (phone && !matchMedia('(display-mode: standalone)').matches ? ' Tip: Share › Add to Home Screen makes Daybook a real app.' : '') },
+  ];
+  let i = 0;
+  let d = $('#welcome');
+  if (!d) { d = document.createElement('dialog'); d.id = 'welcome'; d.className = 'prompt welcome'; d.setAttribute('aria-label', 'Welcome to Daybook'); document.body.appendChild(d); }
+  const draw = () => {
+    const sl = slides[i], last = i === slides.length - 1;
+    d.innerHTML = `<div class="wl" aria-live="polite"><div class="wl-art">${sl.art}</div><h2>${esc(sl.title)}</h2><p>${esc(sl.body)}</p>
+      <div class="wl-dots" aria-label="Step ${i + 1} of ${slides.length}">${slides.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="wl-foot">${last ? '' : '<button class="btn" data-wl="skip">Skip</button>'}<button class="btn primary" data-wl="next">${last ? (invited ? 'Create my account' : 'Get started') : 'Next'}</button></div></div>`;
+    d.querySelector('[data-wl="next"]').focus({ focusVisible: false });
+  };
+  d.onclick = e => {
+    const b = e.target.closest('[data-wl]'); if (!b) return;
+    if (b.dataset.wl === 'next' && i < slides.length - 1) { i++; haptic(); draw(); return; }
+    d.close();
+  };
+  if (!d.open) d.showModal();
+  draw();
+}
+
 function applyIcons() { if (prefs.icons && prefs.icons !== 'color') document.documentElement.dataset.icons = prefs.icons; else delete document.documentElement.dataset.icons; }
 applyIcons();
 function applyPalette() { if (prefs.palette && prefs.palette !== 'classic') document.documentElement.dataset.palette = prefs.palette; else delete document.documentElement.dataset.palette; }
@@ -1337,6 +1427,7 @@ $('#selbar').addEventListener('click', async e => {
     const { row, dx } = sw; sw = null;
     row.classList.remove('swiping', 'sw-when', 'sw-pick'); row.style.transform = '';
     const id = row.dataset.id;
+    if (Math.abs(dx) > 60) haptic();
     if (dx > 60) { if (state.pick) endPick(); askWhen(1).then(ch => { if (ch) { S.update(id, ch); toast(ch.when ? `Moved to ${fmtDate(ch.when)}` : 'Date removed'); } }); }
     else if (dx < -60) togglePick(id);
     swallow = { row, until: Date.now() + 450 };   // the click on the row that may follow the swipe
@@ -1494,6 +1585,7 @@ function quickEntryFromHash() {
     toast('Added: ' + S.get(t.id).title);
   }
   history.replaceState(null, '', '#/inbox'); render();
+  if (!title) setTimeout(() => newTodo(), 60);   // the app icon's "New to-do" shortcut
   return true;
 }
 
@@ -1508,10 +1600,10 @@ function quickAdd(text, extra = {}) {
 }
 
 let toastTimer, undoFn = null;
-function toast(msg, undo) {
+function toast(msg, undo, label = 'Undo') {
   const el = $('#toast');
   undoFn = undo || null;
-  el.innerHTML = esc(msg) + (undo ? ' <button data-act="undo">Undo</button>' : '');
+  el.innerHTML = esc(msg) + (undo ? ` <button data-act="undo">${esc(label)}</button>` : '');
   el.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 6000 : 2200);
 }
@@ -1707,6 +1799,10 @@ document.addEventListener('click', async e => {
       if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) break;
       S.remove(a.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today'); break;
     }
+    case 'backup-now': { el.disabled = true; el.textContent = 'Backing up…'; try { await Y.backupNow(); toast('Backed up on your server'); backupCache = null; } catch (err) { toast(err.message); } renderMain(); break; }
+    case 'backup-get': { try { download(el.dataset.name.replace('.gz', ''), await Y.backupText(el.dataset.name)); } catch (err) { toast(err.message); } break; }
+    case 'text-size': prefs.textSize = el.dataset.v; savePrefs(); applyTextSize(); renderMain(); break;
+    case 'welcome': showWelcome(true); break;
     case 'export': download(`daybook-backup-${T()}.json`, JSON.stringify(S.exportAll(), null, 1)); break;
     case 'del-tag': {
       const tg = S.get(el.dataset.tag);
@@ -1906,7 +2002,7 @@ const SHORTCUTS = [
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
-  ['Power', [['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
+  ['Power', [['⌘K  (nothing selected)', 'Command palette: jump anywhere, run any action'], ['⌘Z  ⇧⌘Z', 'Undo / redo the last change'], ['Drag the +', 'Add a to-do right where you drop it'], ['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
   ['Help', [['?', 'This list']]],
 ];
 function showShortcuts() {
@@ -2024,28 +2120,57 @@ function newHeading() {
 function toggleSidebar() { prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); }
 
 // Quick find: lists, projects, areas, tags and to-dos.
+// ---------- command palette (⌘K, ⌘F or /): jump anywhere or run an action ----------
+function commands() {
+  const th = prefs.theme || 'auto';
+  return [
+    { label: 'New To-Do', key: 'N', run: () => newTodo() },
+    { label: 'New Project or Area', key: '⇧N', run: newList },
+    { label: 'New Note', run: () => { if (state.mode !== 'notes') go('#/notes'); setTimeout(() => newNote(), 30); } },
+    ...visibleLists().map((k, i) => ({ label: 'Go to ' + LISTS[k].title, key: i < 8 ? '⌘' + (i + 1) : '', go: '#/' + k })),
+    { label: 'Go to Calendar', go: '#/calendar' },
+    { label: 'Go to Notes', key: '\\', go: '#/notes' },
+    { label: 'Focus timer', key: 'F', go: '#/timer' },
+    { label: 'Settings', go: '#/settings' },
+    ...(S.canUndo() ? [{ label: 'Undo', key: '⌘Z', run: doUndo }] : []),
+    ...(S.canRedo() ? [{ label: 'Redo', key: '⇧⌘Z', run: doRedo }] : []),
+    { label: th === 'dark' ? 'Light mode' : 'Dark mode', run: () => setTheme(th === 'dark' ? 'light' : 'dark') },
+    ...(th !== 'auto' ? [{ label: 'Match system appearance', run: () => setTheme('auto') }] : []),
+    { label: prefs.sideHidden ? 'Show sidebar' : 'Hide sidebar', key: '⌘/', run: toggleSidebar },
+    ...(Y.user() ? [{ label: 'Sync now', run: () => { Y.syncNow(); toast('Syncing…'); } }] : []),
+    { label: 'Keyboard shortcuts', key: '?', run: showShortcuts },
+    { label: 'Welcome tour', run: () => showWelcome(true) },
+    { label: 'Check for updates', run: () => checkForUpdate(true) },
+  ].map(c => ({ ...c, kind: 'cmd' }));
+}
 function findItems(q) {
-  const n = q.trim().toLowerCase(); if (!n) return [];
+  const n = q.trim().toLowerCase();
+  if (!n) return commands().slice(0, 14);
   const hit = s => (s || '').toLowerCase().includes(n);
-  const out = [];
-  for (const k of NAV_LISTS) if (hit(LISTS[k].title)) out.push({ kind: 'List', label: LISTS[k].title, go: '#/' + k });
+  const out = commands().filter(c => hit(c.label) || hit(c.label.replace(/^Go to /, '')));
   for (const p of S.list('project')) if (hit(p.title)) out.push({ kind: p.status === 'open' ? 'Project' : 'Closed project', label: p.title, go: '#/project/' + p.id });
   for (const a of S.list('area')) if (hit(a.title)) out.push({ kind: 'Area', label: a.title, go: '#/area/' + a.id });
   for (const t of S.list('tag')) if (hit(t.title)) out.push({ kind: 'Tag', label: '#' + t.title, tag: t.id });
   for (const t of S.list('task', t => hit(t.title) || hit(t.notes)).sort((a, b) => (a.status !== 'open') - (b.status !== 'open')).slice(0, 40))
     out.push({ kind: t.status === 'open' ? (projectOf(t)?.title || 'To-do') : 'Logbook', label: t.title || 'New To-Do', task: t.id, done: t.status !== 'open' });
-  return out.slice(0, 50);
+  for (const nt of N.search(q).slice(0, 15)) out.push({ kind: 'Note', label: N.noteTitle(nt), go: '#/note/' + nt.id });
+  return out.slice(0, 60);
 }
 function quickFind() {
   let d = $('#find');
-  if (!d) { d = document.createElement('dialog'); d.id = 'find'; d.className = 'prompt find'; document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
-  d.innerHTML = `<div class="fd"><div class="fd-in">${I.search}<input placeholder="Find to-dos, projects, tags…" aria-label="Find" autocomplete="off"></div><div class="fd-list" role="listbox"></div></div>`;
+  if (!d) { d = document.createElement('dialog'); d.id = 'find'; d.className = 'prompt find'; d.setAttribute('aria-label', 'Command palette'); document.body.appendChild(d); d.addEventListener('click', e => { if (e.target === d) d.close(); }); }
+  d.innerHTML = `<div class="fd"><div class="fd-in">${I.search}<input placeholder="Search or type a command…" aria-label="Search or type a command" role="combobox" aria-controls="fd-list" aria-expanded="true" autocomplete="off"></div><div class="fd-list" id="fd-list" role="listbox"></div><div class="fd-foot muted small"><span>↑↓ to move</span><span>↵ to open</span><span>esc to close</span></div></div>`;
   const input = $('input', d), list = $('.fd-list', d);
-  let items = [], idx = 0;
-  const draw = () => { list.innerHTML = items.map((it, i) => `<button class="fd-row${i === idx ? ' on' : ''}${it.done ? ' done' : ''}" data-i="${i}"><span>${esc(it.label)}</span><span class="muted small">${esc(it.kind)}</span></button>`).join('') || (input.value ? '<p class="muted small fd-empty">Nothing found</p>' : ''); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); };
+  let items = findItems(''), idx = 0;
+  const draw = () => {
+    list.innerHTML = items.map((it, i) => `<button class="fd-row${i === idx ? ' on' : ''}${it.done ? ' done' : ''}${it.kind === 'cmd' ? ' cmd' : ''}" role="option" aria-selected="${i === idx}" id="fd-${i}" data-i="${i}"><span>${esc(it.label)}</span><span class="muted small">${it.kind === 'cmd' ? (it.key ? `<kbd>${esc(it.key)}</kbd>` : '') : esc(it.kind)}</span></button>`).join('') || (input.value ? '<p class="muted small fd-empty">Nothing found</p>' : '');
+    input.setAttribute('aria-activedescendant', items.length ? 'fd-' + idx : '');
+    list.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  };
   const pick = i => {
     const it = items[i]; if (!it) return; d.close();
-    if (it.go) go(it.go);
+    if (it.run) it.run();
+    else if (it.go) go(it.go);
     else if (it.tag) { state.tags = new Set([it.tag]); renderMain(); }
     else if (it.task) { const t = S.get(it.task); go(t.projectId ? '#/project/' + t.projectId : t.status !== 'open' ? '#/logbook' : inInbox(t) ? '#/inbox' : '#/today'); setTimeout(() => { select(it.task); openSheet(it.task); }, 60); }
   };
@@ -2056,8 +2181,43 @@ function quickFind() {
     if (e.key === 'Enter') { e.preventDefault(); pick(idx); }
   });
   list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  draw();
   d.showModal(); input.focus();
 }
+
+// ---------- undo / redo ----------
+function doUndo() { if (S.undo()) { haptic(); toast('Undone', doRedo, 'Redo'); } else toast('Nothing to undo'); }
+function doRedo() { if (S.redo()) toast('Redone'); else toast('Nothing to redo'); }
+// ⌘Z / ⇧⌘Z undo the last change anywhere (not while typing: then the text box undoes its own typing).
+// ⌘K opens the command palette when no to-do is selected (with one selected it completes it, like Things).
+window.addEventListener('keydown', e => {
+  const cmd = e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform)); if (!cmd || e.altKey) return;
+  const low = e.key.toLowerCase(), el = e.target;
+  const typing = el.closest && el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+  if (low === 'z' && !typing && !$('#prompt').open && !$('#find')?.open) {
+    e.preventDefault(); e.stopImmediatePropagation(); e.shiftKey ? doRedo() : doUndo(); return;
+  }
+  if (low === 'y' && !typing && !$('#prompt').open) { e.preventDefault(); e.stopImmediatePropagation(); doRedo(); return; }
+  if (low === 'k' && !e.shiftKey && !$('#sheet').open && !$('#prompt').open && !selectedIds().length && !(typing && state.mode === 'notes')) {
+    e.preventDefault(); e.stopImmediatePropagation(); $('#find')?.open ? $('#find').close() : quickFind();
+  }
+}, true);
+
+// ---------- magic plus: drag the + into the list ----------
+initMagicPlus({ onDrop(spot) {
+  const v = viewData(state.route); if (!v || v.noAdd) { newTodo(); return; }
+  const fields = { ...structuredClone(v.defaults || {}), tagIds: [...state.tags] };
+  const sec = spot.section, b = spot.before && S.get(spot.before), a = spot.after && S.get(spot.after);
+  if (v.project) fields.headingId = sec.dataset.dropHeading || null;
+  if (sec.dataset.day) fields.when = sec.dataset.day;
+  if (sec.dataset.evening) fields.evening = true;
+  const near = b || a;
+  if (near && ['anytime', 'someday', 'mine'].includes(state.route.name)) Object.assign(fields, { projectId: near.projectId, areaId: near.areaId, headingId: near.headingId });
+  fields.order = b && a ? (b.order + a.order) / 2 : b ? b.order + 1000 : a ? a.order - 1000 : Date.now();
+  state.compose = isPhone();
+  const t = S.create('task', fields);
+  openSheet(t.id, null, state.compose);
+} });
 
 // Runs before the main shortcut handler; handles the newer shortcuts and multi-selection.
 window.addEventListener('keydown', e => {
@@ -2246,7 +2406,7 @@ let pressTimer = null, pressXY = null, pressFired = false;
 document.addEventListener('pointerdown', e => {
   const a = e.target.closest('#sidebar [data-proj]'); if (!a || e.pointerType !== 'touch' || e.target.closest('.side-grip')) return;
   pressXY = [e.clientX, e.clientY]; pressFired = false;
-  pressTimer = setTimeout(() => { pressFired = true; const p = S.get(a.dataset.proj); if (p) sidebarProjectMenu(p); }, 550);
+  pressTimer = setTimeout(() => { pressFired = true; haptic(); const p = S.get(a.dataset.proj); if (p) sidebarProjectMenu(p); }, 550);
 });
 document.addEventListener('pointermove', e => { if (pressTimer && Math.hypot(e.clientX - pressXY[0], e.clientY - pressXY[1]) > 8) { clearTimeout(pressTimer); pressTimer = null; } });
 document.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = null; });
@@ -2534,6 +2694,7 @@ document.addEventListener('change', async e => {
   }
   if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
   if (el.dataset.orgPick) { el.checked ? orgPicked.add(el.dataset.orgPick) : orgPicked.delete(el.dataset.orgPick); return; }
+  if (el.dataset.act === 'haptics') { localStorage.setItem('daybook.haptics', el.checked ? 'on' : 'off'); if (el.checked) haptic(); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
@@ -2640,9 +2801,18 @@ F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state
 if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
 Y.onStatus(st => { if (st.state === 'ok') uploadSoon(); renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
+applyTextSize();
 render();
 quickEntryFromHash();
 openFromHash();
+if (S.firstRun || Y.pendingInvite()) setTimeout(() => showWelcome(), 300);
+// Offline / online: the sidebar line and a small badge at the top.
+function netBadge() { const b = $('#net'); if (b) b.hidden = navigator.onLine; }
+addEventListener('online', () => { netBadge(); renderSidebar(); Y.user() && Y.syncNow(); });
+addEventListener('offline', () => { netBadge(); renderSidebar(); });
+netBadge();
+setInterval(() => { const el = $('#sync-line'); if (el && !document.hidden) el.outerHTML = syncLine(); }, 60000);
+matchMedia('(pointer: coarse)').addEventListener?.('change', applyTextSize);
 if (authRedirect?.error) toast(authRedirect.error);
 else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pendingInvite()))) { go('#/settings'); afterSignIn(); }
 // ---------- updates ----------
