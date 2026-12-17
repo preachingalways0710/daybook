@@ -12,7 +12,7 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.27.0';
+export const APP_VERSION = '1.27.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -287,7 +287,7 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span>${syncDot()}</span>
-    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="Light or dark (now ${prefs.theme || 'auto'})" title="Light / Dark / Auto (now ${prefs.theme || 'auto'})">${prefs.theme === 'dark' ? I.moon : prefs.theme === 'light' ? I.sun : I.sunmoon}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
+    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     <button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>
@@ -1353,6 +1353,8 @@ function applyIcons() { if (prefs.icons && prefs.icons !== 'color') document.doc
 applyIcons();
 function applyPalette() { if (prefs.palette && prefs.palette !== 'classic') document.documentElement.dataset.palette = prefs.palette; else delete document.documentElement.dataset.palette; }
 applyPalette();
+// The top button flips Light ↔ Dark from what is showing now; Auto is chosen in Settings › Appearance.
+const isDarkNow = () => document.documentElement.dataset.theme === 'dark';
 function setTheme(v) { prefs.theme = v; savePrefs(); applyTheme(); renderSidebar(); if (state.route.name === 'settings') renderMain(); }
 darkMQ.addEventListener?.('change', applyTheme);
 applyTheme();
@@ -1858,7 +1860,7 @@ document.addEventListener('click', async e => {
     case 'push-test': { el.disabled = true; el.textContent = 'Sending…'; try { const r = await Y.pushApi('push_test', {}); toast(r.sent ? 'Test sent. It should appear in a moment.' : 'Nothing was sent. Try turning notifications off and on.'); } catch (err) { toast(err.message); } el.disabled = false; el.textContent = 'Send a test'; break; }
     case 'icons': prefs.icons = el.dataset.v; savePrefs(); applyIcons(); renderSidebar(); renderMain(); break;
     case 'palette': prefs.palette = el.dataset.v; savePrefs(); applyPalette(); renderSidebar(); renderMain(); break;
-    case 'theme-cycle': { const order = ['auto', 'dark', 'light'], cur = prefs.theme || 'auto'; const nx = order[(order.indexOf(cur) + 1) % 3]; setTheme(nx); toast(nx === 'auto' ? 'Auto: follows your device' : nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
+    case 'theme-cycle': { const nx = isDarkNow() ? 'light' : 'dark'; setTheme(nx); toast(nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
     case 'someday-toggle': prefs.somedayHidden = !prefs.somedayHidden; savePrefs(); renderMain(); break;
     // notes
     case 'mode': switchMode(el.dataset.mode); break;
