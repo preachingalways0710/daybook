@@ -17,7 +17,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.41.0';
+export const APP_VERSION = '1.41.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -3120,33 +3120,40 @@ document.addEventListener('dragstart', e => {
   e.dataTransfer.effectAllowed = 'move';
   requestAnimationFrame(() => $('#sidebar').classList.add('dragging'));
 });
-document.addEventListener('dragend', () => { $('#sidebar').classList.remove('dragging'); document.querySelectorAll('.drop-on').forEach(x => x.classList.remove('drop-on')); });
+const clearProjDrop = () => document.querySelectorAll('.drop-on, .drop-above, .drop-below').forEach(x => x.classList.remove('drop-on', 'drop-above', 'drop-below'));
+document.addEventListener('dragend', () => { $('#sidebar').classList.remove('dragging'); clearProjDrop(); });
 function dropTarget(e) { return e.target.closest && (e.target.closest('[data-proj]') || e.target.closest('[data-drop-area]')); }
+// Over a project: a line above or below it (where it will go). Over an area: drop into that area.
+const projSide = (t, e) => { const r = t.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 ? 'above' : 'below'; };
 document.addEventListener('dragover', e => {
   if (!e.dataTransfer.types.includes('text/x-daybook-project')) return;
   const t = dropTarget(e); if (!t) return;
   e.preventDefault();
-  document.querySelectorAll('.drop-on').forEach(x => x !== t && x.classList.remove('drop-on'));
-  t.classList.add('drop-on');
+  const cls = t.dataset.proj ? 'drop-' + projSide(t, e) : 'drop-on';
+  if (t.classList.contains(cls)) return;
+  clearProjDrop(); t.classList.add(cls);
 });
 document.addEventListener('drop', e => {
   const id = e.dataTransfer.getData('text/x-daybook-project');
   const t = dropTarget(e);
   if (!id || !t) return;
-  e.preventDefault();
+  e.preventDefault(); clearProjDrop();
   if (t.dataset.proj) {
     if (t.dataset.proj === id) return;
-    const target = S.get(t.dataset.proj);
+    const target = S.get(t.dataset.proj), below = projSide(t, e) === 'below';
     const sibs = S.list('project', p => p.status === 'open' && (p.areaId || null) === (target.areaId || null) && p.id !== id);
     const i = sibs.findIndex(p => p.id === target.id);
-    const before = i > 0 ? sibs[i - 1].order : target.order - 1000;
-    S.update(id, { areaId: target.areaId || null, order: (before + target.order) / 2 });
+    const order = below
+      ? (i < sibs.length - 1 ? (target.order + sibs[i + 1].order) / 2 : target.order + 1000)
+      : ((i > 0 ? sibs[i - 1].order : target.order - 1000) + target.order) / 2;
+    S.update(id, { areaId: target.areaId || null, order });
   } else {
     const areaId = t.dataset.dropArea || null;
     const last = S.list('project', p => (p.areaId || null) === areaId).pop();
     S.update(id, { areaId, order: last ? last.order + 1000 : Date.now() });
   }
 });
+
 
 
 document.addEventListener('change', async e => {
