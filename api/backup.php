@@ -1,16 +1,17 @@
 <?php
-// Weekly backups. Once a week (from cron.php) the server writes, for each
+// Daily backups. Once a day (from cron.php) the server writes, for each
 // person, a gzipped copy of every record they own, in the same format as the
 // app's Settings › Export backup, so Settings › Import restores it.
 // Files live in <files dir>/backups/<user id>/daybook-YYYY-MM-DD.json.gz
-// (outside the web root, or behind "Require all denied"). The last 8 are kept.
+// (outside the web root, or behind "Require all denied"). The last 14 are kept.
+// dropbox.php also copies them to Dropbox when the person has connected it.
 //
 //   GET  backups                 this person's backups (newest first)
 //   GET  backup &name=<file>     download one (plain JSON)
 //   POST backup_now              make one now
 
-const BACKUP_KEEP = 8;
-const BACKUP_EVERY = 7 * 86400;
+const BACKUP_KEEP = 14;
+const BACKUP_EVERY = 86400;
 
 function backup_dir(string $userId): string {
   if (!preg_match('/^[a-f0-9-]{36}$/', $userId)) fail(400, 'Bad user');
@@ -38,7 +39,7 @@ function backup_user(PDO $db, string $userId): array {
   return ['name' => $name, 'records' => $n];
 }
 
-// Called every minute by cron.php: does the weekly run when it is due.
+// Called every minute by cron.php: does the daily run when it is due.
 function run_weekly_backups(PDO $db): int {
   $last = (int)(setting($db, 'backup_last') ?? 0);
   if (time() - $last < BACKUP_EVERY) return 0;

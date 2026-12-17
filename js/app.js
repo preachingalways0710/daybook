@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.35.2';
+export const APP_VERSION = '1.36.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1339,25 +1339,88 @@ function settingsView() {
   </div>`;
 }
 
-// ---------- backups: on this device (export/import) and weekly on the server ----------
-let backupCache = null, backupLoading = false;
+// ---------- backups: on this device (export/import), daily on the server, and to Dropbox ----------
+let backupCache = null, backupLoading = false, dbx = null, dbxLoading = false, dbxList = null;
 function backupCard() {
   const on = Y.configured() && Y.user();
   if (on && !backupCache && !backupLoading) loadBackups();
-  if (!on) backupCache = null;
+  if (on && !dbx && !dbxLoading) loadDropbox();
+  if (!on) { backupCache = null; dbx = null; dbxList = null; }
   const list = backupCache?.backups || [];
-  const server = on ? `<h3 class="small">Weekly server backups</h3>
-      <p>Every week your server keeps a full copy of your Daybook (the last 8 weeks). Download one and use Import to restore it.</p>
-      ${backupCache ? (list.length ? list.map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made within a week, or now:</p>') : '<p class="muted small">Loading…</p>'}
-      <div class="row"><button class="btn" data-act="backup-now">Back up now</button></div>` : '<p class="muted small">Turn on sync to get automatic weekly backups on your server too.</p>';
+  const server = on ? `<h3 class="small">Daily server backups</h3>
+      <p>Every night your server keeps a full copy of your Daybook (the last 14 days). Download one and use Import to restore it.</p>
+      ${backupCache ? (list.length ? list.slice(0, 5).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made tonight, or now:</p>') : '<p class="muted small">Loading…</p>'}
+      <div class="row"><button class="btn" data-act="backup-now">Server backup now</button></div>` : '<p class="muted small">Turn on sync to get automatic daily backups on your server and in Dropbox.</p>';
   return `<section class="card">
       <h2>Backup</h2>
-      <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed).</p>
+      ${on ? dropboxPart() : ''}
+      <h3 class="small">On this device</h3>
+      <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed). Dropbox and server backups (.json.gz) import too.</p>
       <div class="row"><button class="btn" data-act="export">Export backup</button>
-      <label class="btn">Import backup<input type="file" accept="application/json,.json" data-act="import" hidden></label></div>
+      <label class="btn">Import backup<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
       ${server}
     </section>`;
 }
+function dropboxPart() {
+  const d = dbx;
+  let body;
+  if (!d) body = '<p class="muted small">Loading…</p>';
+  else if (!d.app) body = d.owner ? `<p>Daybook can copy a backup to your Dropbox every night, into <b>Apps › Daybook</b> (like PrayerMate). One-time setup:</p>
+      <ol class="small"><li>Open <a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps</a> › Create app › Scoped access › <b>App folder</b>, name it <b>Daybook</b> (or any free name).</li>
+      <li>On the Permissions tab tick <b>files.content.write</b> and <b>files.content.read</b>, then Submit.</li>
+      <li>On the Settings tab, under Redirect URIs, add <code class="sel">${esc(d.redirect)}</code></li>
+      <li>Copy the <b>App key</b> from the Settings tab and paste it here:</li></ol>
+      <div class="row"><input type="text" data-dbx-key placeholder="App key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="dbx-key">Save</button></div>`
+    : '<p class="muted small">Dropbox backups aren’t set up on the server yet. Ask the owner to set them up in Settings.</p>';
+  else if (!d.connected) body = `<p>Back up to your Dropbox every night, into <b>Apps › Daybook</b>. Each day’s copy is kept for 30 days, and the first of each month for a year. Attachments are copied too.</p>
+      ${d.error ? `<p class="small" style="color:var(--red,#d33)">${esc(d.error)}</p>` : ''}
+      <div class="row"><button class="btn primary" data-act="dbx-connect">Connect Dropbox</button></div>`;
+  else {
+    const last = d.last ? new Date(d.last * 1000) : null;
+    const when = last ? `${esc(fmtDate(last.toISOString().slice(0, 10)))}, ${last.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'not yet';
+    body = `<p>Connected${d.account ? ` to <b>${esc(d.account)}</b>` : ''}. Every night a copy goes to <b>Dropbox › Apps › Daybook</b>.</p>
+      <p class="small">Last backup: <b>${when}</b>${d.pending ? ` <span class="muted">(still copying ${d.pending} attachment${d.pending === 1 ? '' : 's'})</span>` : ''}</p>
+      ${d.error ? `<p class="small" style="color:var(--red,#d33)">Last try failed: ${esc(d.error)}</p>` : ''}
+      <div class="row"><button class="btn" data-act="dbx-now">Back up now</button><button class="btn" data-act="dbx-list">Restore…</button><button class="btn-small" data-act="dbx-off">Disconnect</button></div>
+      ${dbxList ? (dbxList.length ? `<p class="muted small">Restoring puts back anything missing from that day. Nothing you have now is removed or changed.</p>` + dbxList.slice(0, 40).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="dbx-restore" data-name="${esc(b.name)}">Restore</button></div>`).join('') : '<p class="muted small">No backups in Dropbox yet.</p>') : ''}`;
+  }
+  return `<h3 class="small">Dropbox</h3>${body}`;
+}
+async function loadDropbox() {
+  dbxLoading = true;
+  try { dbx = await Y.dropbox(); } catch { dbx = { app: false, owner: false }; }
+  dbxLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
+}
+async function dropboxAction(act, el) {
+  const busy = (t) => { el.disabled = true; el.textContent = t; };
+  try {
+    if (act === 'dbx-key') { const k = $('[data-dbx-key]')?.value.trim(); if (!k) return; dbx = await Y.dropbox({ do: 'app', key: k }); toast('Dropbox app saved'); }
+    else if (act === 'dbx-connect') {
+      const w = window.open('', '_blank');   // open now, while it still counts as a tap
+      const { url } = await Y.dropbox({ do: 'start' });
+      if (w) w.location = url; else location.href = url;
+      return;
+    }
+    else if (act === 'dbx-now') { busy('Backing up…'); const r = await Y.dropbox({ do: 'now' }); toast(`Backed up to Dropbox (${r.records} items)`); dbx = null; }
+    else if (act === 'dbx-list') { busy('Loading…'); dbxList = (await Y.dropbox({ do: 'list' })).backups; }
+    else if (act === 'dbx-off') {
+      if (!(await ask({ title: 'Disconnect Dropbox?', extra: '<p class="muted">Nightly Dropbox backups stop. The backups already in Dropbox stay there.</p>', ok: 'Disconnect', danger: true }))) return;
+      dbx = await Y.dropbox({ do: 'disconnect' }); dbxList = null;
+    }
+    else if (act === 'dbx-restore') {
+      const day = fmtDate(el.dataset.name.slice(8, 18));
+      if (!(await ask({ title: `Restore the backup from ${day}?`, extra: '<p class="muted">Anything missing that was in this backup comes back. Nothing you have now is removed or changed.</p>', ok: 'Restore' }))) return;
+      busy('Restoring…');
+      const r = await Y.dropbox({ do: 'restore', name: el.dataset.name });
+      await S.importAll(r.backup);
+      toast(`Backup from ${day} restored` + (r.filesRestored ? `, with ${r.filesRestored} attachment${r.filesRestored === 1 ? '' : 's'}` : ''));
+    }
+  } catch (err) { toast(err.message); }
+  renderMain();
+}
+window.addEventListener('message', e => { if (e.data === 'daybook-dropbox') { dbx = null; if (state.route.name === 'settings') renderMain(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.route.name === 'settings' && dbx && !dbx.connected) { dbx = null; renderMain(); } });
 async function loadBackups() {
   backupLoading = true;
   try { backupCache = await Y.backups(); } catch { backupCache = { backups: [] }; }
@@ -2181,6 +2244,7 @@ document.addEventListener('click', async e => {
       S.remove(a.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today'); break;
     }
     case 'backup-now': { el.disabled = true; el.textContent = 'Backing up…'; try { await Y.backupNow(); toast('Backed up on your server'); backupCache = null; } catch (err) { toast(err.message); } renderMain(); break; }
+    case 'dbx-key': case 'dbx-connect': case 'dbx-now': case 'dbx-list': case 'dbx-off': case 'dbx-restore': dropboxAction(act, el); break;
     case 'backup-get': { try { download(el.dataset.name.replace('.gz', ''), await Y.backupText(el.dataset.name)); } catch (err) { toast(err.message); } break; }
     case 'text-size': prefs.textSize = el.dataset.v; savePrefs(); applyTextSize(); renderMain(); break;
     case 'welcome': showWelcome(true); break;
@@ -3099,7 +3163,11 @@ document.addEventListener('change', async e => {
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'import' && el.files[0]) {
-    try { await S.importAll(JSON.parse(await el.files[0].text())); toast('Backup imported'); }
+    try {
+      const f = el.files[0];
+      const text = /\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
+      await S.importAll(JSON.parse(text)); toast('Backup imported');
+    }
     catch (err) { toast('Could not import: ' + err.message); }
     el.value = '';
   }
