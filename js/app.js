@@ -9,7 +9,9 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.25.1';
+// Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
+export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
+export const APP_VERSION = '1.26.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -260,7 +262,7 @@ function viewData(r) {
 // ---------- rendering ----------
 function render() {
   state.route = parseRoute();
-  const narrow = matchMedia('(max-width: 760px)').matches;
+  const narrow = matchMedia(PHONE_MQ).matches;
   const rn = state.route.name;
   if (NOTE_ROUTES.includes(rn)) { state.mode = 'notes'; state.lastNotes = location.hash; }
   else if (rn === 'timer') state.mode = 'timer';
@@ -276,7 +278,9 @@ function navItem(key, label, icon, count, href) {
   return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
 }
 
+const GRIP = `<span class="side-grip" role="button" aria-label="Drag to move up or down" title="Drag to move">${I.grip}</span>`;
 function renderSidebar() {
+  if (gripDrag) { gripDrag.stale = true; return; }   // never rebuild the list under a finger that is moving a row
   const c = counts();
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
@@ -301,7 +305,7 @@ function renderSidebar() {
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
-  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" class="nav-item`);
+  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`);
   const loose = projects.filter(p => !p.areaId || !S.get(p.areaId));
   h += `<div class="drop-loose" data-drop-area="">${loose.length ? '' : '<span>Drop here to remove from area</span>'}`;
   for (const p of loose) h += projItem(p);
@@ -309,7 +313,7 @@ function renderSidebar() {
   for (const a of areas) {
     h += `<div class="nav-area-row" data-drop-area="${a.id}"${a.color ? ` style="background:${esc(a.color)}"` : ''}><a class="nav-area${state.route.name === 'area' && state.route.id === a.id ? ' active' : ''}" href="#/area/${a.id}"><span class="area-ic">${I.areaW}</span><span class="lbl">${esc(a.title || 'New Area')}</span></a>
       <button class="area-plus area-caret${prefs.collapsed?.[a.id] ? ' shut' : ''}" data-act="area-collapse" data-area="${a.id}" aria-label="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects in ${esc(a.title)}" title="${prefs.collapsed?.[a.id] ? 'Show' : 'Hide'} projects">${I.caret}</button>
-      <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button></div>`;
+      <button class="area-plus" data-act="new-project-in-area" data-area="${a.id}" aria-label="New project in ${esc(a.title)}" title="New project in ${esc(a.title)}">${I.plus}</button>${GRIP}</div>`;
     if (!prefs.collapsed?.[a.id]) for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
   $('#sidebar').innerHTML = h + sideFoot();
@@ -939,9 +943,9 @@ function turnIntoNote(tid) {
   toast('Turned into a note', () => { S.update(tid, { deleted: false }); S.update(n.id, { deleted: true }); history.back(); });
 }
 function switchMode(mode) {
-  if (mode === state.mode && !matchMedia('(max-width: 760px)').matches) return;
+  if (mode === state.mode && !matchMedia(PHONE_MQ).matches) return;
   state.mode = mode;
-  if (mode !== 'timer' && matchMedia('(max-width: 760px)').matches && state.route.name === 'home') { render(); return; }
+  if (mode !== 'timer' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
   go(mode === 'timer' ? '#/timer' : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
@@ -1576,7 +1580,7 @@ async function projectMenu() {
   }
   if (r.value === 'delete') {
     if (!(await ask({ title: `Delete "${p.title || 'this project'}"?`, extra: '<p class="muted">Its to-dos are deleted too.</p>', ok: 'Delete', danger: true }))) return;
-    S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
+    S.remove(p.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today');
   }
 }
 async function areaMenu() {
@@ -1588,7 +1592,7 @@ async function areaMenu() {
   if (r.value === 'project') { const p = S.create('project', { title: '', areaId: a.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] }); go('#/project/' + p.id); setTimeout(() => $('[data-field="ptitle"]')?.focus(), 40); }
   if (r.value === 'delete') {
     if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) return;
-    S.remove(a.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today');
+    S.remove(a.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today');
   }
 }
 
@@ -1692,7 +1696,7 @@ document.addEventListener('click', async e => {
     case 'delete-project': {
       const p = S.get(state.route.id);
       if (!(await ask({ title: `Delete "${p.title || 'this project'}"?`, extra: '<p class="muted">Its to-dos are deleted too.</p>', ok: 'Delete', danger: true }))) break;
-      S.remove(p.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today'); break;
+      S.remove(p.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today'); break;
     }
     case 'new-project-in-area': {
       const p = S.create('project', { title: '', areaId: el.dataset.area || state.route.id, color: PROJECT_COLORS[S.list('project').length % PROJECT_COLORS.length] });
@@ -1701,7 +1705,7 @@ document.addEventListener('click', async e => {
     case 'delete-area': {
       const a = S.get(state.route.id);
       if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) break;
-      S.remove(a.id); go(matchMedia('(max-width: 760px)').matches ? '#/' : '#/today'); break;
+      S.remove(a.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today'); break;
     }
     case 'export': download(`daybook-backup-${T()}.json`, JSON.stringify(S.exportAll(), null, 1)); break;
     case 'del-tag': {
@@ -1870,7 +1874,7 @@ function selectNote(id) {
 }
 // Keys that apply while the Notes tab is showing (not typing). Returns true if handled.
 function notesKey(e) {
-  const k = e.key, r = state.route.name, narrow = matchMedia('(max-width: 760px)').matches;
+  const k = e.key, r = state.route.name, narrow = matchMedia(PHONE_MQ).matches;
   if (k === 'g' || (gPending && Date.now() - gPending < 1200)) return false;
   if (k === 'N') { e.preventDefault(); newFolder(); return true; }
   if (k === 'n') { e.preventDefault(); newNote(); return true; }
@@ -1921,7 +1925,7 @@ function moveSel(dir) {
   const i = ids.indexOf(state.sel);
   select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
 }
-function isPhone() { return matchMedia('(max-width: 760px)').matches; }
+function isPhone() { return matchMedia(PHONE_MQ).matches; }
 function newTodo(extra = {}) {
   state.compose = isPhone();
   const v = viewData(state.route);
@@ -2240,13 +2244,81 @@ document.addEventListener('contextmenu', e => {
 });
 let pressTimer = null, pressXY = null, pressFired = false;
 document.addEventListener('pointerdown', e => {
-  const a = e.target.closest('#sidebar [data-proj]'); if (!a || e.pointerType !== 'touch') return;
+  const a = e.target.closest('#sidebar [data-proj]'); if (!a || e.pointerType !== 'touch' || e.target.closest('.side-grip')) return;
   pressXY = [e.clientX, e.clientY]; pressFired = false;
   pressTimer = setTimeout(() => { pressFired = true; const p = S.get(a.dataset.proj); if (p) sidebarProjectMenu(p); }, 550);
 });
 document.addEventListener('pointermove', e => { if (pressTimer && Math.hypot(e.clientX - pressXY[0], e.clientY - pressXY[1]) > 8) { clearTimeout(pressTimer); pressTimer = null; } });
 document.addEventListener('pointerup', () => { clearTimeout(pressTimer); pressTimer = null; });
 document.addEventListener('click', e => { if (pressFired && e.target.closest('#sidebar [data-proj]')) { e.preventDefault(); e.stopPropagation(); pressFired = false; } }, true);
+
+// ---------- phone: drag the grip on the right to move projects and areas up or down ----------
+var gripDrag = null, gripClick = 0;
+function gripRows() { return [...document.querySelectorAll('#sidebar [data-proj], #sidebar .nav-area-row')]; }
+function gripMark(t, after) {
+  document.querySelectorAll('.g-before, .g-after').forEach(x => x.classList.remove('g-before', 'g-after'));
+  if (t) t.classList.add(after ? 'g-after' : 'g-before');
+}
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('#sidebar .side-grip'); if (!g) return;
+  e.preventDefault(); e.stopPropagation();
+  const row = g.closest('[data-proj], .nav-area-row');
+  gripDrag = { row, id: row.dataset.proj || row.dataset.dropArea, kind: row.dataset.proj ? 'project' : 'area', y0: e.clientY, t: null, after: false };
+  row.classList.add('lifting');
+  try { g.setPointerCapture(e.pointerId); } catch {}
+}, true);
+document.addEventListener('pointermove', e => {
+  const d = gripDrag; if (!d) return;
+  e.preventDefault();
+  const edge = 70, sb = $('#sidebar');
+  if (e.clientY < edge) sb.scrollBy(0, -10); else if (e.clientY > innerHeight - edge) sb.scrollBy(0, 10);
+  d.row.style.transform = `translateY(${e.clientY - d.y0}px)`;
+  let t = null, after = false;
+  for (const r of gripRows()) {
+    if (r === d.row) continue;
+    const b = r.getBoundingClientRect();
+    if (e.clientY >= b.top && e.clientY < b.bottom) { t = r; after = e.clientY > b.top + b.height / 2; break; }
+  }
+  if (t && d.kind === 'area') {   // areas only move among areas: a project row stands for its area
+    if (t.dataset.proj) { const aid = t.dataset.area; t = aid ? document.querySelector(`#sidebar .nav-area-row[data-drop-area="${aid}"]`) : null; after = true; }
+    if (t === d.row) t = null;
+  }
+  if (t && d.kind === 'project' && !t.dataset.proj) after = true;   // onto an area's title: first in that area
+  d.t = t; d.after = after; gripMark(t, after);
+}, { passive: false });
+function gripEnd(drop) {
+  const d = gripDrag; if (!d) return;
+  gripDrag = null; gripClick = Date.now();
+  d.row.classList.remove('lifting'); d.row.style.transform = ''; gripMark(null);
+  const t = d.t;
+  if (drop && t) {
+    if (d.kind === 'project') {
+      if (t.dataset.proj) {
+        const target = S.get(t.dataset.proj), areaId = target.areaId && S.get(target.areaId) ? target.areaId : null;
+        const sibs = S.list('project', p => p.status === 'open' && ((p.areaId && S.get(p.areaId)) ? p.areaId : null) === areaId && p.id !== d.id);
+        const i = sibs.findIndex(p => p.id === target.id);
+        const nb = d.after ? sibs[i + 1] : sibs[i - 1];
+        const order = nb ? (nb.order + target.order) / 2 : target.order + (d.after ? 1000 : -1000);
+        S.update(d.id, { areaId, order });
+      } else {
+        const areaId = t.dataset.dropArea;
+        const first = S.list('project', p => p.status === 'open' && p.areaId === areaId && p.id !== d.id)[0];
+        S.update(d.id, { areaId, order: first ? first.order - 1000 : Date.now() });
+        if (prefs.collapsed?.[areaId]) { delete prefs.collapsed[areaId]; savePrefs(); }
+      }
+    } else {
+      const areas = S.list('area', a => a.id !== d.id), i = areas.findIndex(a => a.id === t.dataset.dropArea);
+      if (i >= 0) {
+        const target = areas[i], nb = d.after ? areas[i + 1] : areas[i - 1];
+        S.update(d.id, { order: nb ? (nb.order + target.order) / 2 : target.order + (d.after ? 1000 : -1000) });
+      }
+    }
+  }
+  if (d.stale || !(drop && t)) renderSidebar();
+}
+document.addEventListener('pointerup', () => gripEnd(true));
+document.addEventListener('pointercancel', () => gripEnd(false));
+document.addEventListener('click', e => { if (Date.now() - gripClick < 400 && e.target.closest('#sidebar')) { e.preventDefault(); e.stopPropagation(); } }, true);
 
 // ---------- drag to-dos ----------
 document.addEventListener('dragstart', e => {
@@ -2508,7 +2580,15 @@ $('#sheet').addEventListener('close', () => {
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; takeOpenHash(); state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; openFromHash(); });
-matchMedia('(max-width: 760px)').addEventListener('change', render);
+// Switching between phone and wide layouts: save the open note first and keep the editor focused.
+matchMedia(PHONE_MQ).addEventListener('change', () => {
+  const typing = document.activeElement?.closest?.('[data-note-ed]');
+  if (noteEd) noteEd.flush();
+  render();
+  if (typing) focusEditor();
+});
+// iOS sometimes leaves the page zoomed or shifted sideways after turning the phone: snap it back.
+addEventListener('orientationchange', () => setTimeout(() => { if (window.scrollX) window.scrollTo(0, window.scrollY); }, 300));
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
 let pending = false, dirty = false, pointerDown = false;

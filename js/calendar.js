@@ -23,7 +23,7 @@ const cal = {
   sel: null,                      // selected item key: kind:id
 };
 const save = () => localStorage.setItem('daybook.cal', JSON.stringify({ mode: cal.mode, weekStart: cal.weekStart }));
-const narrow = () => matchMedia('(max-width: 760px)').matches;
+const narrow = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
 
 // ---------- external events (future: Google / Apple / .ics) ----------
 const sources = [];
