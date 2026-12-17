@@ -1117,3 +1117,7 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .routine-head svg { width: 16px; height: 16px; color: var(--ink3); flex: none; }
 .routine-head .r-chev { margin-left: auto; color: var(--ink3); font-size: 12px; }
 .app-link { word-break: break-all; }
+.mail-status:empty { display: none; }
+.mail-status { margin: 8px 0 0; font-size: var(--fs-sm); }
+.mail-status.bad { color: var(--red, #e0464e); }
+.mail-status.good { color: var(--green, #2e8540); }
