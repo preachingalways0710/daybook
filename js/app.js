@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.33.1';
+export const APP_VERSION = '1.34.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,6 +43,8 @@ const I = {
   sunrise: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 4v4M5 9l1.5 1.5M19 9l-1.5 1.5M2 22h20"/></svg>',
   hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>',
+  open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5Z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
   at: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
@@ -131,6 +133,7 @@ const FEATURES = [
   ['timeblock', 'Time-blocking: a Day view in Calendar to give to-dos a time', true],
   ['board', 'Board view for projects (columns by heading)', true],
   ['emailIn', 'Email to Inbox: forward emails to make to-dos', true],
+  ['routines', 'Routine projects: their to-dos fold into one line on Today', true],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -225,14 +228,17 @@ function groupByContainer(tasks) {
   return [...groups.values()].sort((x, y) => x.order - y.order);
 }
 
+// Routine projects (non-negotiables, chores): on Today their to-dos fold into one line you can open.
+const isRoutine = t => !!(t.projectId && S.get(t.projectId)?.routine);
 function viewData(r) {
   const t0 = T();
   switch (r.name) {
     case 'inbox': return { ...LISTS.inbox, groups: [{ tasks: openTasks(inInbox) }] };
     case 'today': {
-      const tasks = openTasks(t => inToday(t) && projectActive(t));
+      const all = openTasks(t => inToday(t) && projectActive(t));
+      const rout = feat('routines') ? all.filter(isRoutine) : [], tasks = all.filter(t => !rout.includes(t));
       const eve = tasks.filter(t => t.evening);
-      return { ...LISTS.today, groups: [{ tasks: tasks.filter(t => !t.evening) }, ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
+      return { ...LISTS.today, groups: [{ tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
     }
     case 'upcoming': {
       const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0)));
@@ -796,7 +802,16 @@ function pie(p, size = 18) {
 }
 
 // Notes show as text with clickable links; click anywhere else to edit.
-const LINK_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)/g;
+// Groups: 1-2 [label](link), 3 a bare link (web or an app's own link like shortcuts://…), 4 a Finder path.
+const SAFE_URL = String.raw`(?!(?:javascript|data|vbscript|blob|file):)(?:[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<)]+|(?:mailto|tel|sms):[^\s<)]+)`;
+const LINK_RE = new RegExp(String.raw`\[([^\]\n]+)\]\((${SAFE_URL})\)|((?<![a-z0-9+.-])(?!(?:javascript|data|vbscript|blob|file):)[a-z][a-z0-9+.-]{1,30}:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)`, 'gi');
+// How a bare link reads: a Shortcut link shows its name; other app links show as "Open <app>".
+function linkLabel(u) {
+  const sc = u.match(/^shortcuts:\/\/(?:x-callback-url\/)?run-shortcut\?name=([^&]+)/i);
+  if (sc) { try { return '▶ ' + decodeURIComponent(sc[1].replace(/\+/g, ' ')); } catch { return u; } }
+  return u;
+}
+const isWeb = u => /^https?:/i.test(u);
 // People you can be waiting on: the project's people if it is shared, else everyone you share with.
 function waitPool(t) {
   const me = Team.me();
@@ -827,10 +842,12 @@ function pickMention(el, email) {
 }
 function linkify(text, fmt = esc) {
   let out = '', last = 0;
+  const a = (href, label) => `<a href="${esc(href)}"${isWeb(href) ? ' target="_blank" rel="noopener"' : ' class="app-link"'}>${esc(label)}</a>`;
   for (const m of text.matchAll(LINK_RE)) {
     out += fmt(text.slice(last, m.index));
-    if (m[1]) out += `<a href="${esc(m[1])}" target="_blank" rel="noopener">${esc(m[1])}</a>`;
-    else out += `<a href="#" class="file-link" data-path="${esc(m[2].trim())}" title="Copy this path for Finder">${I.folder}${esc(m[2].trim())}</a>`;
+    if (m[2]) out += a(m[2], m[1]);
+    else if (m[3]) out += a(m[3], linkLabel(m[3]));
+    else out += `<a href="#" class="file-link" data-path="${esc(m[4].trim())}" title="Copy this path for Finder">${I.folder}${esc(m[4].trim())}</a>`;
     last = m.index + m[0].length;
   }
   return out + fmt(text.slice(last));
@@ -939,10 +956,24 @@ const RE_TEL = /(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,3}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4
 const RE_ADDR = /^(?:\s*(?:address|endereço|endereco|local|📍)\s*:?\s*)(.+)$|^(\d+\s+.+\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|way|ct|court|hwy)\b.*|(?:rua|r\.|av\.|avenida|travessa|alameda|estrada|rodovia)\s+.+)$/gim;
 function contactActions(text) {
   if (!feat('contacts') || !text) return '';
-  const plain = text.replace(/https?:\/\/\S+/g, ' ');
+  const plain = text.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ');
   const out = [], seen = new Set();
-  const add = (k, href, label, icon) => { if (seen.has(k) || out.length >= 6) return; seen.add(k); out.push(`<a class="cact" href="${esc(href)}" target="_blank" rel="noopener">${icon}${esc(label)}</a>`); };
-  for (const m of plain.matchAll(RE_TEL)) { const digits = m[0].replace(/[^\d+]/g, ''); if (digits.replace('+', '').length >= 8) add('t' + digits, 'tel:' + digits, 'Call ' + m[0].trim(), I.phone); }
+  const add = (k, href, label, icon) => { if (seen.has(k) || out.length >= 8) return; seen.add(k); out.push(`<a class="cact" href="${esc(href)}"${isWeb(href) ? ' target="_blank" rel="noopener"' : ''}>${icon}${esc(label)}</a>`); };
+  // App links (shortcuts://…, nudge://…) get a button too, since the Mac shows notes as plain text while editing.
+  for (const m of text.matchAll(LINK_RE)) { const u = m[2] || m[3]; if (u && !isWeb(u) && !/^(mailto|tel|sms):/i.test(u)) add('l' + u, u, m[2] ? m[1] : linkLabel(u).replace(/^▶ /, ''), I.open); }
+  const phone = matchMedia('(pointer: coarse)').matches;
+  for (const m of plain.matchAll(RE_TEL)) {
+    const raw = m[0].trim(), digits = raw.replace(/[^\d+]/g, ''), n = digits.replace('+', '');
+    if (n.length < 8) continue;
+    // Brazil: +55, or a local number with area code (10–11 digits). Those get WhatsApp and WhatsApp Business, no Call.
+    const intl = digits.startsWith('+') ? n : n.length === 10 || n.length === 11 ? '55' + n : n;
+    const br = intl.startsWith('55') && (intl.length === 12 || intl.length === 13);
+    if (!br) add('t' + digits, 'tel:' + digits, 'Call ' + raw, I.phone);
+    if (intl.length >= 10) {
+      add('w' + intl, phone ? `whatsapp://send?phone=${intl}` : `https://wa.me/${intl}`, br ? 'WhatsApp ' + raw : 'WhatsApp', I.chat);
+      if (br && phone) add('b' + intl, `whatsapp-business://send?phone=${intl}`, 'Business', I.chat);
+    }
+  }
   for (const m of plain.matchAll(RE_MAIL)) add('m' + m[0].toLowerCase(), 'mailto:' + m[0], 'Email ' + m[0], I.mail);
   for (const m of plain.matchAll(RE_ADDR)) { const addr = (m[1] || m[2] || '').trim().replace(/[*_#>]/g, ''); if (addr.length > 5) add('a' + addr, 'https://maps.apple.com/?q=' + encodeURIComponent(addr), 'Map', I.pin); }
   return out.length ? `<div class="cacts">${out.join('')}</div>` : '';
@@ -1037,6 +1068,7 @@ function renderMainNow() {
     if (pr.status !== 'open') h += `<div class="banner">This project is ${pr.status === 'done' ? 'completed' : pr.status}. <button class="btn-small" data-act="reopen-project">Reopen</button></div>`;
     const meta = [];
     if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
+    if (pr.routine && feat('routines')) meta.push(`<span class="chip" title="On Today these to-dos fold into one Routines line">${I.repeat}Routine</span>`);
     { const fm = F.projectFocus(pr.id); if (fm) meta.push(`<span class="chip" title="Focus time on this project">${I.timer}${F.fmtFocus(fm)} focused</span>`); }
     if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
     h += notesBlock('pnotes', pr.notes);
@@ -1084,6 +1116,11 @@ function renderMainNow() {
     if (!tasks.length && state.tags.size && !g.heading) continue;
     if (!tasks.length && !g.heading && !g.title && v.project) { h += `<section class="group empty-drop" data-drop-heading=""></section>`; continue; }
     shown += tasks.length;
+    if (g.routine) {
+      const mins = tasks.reduce((n, t) => n + (t.estimate || 0), 0), open = !!prefs.routinesOpen;
+      h += `<section class="group routines"><button class="g-head routine-head" data-act="routines-toggle" aria-expanded="${open}">${I.repeat}<span>Routines</span><span class="g-sub">${tasks.length} left${mins ? ' · ' + fmtMins(mins) : ''}</span><span class="r-chev">${open ? '▾' : '▸'}</span></button>${open ? tasks.map(t => taskRow(t, r.name)).join('') : ''}</section>`;
+      continue;
+    }
     const day = g.day || (r.name === 'upcoming' ? g.sub : null);
     h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}${day ? ` data-day="${day}"` : ''}${g.title === 'This Evening' ? ' data-evening="1"' : ''}>`;
     if (g.heading) {
@@ -1373,7 +1410,8 @@ function renderSheet() {
     const pre = (label, val) => `<button type="button" class="${JSON.stringify(r) === JSON.stringify(val) ? 'on' : ''}" data-act="repeat" data-v='${esc(JSON.stringify(val))}'>${label}</button>`;
     panel = `<div class="seg">${pre('Daily', { every: 1, unit: 'day' })}${pre('Weekdays', { every: 1, unit: 'weekday' })}${pre(`Weekly on ${DOW[dow]}`, { every: 1, unit: 'week', dow })}${pre('Every 2 weeks', { every: 2, unit: 'week', dow })}${pre(`Monthly on the ${dom}${['th', 'st', 'nd', 'rd'][(dom % 100 > 10 && dom % 100 < 14) || dom % 10 > 3 ? 0 : dom % 10]}`, { every: 1, unit: 'month', dom })}${pre('Yearly', { every: 1, unit: 'year' })}</div>
       <div class="pn-row" style="margin-top:8px">Every <input type="number" min="1" max="99" data-f="rep-every" value="${r.every || 1}" style="width:64px"> <select data-f="rep-unit">${['day', 'week', 'month', 'year'].map(u => `<option value="${u}"${(r.unit === u || (!r.unit && u === 'week')) ? ' selected' : ''}>${u}s</option>`).join('')}</select>
-      <label class="chk"><input type="checkbox" data-f="rep-after"${r.after ? ' checked' : ''}> after I finish it</label></div>`;
+      <label class="chk"><input type="checkbox" data-f="rep-after"${r.after ? ' checked' : ''}> after I finish it</label></div>
+      <p class="muted small" style="margin:8px 0 0">The next one appears only when you finish this one, so missed days never pile up.</p>`;
   }
   if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
       <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
@@ -1965,13 +2003,14 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'print', label: 'Print or share as a checklist' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, ...(feat('routines') ? [{ value: 'routine', label: p.routine ? 'Stop treating as a routine' : 'Treat as a routine (folds on Today)' }] : []), { value: 'duplicate', label: 'Duplicate project' }, { value: 'print', label: 'Print or share as a checklist' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
   if (r.value === 'duplicate') duplicateProject(p);
+  if (r.value === 'routine') { S.update(p.id, { routine: !p.routine }); toast(p.routine ? 'No longer a routine' : 'Routine: on Today its to-dos fold into one line'); }
   if (r.value === 'print') printChecklist(p);
   if (r.value === 'color') { const c = await pickColor('Project color', PROJECT_COLORS, p.color); if (c) S.update(p.id, { color: c }); }
   if (r.value === 'close') closeProject(p.id);
@@ -2182,6 +2221,7 @@ document.addEventListener('click', async e => {
     case 'att-del': { const id = el.dataset.id; S.update(id, { deleted: true }); renderSheet(); toast('Attachment removed', () => { S.update(id, { deleted: false }); if (state.openTask) renderSheet(); }); break; }
     case 's-dup': { state.sel = tid; state.multi.clear(); $('#sheet').close(); duplicateTasks(); break; }
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
+    case 'routines-toggle': prefs.routinesOpen = !prefs.routinesOpen; savePrefs(); renderMain(); break;
     case 'toast-extra': { const x = toastExtra; toastExtra = null; undoFn = null; $('#toast').classList.remove('show'); x && x.fn(); break; }
     case 'shortcuts': showShortcuts(); break;
     case 'theme': setTheme(el.dataset.v); break;
