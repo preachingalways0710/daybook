@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.34.0';
+export const APP_VERSION = '1.35.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +44,8 @@ const I = {
   hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>',
   open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"/></svg>',
+  calPlain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 17.5h.01M12 17.5h.01" stroke-width="2.4" stroke-linecap="round"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5Z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
@@ -238,7 +240,7 @@ function viewData(r) {
       const all = openTasks(t => inToday(t) && projectActive(t));
       const rout = feat('routines') ? all.filter(isRoutine) : [], tasks = all.filter(t => !rout.includes(t));
       const eve = tasks.filter(t => t.evening);
-      return { ...LISTS.today, groups: [{ tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
+      return { ...LISTS.today, groups: [{ ...(feat('todayEvents') && Cal.eventsOn(t0).length ? { title: 'To-dos' } : {}), tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
     }
     case 'upcoming': {
       const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0)));
@@ -888,7 +890,11 @@ function todayTop(tasks) {
   }
   if (feat('todayEvents')) {
     const evs = Cal.eventsOn(T());
-    if (evs.length) h += `<div class="today-evs">${evs.map(e => `<a class="tev" href="#/calendar" style="--ev:${esc(e.color || '#8e8e93')}"><span class="tev-time">${esc(e.time || 'All day')}</span><span class="tev-title">${esc(e.title)}</span></a>`).join('')}</div>`;
+    if (evs.length) h += `<section class="group appts"><h2 class="g-head">Appointments</h2>${evs.map(e => {
+      const len = e.at && e.endAt ? Math.round((e.endAt - e.at) / 60000) : 0;
+      const sub = [e.cal, len ? fmtMins(len) : !e.at ? 'All day' : ''].filter(Boolean).map(esc).join(' · ');
+      return `<a class="appt" href="#/calendar" style="--ev:${esc(e.color || '#8e8e93')}"><span class="appt-ic">${I.calPlain}</span><span class="appt-body"><span class="appt-title">${esc(e.title)}</span>${sub ? `<span class="appt-sub">${sub}</span>` : ''}</span><span class="appt-time">${e.at ? esc(e.time) : ''}</span></a>`;
+    }).join('')}</section>`;
   }
   return h;
 }
@@ -1003,10 +1009,11 @@ function taskRow(t, ctx) {
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
-  if (t.blockAt && feat('timeblock') && !done && isDated(t)) meta.push(`<span class="m-icon m-block" title="Time block">${I.timer}${esc(fmtTime(t.blockAt))}</span>`);
+  const today = ctx === 'today' && !done, tTime = today ? (feat('timeblock') && t.blockAt) || t.remindTime || null : null;
+  if (t.blockAt && feat('timeblock') && !done && isDated(t) && !today) meta.push(`<span class="m-icon m-block" title="Time block">${I.timer}${esc(fmtTime(t.blockAt))}</span>`);
   if (t.estimate && feat('estimates') && !done) meta.push(`<span class="m-icon" title="Time estimate">${I.hourglass}${fmtMins(t.estimate)}</span>`);
   if ((t.moves || 0) >= 3 && feat('moved') && !done) meta.push(`<span class="chip chip-moved" title="Pushed to a later day ${t.moves} times">Moved ${t.moves}×</span>`);
-  if (t.remindTime && isDated(t) && t.status === 'open') meta.push(`<span class="m-icon m-remind" aria-label="Reminder at ${esc(fmtTime(t.remindTime))}">${I.bell}${esc(fmtTime(t.remindTime))}</span>`);
+  if (t.remindTime && isDated(t) && t.status === 'open' && tTime !== t.remindTime) meta.push(`<span class="m-icon m-remind" aria-label="Reminder at ${esc(fmtTime(t.remindTime))}">${I.bell}${esc(fmtTime(t.remindTime))}</span>`);
   if (Team.shared(t.projectId)) {
     const nc = Team.comments(t.id).length;
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
@@ -1017,7 +1024,7 @@ function taskRow(t, ctx) {
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
       ${meta.length ? `<span class="t-meta">${meta.join('')}</span>` : ''}
-    </button>
+    </button>${today ? `${tTime ? `<span class="t-time">${esc(fmtTime(tTime))}</span>` : ''}${feat('timer') ? `<button class="t-play${F.running()?.taskId === t.id ? ' on' : ''}" data-act="t-play" aria-label="Start focus on ${esc(t.title || 'this to-do')}" title="Start focus (F)">${I.play}</button>` : ''}` : ''}
   </div>`;
 }
 
@@ -2212,6 +2219,7 @@ document.addEventListener('click', async e => {
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
+    case 't-play': { const id = el.closest('.task')?.dataset.id; if (F.running()?.taskId === id) { F.stop(); toast('Focus stopped'); } else { F.start(id); toast('Focus started. It counts down in the Timer tab.'); } renderMain(); break; }
     case 's-focus': F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); break;
     case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
     case 's-delete': $('#sheet').close(); deleteTask(tid); break;

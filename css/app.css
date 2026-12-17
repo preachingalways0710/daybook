@@ -1029,11 +1029,21 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 /* Today: events and time planned */
 .planned { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: var(--fs-small, 13px); color: var(--ink2); }
 .planned svg, .m-icon svg.hg { width: 14px; height: 14px; }
-.today-evs { display: flex; flex-direction: column; gap: 2px; margin: 12px 0 4px; padding: 6px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.tev { display: flex; align-items: baseline; gap: 10px; padding: 3px 4px; border-radius: 6px; color: var(--ink); font-size: var(--fs-small, 14px); }
-.tev::before { content: ''; width: 3px; align-self: stretch; border-radius: 2px; background: var(--ev); }
-.tev-time { flex: none; min-width: 64px; color: var(--ink3); font-variant-numeric: tabular-nums; }
-.tev-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appts { margin: 14px 0 6px; }
+.appt { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; padding: 10px 14px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); color: var(--ink); text-decoration: none; }
+.appt:hover { background: var(--soft); }
+.appt-ic { flex: none; display: grid; place-items: center; width: 22px; height: 22px; color: var(--ev); }
+.appt-ic svg { width: 20px; height: 20px; }
+.appt-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.appt-title { font-size: var(--fs-md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appt-sub { font-size: var(--fs-xs); color: var(--ink3); }
+.appt-time { flex: none; font-variant-numeric: tabular-nums; color: var(--ink2, var(--ink3)); }
+.t-time { flex: none; align-self: center; font-size: var(--fs-sm); color: var(--ink3); font-variant-numeric: tabular-nums; }
+.t-play { flex: none; align-self: center; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 50%; background: none; color: var(--blue); opacity: .55; cursor: pointer; }
+.t-play svg { width: 15px; height: 15px; }
+.task:hover .t-play, .t-play:focus-visible, .t-play.on { opacity: 1; }
+.t-play.on { background: var(--tint, rgba(47,111,228,.12)); }
+@media (pointer: coarse) { .t-play { opacity: .85; } }
 .chip-moved { background: color-mix(in srgb, #e07a1f 16%, transparent); color: #c0620e; }
 .sc-moved { color: #c0620e; cursor: default; }
 /* Call / Email / Map from notes */
