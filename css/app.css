@@ -1102,3 +1102,8 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .tb-now { position: absolute; left: 50px; right: 0; height: 2px; background: #e5484d; pointer-events: none; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .tblk { grid-template-columns: 1fr; } .tb-list { flex-direction: row; flex-wrap: wrap; } .tb-item { flex: 1 1 45%; } .tb-h, .tb-tip { flex-basis: 100%; } }
 .bcol .task { margin: 0 0 6px; }
+/* Routines fold on Today */
+.routine-head { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); align-items: center; cursor: pointer; text-align: left; font: inherit; font-size: var(--fs-md); font-weight: 600; color: var(--ink); padding: 0 0 6px; }
+.routine-head svg { width: 16px; height: 16px; color: var(--ink3); flex: none; }
+.routine-head .r-chev { margin-left: auto; color: var(--ink3); font-size: 12px; }
+.app-link { word-break: break-all; }
