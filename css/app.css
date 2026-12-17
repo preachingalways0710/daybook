@@ -1010,3 +1010,7 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .nav-item .unseen { flex: none; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
 .name-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .name-row input { flex: 1; min-width: 0; max-width: 260px; border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; background: var(--card); color: var(--ink); }
+.feed-warn { color: var(--ink); font-weight: 600; }
+.feed-help a { color: var(--blue); text-decoration: underline; }
+.tok-row .btn-small { flex: none; white-space: nowrap; }
+.tok-row .feed-name { flex: 1; }
