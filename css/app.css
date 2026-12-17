@@ -1014,7 +1014,15 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .feed-help a { color: var(--blue); text-decoration: underline; }
 .tok-row .btn-small { flex: none; white-space: nowrap; }
 .tok-row .feed-name { flex: 1; }
-.pn-label { font-size: 12px; font-weight: 600; color: var(--ink3); text-transform: uppercase; letter-spacing: .04em; margin: 4px 2px 6px; }
+/* Focus timer button at the bottom right of the sidebar (Calendar took its place in the top switch) */
+.timer-btn { gap: 4px; color: var(--ink2); }
+.timer-btn svg { width: 19px; height: 19px; }
+.timer-btn.on { background: var(--sel); color: var(--ink); }
+.timer-btn .t-left { font-variant-numeric: tabular-nums; color: #e0464e; font-weight: 700; font-size: var(--fs-sm); }
+.timer-btn .t-left.brk { color: #3a9a4a; }
+.timer-btn:has(.t-left) { padding-right: 10px !important; }
+.cy-day { touch-action: manipulation; }
+.pn-label { font-size: var(--fs-xs); font-weight: 600; color: var(--ink3); text-transform: uppercase; letter-spacing: .04em; margin: 4px 2px 6px; }
 .pn-label ~ .pn-label { margin-top: 12px; }
 /* dark mode: text fields that look like plain text must not get the browser’s grey field color */
 .sh-title, .sh-notes, .qa-notes, .h1-input, .h2-input, [data-cl-title], .cl-row input { background: transparent; }
