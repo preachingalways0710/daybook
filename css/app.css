@@ -1718,3 +1718,11 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 }
 .view.gl { max-width: 980px; }
 .gl-detail, .wz, .gl-lead, .gl-step-sec, .gl-intro { max-width: 700px; }
+/* Dragging a project in the sidebar: an insertion line instead of "drop into" */
+#sidebar [data-proj].drop-above, #sidebar [data-proj].drop-below { position: relative; background: none !important; box-shadow: none !important; }
+#sidebar [data-proj].drop-above::before, #sidebar [data-proj].drop-below::before { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 2px; background: var(--blue); pointer-events: none; }
+#sidebar [data-proj].drop-above::before { top: -1px; }
+#sidebar [data-proj].drop-below::before { bottom: -1px; }
+#sidebar [data-proj].drop-above::after, #sidebar [data-proj].drop-below::after { content: ''; position: absolute; left: 2px; width: 6px; height: 6px; border-radius: 50%; border: 2px solid var(--blue); background: var(--side); pointer-events: none; }
+#sidebar [data-proj].drop-above::after { top: -4px; }
+#sidebar [data-proj].drop-below::after { bottom: -4px; }
