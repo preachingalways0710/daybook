@@ -32,6 +32,7 @@ require __DIR__ . '/lib.php';
 require __DIR__ . '/daybook.php';
 require __DIR__ . '/webpush.php';
 require __DIR__ . '/backup.php';
+require __DIR__ . '/mailin.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -74,6 +75,7 @@ try {
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'ical': $txt = ical_get($db, auth($db), (string)($_GET['id'] ?? '')); header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store'); echo $txt; exit;
     case 'capture': out(capture($db, auth($db), $in)); break;
+    case 'mailin': out(mailin_api($db, auth($db), $in)); break;
     case 'backups': out(backup_list($db, auth($db))); break;
     case 'backup': backup_get($db, auth($db), (string)($_GET['name'] ?? ''));
     case 'backup_now': out(backup_user($db, auth($db)['id'])); break;
