@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.33.0';
+export const APP_VERSION = '1.33.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1209,14 +1209,19 @@ function deleteNote(id) {
   S.update(id, { deleted: true });
   toast('Note deleted', () => S.update(id, { deleted: false }));
 }
+// Notes made from to-dos land in a Notes "Inbox" folder to sort later; you stay where you are.
+function notesInbox() {
+  const f = S.list('folder').find(f => (f.title || '').trim().toLowerCase() === 'inbox');
+  return f || S.create('folder', { title: 'Inbox', order: 1 });
+}
 function turnIntoNote(tid) {
   const t = S.get(tid); if (!t) return;
   $('#sheet').close();
-  const n = S.create('note', N.noteFromTask(t));
+  const inbox = notesInbox();
+  const n = S.create('note', { ...N.noteFromTask(t), folderId: inbox.id });
   S.update(tid, { deleted: true });
-  state.noteEdit = false;
-  go('#/note/' + n.id);
-  toast('Turned into a note', () => { S.update(tid, { deleted: false }); S.update(n.id, { deleted: true }); history.back(); });
+  toast('Moved to Notes › Inbox', () => { S.update(tid, { deleted: false }); S.update(n.id, { deleted: true }); }, 'Undo',
+    { label: 'Open', fn: () => { state.noteEdit = false; go('#/note/' + n.id); } });
 }
 function switchMode(mode) {
   if (mode === state.mode && !matchMedia(PHONE_MQ).matches) return;
@@ -1889,10 +1894,11 @@ function quickAdd(text, extra = {}) {
 }
 
 let toastTimer, undoFn = null;
-function toast(msg, undo, label = 'Undo') {
+let toastExtra = null;
+function toast(msg, undo, label = 'Undo', extra = null) {
   const el = $('#toast');
-  undoFn = undo || null;
-  el.innerHTML = esc(msg) + (undo ? ` <button data-act="undo">${esc(label)}</button>` : '');
+  undoFn = undo || null; toastExtra = extra;
+  el.innerHTML = esc(msg) + (extra ? ` <button data-act="toast-extra">${esc(extra.label)}</button>` : '') + (undo ? ` <button data-act="undo">${esc(label)}</button>` : '');
   el.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.remove('show'); undoFn = null; }, undo ? 6000 : 2200);
 }
@@ -2176,6 +2182,7 @@ document.addEventListener('click', async e => {
     case 'att-del': { const id = el.dataset.id; S.update(id, { deleted: true }); renderSheet(); toast('Attachment removed', () => { S.update(id, { deleted: false }); if (state.openTask) renderSheet(); }); break; }
     case 's-dup': { state.sel = tid; state.multi.clear(); $('#sheet').close(); duplicateTasks(); break; }
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
+    case 'toast-extra': { const x = toastExtra; toastExtra = null; undoFn = null; $('#toast').classList.remove('show'); x && x.fn(); break; }
     case 'shortcuts': showShortcuts(); break;
     case 'theme': setTheme(el.dataset.v); break;
     case 'push-on': pushOn(el); break;
