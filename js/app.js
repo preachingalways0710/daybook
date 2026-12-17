@@ -9,7 +9,7 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.25.0';
+export const APP_VERSION = '1.25.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -468,6 +468,7 @@ function assistantCard() {
     <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
     <p>For an Apple Shortcut or another app, make a personal token:</p>
     <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
+    <p class="muted small">In Claude, the <b>+</b> menu › Daybook has two ready prompts: <b>Morning brief</b> (what's due, late and waiting, plus a top 3) and <b>Ramble to to-dos</b> (type or dictate everything on your mind, in English or Portuguese, and Claude turns it into to-dos after you say yes).</p>
     <h3 class="small">Siri and Reminders</h3>
     <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into your Inbox. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
     <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button></div>
