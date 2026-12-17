@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.30.0';
+export const APP_VERSION = '1.31.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,6 +37,9 @@ const I = {
   areaW: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   mine: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-mine,#2f6fe4)" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+  sunrise: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 4v4M5 9l1.5 1.5M19 9l-1.5 1.5M2 22h20"/></svg>',
   hourglass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></svg>',
   phone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
@@ -121,6 +124,9 @@ const FEATURES = [
   ['moved', '“Moved 3×” on to-dos you keep pushing back', true],
   ['contacts', 'Call, Email and Map buttons for numbers, emails and addresses in notes', true],
   ['stalled', 'Organize points out projects that stopped moving', true],
+  ['goals', 'Three goals for the week, at the top of Today', true],
+  ['planDay', 'Plan my day in the morning, Shut down in the evening', true],
+  ['blockedBy', '“Blocked by”: a to-do waits until another one is done', true],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -186,7 +192,9 @@ function sinceText(s) {
 const isOpen = t => t.status === 'open' || state.keep.has(t.id);
 const openTasks = f => S.list('task', t => isOpen(t) && (!f || f(t)));
 const isDated = t => t.when && t.when !== 'someday';
-const inToday = t => (isDated(t) && t.when <= T()) || (t.deadline && t.deadline <= T());
+// "Blocked by": waits for another open to-do; hidden from Today and Upcoming until that one is done.
+const blocker = t => { if (!t.blockedBy || !feat('blockedBy')) return null; const b = S.get(t.blockedBy); return b && !b.deleted && b.status === 'open' && b.id !== t.id ? b : null; };
+const inToday = t => !blocker(t) && ((isDated(t) && t.when <= T()) || (t.deadline && t.deadline <= T()));
 const inInbox = t => !t.projectId && !t.areaId && !t.when && !t.waitingOn;
 function projectOf(t) { return t.projectId ? S.get(t.projectId) : null; }
 function projectActive(t) { const p = projectOf(t); return !p || p.status === 'open'; }
@@ -223,7 +231,7 @@ function viewData(r) {
       return { ...LISTS.today, groups: [{ tasks: tasks.filter(t => !t.evening) }, ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
     }
     case 'upcoming': {
-      const tasks = openTasks(t => (isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0));
+      const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0)));
       const by = new Map();
       for (const t of tasks) { const k = isDated(t) ? t.when : t.deadline; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
       const groups = [...by.keys()].sort().map(k => ({ title: fmtDate(k), sub: k, tasks: by.get(k) }));
@@ -810,6 +818,8 @@ const allTasksOf = v => v.groups.flatMap(g => g.tasks);
 const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 function todayTop(tasks) {
   let h = '';
+  if (state.dayPanel) h += dayPanel();
+  if (feat('goals')) h += goalsBlock();
   if (feat('estimates')) {
     const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
     if (mins) h += `<p class="planned">${I.hourglass}<b>${fmtMins(mins)} planned</b>${n < open.length ? ` <span class="muted">· ${open.length - n} without an estimate</span>` : ''}</p>`;
@@ -819,6 +829,64 @@ function todayTop(tasks) {
     if (evs.length) h += `<div class="today-evs">${evs.map(e => `<a class="tev" href="#/calendar" style="--ev:${esc(e.color || '#8e8e93')}"><span class="tev-time">${esc(e.time || 'All day')}</span><span class="tev-title">${esc(e.title)}</span></a>`).join('')}</div>`;
   }
   return h;
+}
+// ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
+const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
+const goalsNow = () => S.list('goal', g => g.week === weekOf(T()));
+function goalsBlock() {
+  const gs = goalsNow();
+  if (!gs.length) return `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>`;
+  return `<div class="goals"><div class="goals-head">${I.target}<span>This week</span><button class="btn-small" data-act="goals-edit">Edit</button></div>
+    ${gs.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span>${esc(g.title)}</span></button>`).join('')}</div>`;
+}
+async function editGoals() {
+  const gs = goalsNow();
+  const r = await ask({ title: 'Goals for this week', ok: 'Save', extra: '<p class="muted small">Up to three things that would make this week a good one.</p>',
+    fields: [0, 1, 2].map(i => ({ name: 'g' + i, placeholder: `Goal ${i + 1}`, value: gs[i]?.title || '' })) });
+  if (!r) return;
+  [0, 1, 2].forEach(i => {
+    const v = (r['g' + i] || '').trim(), g = gs[i];
+    if (g && !v) S.remove(g.id);
+    else if (g && v !== g.title) S.update(g.id, { title: v });
+    else if (!g && v) S.create('goal', { title: v, week: weekOf(T()), done: false, order: i + 1 });
+  });
+}
+// ---------- Plan my day (morning) and Shut down (evening): a short routine on Today ----------
+const dayLog = () => { try { return JSON.parse(localStorage.getItem('daybook.daylog') || '{}'); } catch { return {}; } };
+const setDayLog = k => localStorage.setItem('daybook.daylog', JSON.stringify({ ...dayLog(), [k]: T() }));
+function dayButton() {
+  if (!feat('planDay')) return '';
+  const hr = new Date().getHours(), log = dayLog();
+  if (hr < 15 && log.plan !== T()) return `<button class="btn-small org-btn" data-act="day-panel" data-v="plan">Plan my day</button>`;
+  if (hr >= 15 && log.shut !== T()) return `<button class="btn-small org-btn" data-act="day-panel" data-v="shut">Shut down</button>`;
+  return '';
+}
+function dayPanel() {
+  const t0 = T(), today = openTasks(t => inToday(t) && projectActive(t));
+  const row = (t, btns) => `<div class="dp-row"><span class="dp-t">${esc(t.title || 'New To-Do')}${t.estimate && feat('estimates') ? ` <span class="muted small">${fmtMins(t.estimate)}</span>` : ''}</span><span class="dp-b">${btns}</span></div>`;
+  const b = (id, v, l) => `<button class="btn-small" data-act="dp-move" data-id="${id}" data-v="${v}">${l}</button>`;
+  let h = `<section class="org card day-panel"><div class="org-head"><b>${state.dayPanel === 'plan' ? 'Plan my day' : 'Shut down'}</b><button class="icon-btn" data-act="day-panel" data-v="" aria-label="Close">${I.x}</button></div>`;
+  if (state.dayPanel === 'plan') {
+    const late = today.filter(t => isDated(t) && t.when < t0);
+    if (late.length) h += `<h3 class="dp-h">Left from before</h3>${late.map(t => row(t, b(t.id, 'today', 'Today') + b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'someday', 'Someday'))).join('')}`;
+    const cand = openTasks(t => !inToday(t) && !blocker(t) && projectActive(t) && ((isDated(t) && t.when <= S.addDays(t0, 3)) || (t.deadline && t.deadline <= S.addDays(t0, 7)) || inInbox(t))).slice(0, 8);
+    if (cand.length) h += `<h3 class="dp-h">Add to today?</h3>${cand.map(t => row(t, b(t.id, 'today', '+ Today'))).join('')}`;
+    if (feat('estimates')) {
+      const noEst = today.filter(t => !t.estimate).slice(0, 6);
+      if (noEst.length) h += `<h3 class="dp-h">How long will these take?</h3>${noEst.map(t => row(t, [15, 30, 60, 120].map(m => `<button class="btn-small" data-act="dp-est" data-id="${t.id}" data-v="${m}">${fmtMins(m)}</button>`).join(''))).join('')}`;
+      const mins = today.reduce((s, t) => s + (t.estimate || 0), 0), cap = (prefs.dayHours || 6) * 60;
+      h += `<p class="dp-sum">${fmtMins(mins)} planned of <select data-act="day-hours" aria-label="Hours you have today">${[2, 3, 4, 5, 6, 7, 8, 9, 10].map(x => `<option value="${x}"${x * 60 === cap ? ' selected' : ''}>${x}h</option>`).join('')}</select> you have today.${mins > cap ? ' <b class="dp-over">That’s more than you have: move something to tomorrow?</b>' : ''}</p>`;
+    }
+    h += `<div class="row"><button class="btn primary" data-act="day-done" data-v="plan">Done planning</button></div>`;
+  } else {
+    const doneToday = S.list('task', t => t.status === 'done' && t.completedAt && S.iso(new Date(t.completedAt)) === t0).length;
+    h += `<p>${doneToday ? `You finished <b>${doneToday}</b> to-do${doneToday > 1 ? 's' : ''} today.` : 'Nothing checked off today, and that’s all right.'}</p>`;
+    if (today.length) h += `<h3 class="dp-h">Still open on Today</h3>${today.map(t => row(t, b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'someday', 'Someday'))).join('')}`;
+    const tm = S.addDays(t0, 1), nTm = openTasks(t => isDated(t) && t.when === tm).length, evTm = feat('todayEvents') ? Cal.eventsOn(tm).length : 0;
+    h += `<p class="muted small">Tomorrow so far: ${nTm} to-do${nTm === 1 ? '' : 's'}${evTm ? `, ${evTm} event${evTm === 1 ? '' : 's'}` : ''}.</p>`;
+    h += `<div class="row"><button class="btn primary" data-act="day-done" data-v="shut">Close the day</button></div>`;
+  }
+  return h + '</section>';
 }
 // ---------- phone numbers, emails and addresses in notes: Call, Email, Map ----------
 const RE_MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
@@ -848,6 +916,7 @@ function taskRow(t, ctx) {
   const p = projectOf(t);
   const meta = [];
   if (ctx !== 'project' && p) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
+  { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
@@ -866,7 +935,7 @@ function taskRow(t, ctx) {
     if (nc) meta.push(`<span class="m-icon" aria-label="${nc} comments">${I.comment}${nc}</span>`);
     if (t.assignee) meta.push(Team.avatar(t.assignee, esc));
   }
-  return `<div draggable="true" class="task${state.sel === t.id || state.multi.has(t.id) ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}${state.pop.has(t.id) ? ' pop' : ''}" data-id="${t.id}">
+  return `<div draggable="true" class="task${state.sel === t.id || state.multi.has(t.id) ? ' sel' : ''}${done ? ' done' : ''}${t.status === 'canceled' ? ' canceled' : ''}${state.pop.has(t.id) ? ' pop' : ''}${!done && blocker(t) ? ' blocked' : ''}" data-id="${t.id}">
     <button class="cb" data-act="toggle" role="checkbox" aria-checked="${done}" aria-label="${esc(t.title || 'New To-Do')}${t.status === 'canceled' ? ' (canceled)' : ''}">${I.check}</button>
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
@@ -909,6 +978,7 @@ function renderMainNow() {
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
+    if (r.name === 'today') h += dayButton();
     if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
   }
   h += `</header>`;
@@ -1217,6 +1287,7 @@ function renderSheet() {
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
   if (t.estimate && feat('estimates')) chips.push(chip('estimate', `${I.hourglass}${fmtMins(t.estimate)}`));
   if ((t.moves || 0) >= 3 && feat('moved') && t.status === 'open') chips.push(`<span class="sc"><span class="sc-main sc-moved">Moved ${t.moves}× · do it, schedule it for real, or drop it?</span></span>`);
+  { const b = blocker(t); if (b) chips.push(chip('blocked', `${I.lock}After “${esc(b.title || 'New To-Do')}”`)); }
   if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
@@ -1269,7 +1340,12 @@ function renderSheet() {
   const attTool = `<button type="button" class="tb" data-act="att-add" aria-label="Add attachment" title="Add a photo or file">${I.clip}</button>`;
   if (P === 'estimate') panel = `<div class="seg">${[15, 30, 45, 60, 90, 120, 180].map(m => `<button type="button" data-act="estimate" data-v="${m}" class="${t.estimate === m ? 'on' : ''}">${fmtMins(m)}</button>`).join('')}
       <label class="muted">min <input type="number" min="1" max="1440" data-f="estimate" value="${t.estimate || ''}" aria-label="Minutes" style="width:70px"></label></div>`;
+  if (P === 'blocked') {
+    const pool = S.list('task', x => x.id !== t.id && x.status === 'open' && x.blockedBy !== t.id && (t.projectId ? x.projectId === t.projectId : inToday(x))).slice(0, 40);
+    panel = `<p class="muted small">This to-do waits, out of Today and Upcoming, until the one you pick is done.</p><div class="more-list">${pool.length ? pool.map(x => `<button type="button" data-act="block-by" data-id="${x.id}" class="${t.blockedBy === x.id ? 'on' : ''}">${I.lock}${esc(x.title || 'New To-Do')}</button>`).join('') : '<p class="muted small">No other open to-dos in this project.</p>'}</div>`;
+  }
   if (P === 'more') panel = `<div class="more-list">
+      ${feat('blockedBy') ? `<button type="button" data-act="panel" data-p="blocked">${I.lock}Blocked by…</button>` : ''}
       ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
       ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
       <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
@@ -1344,6 +1420,7 @@ ${attBlock(t)}
       ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
       ${t.repeat ? '' : tool('repeat', I.repeat, 'Repeat', '⇧⌘R')}
       ${t.estimate || !feat('estimates') ? '' : tool('estimate', I.hourglass, 'Time estimate', '')}
+      ${t.blockedBy || !feat('blockedBy') ? '' : tool('blocked', I.lock, 'Blocked by…', '')}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
@@ -1894,6 +1971,12 @@ document.addEventListener('click', async e => {
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
     case 'org-skip': { const q = orgList[0]; if (q) O.skip(q.key); renderMain(); break; }
+    case 'goals-edit': editGoals(); break;
+    case 'goal-toggle': { const g = S.get(el.dataset.id); if (g) S.update(g.id, { done: !g.done }); break; }
+    case 'day-panel': state.dayPanel = el.dataset.v || null; renderMain(); break;
+    case 'day-done': setDayLog(el.dataset.v); state.dayPanel = null; toast(el.dataset.v === 'plan' ? 'Day planned. One thing at a time.' : 'Day closed. Rest well.'); renderMain(); break;
+    case 'dp-move': { const v = el.dataset.v, when = v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : 'someday'; S.update(el.dataset.id, { when, evening: false }); break; }
+    case 'dp-est': S.update(el.dataset.id, { estimate: +el.dataset.v }); break;
     case 'org-ans': {
       const q = orgList[0]; if (!q) break;
       const [label, patch] = q.options[+el.dataset.i];
@@ -2013,10 +2096,11 @@ document.addEventListener('click', async e => {
       S.update(tid, { repeat: { ...r, after: !!t.repeat?.after }, ...(isDated(t) ? {} : { when: T() }) });
       renderSheet(); break;
     }
+    case 'block-by': S.update(tid, { blockedBy: S.get(tid).blockedBy === el.dataset.id ? null : el.dataset.id }); state.panel = null; renderSheet(); break;
     case 'estimate': S.update(tid, { estimate: S.get(tid).estimate === +el.dataset.v ? null : +el.dataset.v }); state.panel = null; renderSheet(); break;
     case 'clear': {
       const k = el.dataset.k;
-      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : { waitingOn: null });
+      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : { waitingOn: null });
       state.panel = null; renderSheet(); break;
     }
     case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
@@ -2872,6 +2956,7 @@ document.addEventListener('change', async e => {
   }
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
+  if (el.dataset.act === 'day-hours') { prefs.dayHours = +el.value; savePrefs(); renderMain(); return; }
   if (el.dataset.act === 'feature') { prefs.features = { ...(prefs.features || {}), [el.dataset.k]: el.checked }; savePrefs(); renderSidebar(); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
   if (el.dataset.act === 'push-pref') {

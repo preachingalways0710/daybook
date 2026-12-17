@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed'];
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed', 'goal'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',

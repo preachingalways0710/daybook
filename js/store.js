@@ -132,6 +132,7 @@ const DEFAULTS = {
   attachment: { taskId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
   // A calendar subscription (Google / Apple / .ics address), shown in Calendar. Private to its owner.
   feed: { title: '', url: '', color: '#8e8e93', order: 0 },
+  goal: { title: '', week: '', done: false, order: 0 },
 };
 
 export function create(type, fields = {}) {

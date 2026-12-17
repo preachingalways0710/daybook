@@ -1041,3 +1041,26 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .cact { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 16px; background: var(--chip, var(--soft)); color: var(--blue); font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cact svg { width: 15px; height: 15px; flex: none; }
 .chk input[type=checkbox] { flex: none; }
+/* blocked by */
+.task.blocked .t-title { color: var(--ink3); }
+.chip-block { color: var(--ink3); }
+.chip-block svg { width: 12px; height: 12px; }
+/* weekly goals */
+.goals { margin: 12px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--soft); }
+.goals-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink2); margin-bottom: 4px; }
+.goals-head svg, .goals-empty svg { width: 16px; height: 16px; color: var(--blue); }
+.goals-head .btn-small { margin-left: auto; }
+.goal { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 5px 0; font-size: var(--fs-base, 15px); color: var(--ink); }
+.goal.done span:last-child { color: var(--ink3); text-decoration: line-through; }
+.goal .cb.small { margin: 0; flex: none; }
+.goals-empty { display: inline-flex; align-items: center; gap: 8px; margin: 12px 0 4px; padding: 8px 12px; border-radius: 10px; border: 1px dashed var(--line); color: var(--ink2); font-size: 14px; }
+/* plan my day / shut down */
+.day-panel .dp-h { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3); margin: 14px 0 4px; }
+.dp-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.dp-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-b { display: flex; gap: 4px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.dp-sum { margin: 12px 0 4px; }
+.dp-sum select { font: inherit; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--ink); padding: 1px 4px; }
+.dp-over { color: #c0620e; font-weight: 600; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .dp-row { flex-wrap: wrap; } .dp-t { flex-basis: 100%; white-space: normal; } .dp-b { justify-content: flex-start; } }
+.org-btn + .org-btn { margin-left: 8px; }
