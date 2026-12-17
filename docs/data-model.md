@@ -26,12 +26,12 @@ Common fields on every record:
 Notes live in their own folders (`folder` records: `title`), not in the task projects. `projectId`/`areaId`/`taskId` are optional links back to tasks. Deleting a folder keeps its notes (they lose the folder). Deleting a project keeps its notes linked to the project's area. Backups and imports carry notes and folders as ordinary records, so older backup files still import unchanged.
 
 ## Journal entry (`entry`, Journal add-on)
-`title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
+`title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, weather {t °C, code WMO} (from Open-Meteo when the entry is made), madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
 
 Private to its owner (no project scope on the server). Photos are `attachment` records with `entryId` instead of `taskId`; they are deleted when their entry is.
 
 ## Prayer (`prayerlist`, `prayer`, Prayer add-on)
-`prayerlist`: `title, perDay` (how many of its subjects come up each day). `prayer`: `listId, title, notes, every ('rotate'|'daily'|'weekday'|'monthly'), dow, dom, lastPrayed, count, answered, answeredAt, answer`. Private to the owner. Today's cards are worked out from these (see js/prayer.js `session()`), so every device shows the same ones.
+`prayerlist`: `title, icon (emoji), perDay` (how many of its subjects come up each day), `pick ('turn'|'random')`. `prayer`: `listId, title, points[] ({id, text, answered, answeredAt, answer}), notes (old single text, read as one point), phone, email, icon, every ('rotate'|'daily'|'weekday'|'monthly'|'date'), dow, dom, on, lastPrayed, count, history[] (dates prayed), answered, answeredAt, answer, archived (= paused)`. A photo is an `attachment` with `prayerId`. Private to the owner. Today's session is worked out from these (js/prayer.js `session()`, random lists use a seed from the date), so every device shows the same ones; the session size stepper is per device (localStorage `daybook.praySize`).
 
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)
