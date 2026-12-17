@@ -12,7 +12,7 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.28.1';
+export const APP_VERSION = '1.28.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -375,9 +375,10 @@ function calendarsCard() {
   Feeds.refreshFeeds();
   const rows = Feeds.feeds().map(f => {
     const err = Feeds.feedError(f.id), n = Feeds.feedCount(f.id);
-    const st = f._dirty ? 'Saving…' : err ? err : n === null ? 'Loading…' : `${n} event${n === 1 ? '' : 's'}`;
-    return `<div class="tok-row"><span class="feed-name"><button type="button" class="feed-dot" data-act="feed-color" data-id="${f.id}" style="background:${esc(f.color)}" aria-label="Color for ${esc(f.title)}"></button><span><b>${esc(f.title || 'Calendar')}</b><br><span class="muted small${err ? ' feed-err' : ''}">${esc(st)}</span></span></span>
-      <button class="btn-small" data-act="feed-del" data-id="${f.id}">Remove</button></div>`;
+    const bad = googleShareId(f.url) !== null && !/\/ical\//.test(f.url);
+    const st = bad ? 'This is Google’s share link, not the calendar address' : f._dirty ? 'Saving…' : err ? err : n === null ? 'Loading…' : `${n} event${n === 1 ? '' : 's'}`;
+    return `<div class="tok-row"><span class="feed-name"><button type="button" class="feed-dot" data-act="feed-color" data-id="${f.id}" style="background:${esc(f.color)}" aria-label="Color for ${esc(f.title)}"></button><span><b>${esc(f.title || 'Calendar')}</b><br><span class="muted small${err || bad ? ' feed-err' : ''}">${esc(st)}</span></span></span>
+      ${err || bad ? `<button class="btn-small" data-act="feed-fix" data-id="${f.id}">Fix</button>` : ''}<button class="btn-small" data-act="feed-del" data-id="${f.id}">Remove</button></div>`;
   }).join('');
   return `<section class="card">
     <h2>Calendars</h2>
@@ -386,21 +387,54 @@ function calendarsCard() {
     <div class="row"><button class="btn" data-act="feed-add">Add a calendar</button></div>
   </section>`;
 }
+// Google's "shareable link" (…?cid=…) or embed link is not a calendar address. Returns the calendar's
+// id in Google's base64 form, used for the direct link to that calendar's settings page.
+function googleShareId(url) {
+  try {
+    const u = new URL(url.replace(/^webcals?:/i, 'https:'));
+    if (!/(^|\.)google\.com$/i.test(u.hostname) || /\.ics$/i.test(u.pathname)) return null;
+    if (u.searchParams.get('cid')) return u.searchParams.get('cid');
+    const src = u.searchParams.get('src'); if (src) return btoa(src).replace(/=+$/, '');
+    const m = u.pathname.match(/\/settings\/calendar\/([^/]+)/); if (m) return m[1];
+    return '';
+  } catch { return null; }
+}
+const GOOGLE_SETTINGS = 'https://calendar.google.com/calendar/u/0/r/settings';
+const feedHelp = gid => `<div class="small muted feed-help">
+  ${gid !== undefined ? `<p class="feed-warn">That is Google’s share link. Daybook needs the calendar’s private address instead:</p>` : ''}
+  <p><b>Google:</b> <a href="${gid ? `${GOOGLE_SETTINGS}/calendar/${encodeURIComponent(gid)}` : GOOGLE_SETTINGS}" target="_blank" rel="noopener">Open ${gid ? 'this calendar’s' : 'Google Calendar'} settings</a>${gid ? '' : ' › click your calendar on the left'} › scroll to <i>Integrate calendar</i> › copy <i>Secret address in iCal format</i> (ends in .ics) › paste it here. Best on a computer: Google’s phone app doesn’t show it.</p>
+  <p><b>Apple (iCloud):</b> in the Calendar app, tap <b>ⓘ</b> next to the calendar › turn on <i>Public Calendar</i> › Share Link › Copy.</p>
+  <p>Anyone with the address can see that calendar, so keep it private. Daybook keeps it in your account only.</p></div>`;
+// Asks for a calendar address until it gets one Daybook can read (or the person cancels).
+async function askFeedUrl({ title, name, url = '', gid }) {
+  let showName = name !== undefined;
+  for (;;) {
+    const r = await ask({ title, ok: 'Add', fields: [...(showName ? [{ name: 'name', placeholder: 'Name, e.g. Church', value: name }] : []), { name: 'url', placeholder: 'Calendar address (https:// or webcal://)', value: url }], extra: feedHelp(gid) });
+    if (!r) return null;
+    if (showName) name = r.name;
+    const u = (r.url || '').trim();
+    const g = googleShareId(u);
+    if (g !== null && !/\/ical\//.test(u)) { gid = g; url = ''; showName = false; title = 'Copy the secret address'; continue; }
+    if (!/^(https?|webcals?):\/\//i.test(u)) { toast('Paste the calendar address, starting with https:// or webcal://'); url = u; continue; }
+    return { name, url: u.replace(/^webcal(s?):/i, 'https:') };
+  }
+}
 async function addFeed() {
-  const r = await ask({ title: 'Add a calendar', ok: 'Add', fields: [{ name: 'name', placeholder: 'Name, e.g. Church' }, { name: 'url', placeholder: 'Calendar address (https:// or webcal://)' }],
-    extra: `<div class="small muted feed-help">
-      <p><b>Google:</b> on a computer, open Google Calendar › Settings › click the calendar on the left › copy <i>Secret address in iCal format</i>.</p>
-      <p><b>Apple (iCloud):</b> in the Calendar app, tap <b>ⓘ</b> next to the calendar › turn on <i>Public Calendar</i> › Share Link › Copy.</p>
-      <p>Anyone with the address can see that calendar, so keep it private. Daybook keeps it in your account only.</p></div>` });
+  const r = await askFeedUrl({ title: 'Add a calendar', name: '' });
   if (!r) return;
-  const url = (r.url || '').trim();
-  if (!/^(https?|webcals?):\/\//i.test(url)) { toast('Paste the calendar address, starting with https:// or webcal://'); return; }
   const used = Feeds.feeds().map(f => f.color);
-  const f = S.create('feed', { title: (r.name || '').trim() || 'Calendar', url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
+  const f = S.create('feed', { title: (r.name || '').trim() || 'Calendar', url: r.url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
   toast('Added. Events appear after the next sync');
   Y.syncNow(); renderMain();
   setTimeout(() => Feeds.refreshFeeds(), 2500);
   return f;
+}
+async function fixFeed(f) {
+  const g = googleShareId(f.url);
+  const r = await askFeedUrl({ title: g !== null ? 'Copy the secret address' : `Address for “${f.title}”`, url: g !== null ? '' : f.url, gid: g !== null ? g : undefined });
+  if (!r) return;
+  S.update(f.id, { url: r.url }); toast('Saved. Events appear after the next sync');
+  Y.syncNow(); renderMain(); setTimeout(() => Feeds.refreshFeeds(), 2500);
 }
 
 function syncCard() {
@@ -1781,6 +1815,7 @@ document.addEventListener('click', async e => {
     case 'tok-new': newToken(); break;
     case 'siri-setup': siriSetup(el); break;
     case 'feed-add': addFeed(); break;
+    case 'feed-fix': { const f = S.get(el.dataset.id); if (f) fixFeed(f); break; }
     case 'feed-del': { const f = S.get(el.dataset.id); if (f && await ask({ title: `Remove “${f.title}”?`, extra: '<p class="muted">Its events leave your Calendar. The calendar itself is not touched.</p>', ok: 'Remove', danger: true })) { S.remove(f.id); renderMain(); } break; }
     case 'feed-color': { const f = S.get(el.dataset.id); const c = f && await pickColor('Calendar color', PROJECT_COLORS, f.color); if (c) { S.update(f.id, { color: c }); renderMain(); } break; }
     case 'tok-revoke':
