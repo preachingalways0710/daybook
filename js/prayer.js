@@ -148,7 +148,7 @@ function goView() {
   const p = s[idx], l = S.get(p.listId), pts = openPoints(p);
   return `<div class="pr-gobar"><a class="pr-up" href="#/prayer">${C.I.x}</a><div class="pr-progress">${s.map((c, i) => `<i class="${c.lastPrayed === today ? 'on' : ''}${i === idx ? ' cur' : ''}"></i>`).join('')}</div><span class="pr-n">${idx + 1}/${s.length}</span></div>
     <article class="pr-card" data-pswipe>
-      <div class="pr-card-head">${avatar(p, true)}<h2>${C.esc(p.title || 'Untitled')}</h2><div class="pr-inlist">in list ${C.esc(l?.title || '')}</div></div>
+      <div class="pr-card-head"><h2>${C.esc(p.title || 'Untitled')}</h2><div class="pr-inlist">in list ${C.esc(l?.title || '')}</div></div>
       <div class="pr-points">${pts.length ? pts.map(x => `<div class="pr-point">${C.linkify(x.text).replace(/\n/g, '<br>')}</div>`).join('') : '<div class="pr-point muted">No prayer points yet. Pray as the Spirit leads.</div>'}</div>
       <div class="pr-contact">${contactButtons(p)}</div>
       <div class="pr-card-foot">${p.count ? `Prayed for ${p.count} time${p.count === 1 ? '' : 's'}` : 'First time praying for this'}${p.lastPrayed && p.lastPrayed !== today ? ` · last ${fmtD(p.lastPrayed)}` : ''} · <a href="#/prayer/p:${p.id}">Edit</a></div>
@@ -198,7 +198,7 @@ function subjectView(id) {
   const l = S.get(p.listId), pts = pointsOf(p);
   const opt = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
   let h = `<div class="pr-wrap"><a class="pr-up" href="#/prayer/l:${p.listId}">${C.I.back}${C.esc(l?.title || 'List')}</a>
-    <div class="pr-card-head"><label class="pr-avpick" title="Add a photo">${avatar(p, true)}<span class="pr-camera">${P.cam}</span><input type="file" accept="image/*" data-prphoto hidden></label>
+    <div class="pr-card-head">
       <input class="pr-name" data-pf="title" value="${C.esc(p.title)}" placeholder="Name" aria-label="Name"><div class="pr-inlist">in list ${C.esc(l?.title || '')}</div>
       <div class="pr-contact">${contactButtons(p)}</div></div>
     <nav class="pr-subtabs"><button data-pact="subtab" data-t="items" aria-selected="${subTab === 'items'}">Prayer items</button><button data-pact="subtab" data-t="history" aria-selected="${subTab === 'history'}">History</button><button data-pact="subtab" data-t="settings" aria-selected="${subTab === 'settings'}">Settings</button></nav>`;
@@ -263,14 +263,6 @@ async function quickAdd() {
   const lid = d.querySelector('[data-qa-list]')?.value || lists()[0].id;
   S.create('prayer', { listId: lid, title: r.t.trim(), points: r.n.trim() ? [{ id: crypto.randomUUID().slice(0, 8), text: r.n.trim() }] : [] });
   C.toast('Added to ' + (S.get(lid)?.title || 'list'));
-}
-async function addPhoto(id, file) {
-  const b = await C.shrinkImage(file).catch(() => null); if (!b) { C.toast('Could not read that photo'); return; }
-  for (const a of S.list('attachment', a => a.prayerId === id)) S.remove(a.id);
-  const a = S.create('attachment', { prayerId: id, name: 'photo.jpg', mime: 'image/jpeg', size: b.size, stored: false });
-  await S.setMeta('file:' + a.id, b);
-  C.attUrls.set(a.id, URL.createObjectURL(b));
-  C.uploadSoon(); C.render();
 }
 export async function hydrate() {
   for (const img of document.querySelectorAll('#main img[data-primg]:not([src])')) {
@@ -370,7 +362,6 @@ export function initPrayer(ctx) {
     if (el.dataset.plistPer) { S.update(el.dataset.plistPer, { perDay: +el.value }); return; }
     if (el.dataset.plistPick) { S.update(el.dataset.plistPick, { pick: el.value }); return; }
     const m = location.hash.match(/p:([^/?]+)/); const pid = m && S.get(m[1]) ? m[1] : null;
-    if (el.matches?.('[data-prphoto]')) { if (pid && el.files[0]) addPhoto(pid, el.files[0]); el.value = ''; return; }
     if (el.dataset.ppoint && pid) { const v = el.value.trim(), x = el.dataset.ppoint; setPoints(pid, pts => v ? pts.map(p => p.id === x ? { ...p, text: v } : p) : pts.filter(p => p.id !== x)); return; }
     const f = el.dataset.pf; if (!f || !pid) return;
     const v = f === 'archived' ? el.checked : f === 'dow' || f === 'dom' ? +el.value : f === 'title' || f === 'phone' || f === 'email' ? el.value.trim() : el.value;
