@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.35.1';
+export const APP_VERSION = '1.35.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -119,23 +119,23 @@ const NOTE_ROUTES = ['notes', 'note'];
 // Per-device display preferences (not synced).
 const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
 // Extras that can be switched off in Settings › Features (on unless the list says otherwise).
-const FEATURES = [
-  ['notes', 'Notes tab', true],
-  ['calendar', 'Calendar tab', true],
-  ['timer', 'Focus timer', true],
-  ['organize', 'Organize button on Today and Inbox', true],
-  ['todayEvents', 'Calendar events at the top of Today', true],
-  ['estimates', 'Time estimates, with the total planned on Today', true],
-  ['moved', '“Moved 3×” on to-dos you keep pushing back', true],
-  ['contacts', 'Call, Email and Map buttons for numbers, emails and addresses in notes', true],
-  ['stalled', 'Organize points out projects that stopped moving', true],
-  ['goals', 'Three goals for the week, at the top of Today', true],
-  ['planDay', 'Plan my day in the morning, Shut down in the evening', true],
-  ['blockedBy', '“Blocked by”: a to-do waits until another one is done', true],
-  ['timeblock', 'Time-blocking: a Day view in Calendar to give to-dos a time', true],
-  ['board', 'Board view for projects (columns by heading)', true],
-  ['emailIn', 'Email to Inbox: forward emails to make to-dos', true],
-  ['routines', 'Routine projects: their to-dos fold into one line on Today', true],
+const FEATURES = [   // [key, name, on by default, group, short hint]
+  ['notes', 'Notes', true, 'Tabs'],
+  ['calendar', 'Calendar', true, 'Tabs'],
+  ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
+  ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
+  ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
+  ['planDay', 'Plan my day / Shut down', true, 'Today'],
+  ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
+  ['organize', 'Organize', true, 'Today', 'Suggestions on Today and Inbox'],
+  ['stalled', 'Stalled projects', true, 'Today', 'Organize asks about them'],
+  ['estimates', 'Time estimates', true, 'To-dos'],
+  ['blockedBy', 'Blocked by', true, 'To-dos', 'Waits until another is done'],
+  ['moved', 'Moved counter', true, 'To-dos', '“Moved 3×” when pushed back'],
+  ['contacts', 'Contact buttons', true, 'To-dos', 'WhatsApp, Call, Email, Map'],
+  ['board', 'Board view', true, 'Projects'],
+  ['timeblock', 'Time-blocking', true, 'Projects', 'Day view in Calendar'],
+  ['emailIn', 'Email to Inbox', true, 'Projects', 'Forward emails as to-dos'],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -1300,8 +1300,8 @@ function settingsView() {
     </section>
     <section class="card">
       <h2>Features</h2>
-      <p class="muted small">Make Daybook as light or as full as you like. Turning a feature off only hides it; nothing is deleted.</p>
-      ${FEATURES.map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}> ${l}</label>`).join('')}
+      <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
+      ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
     </section>
     ${syncCard()}
     ${notifyCard()}
