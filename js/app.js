@@ -9,7 +9,7 @@ import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 
-export const APP_VERSION = '1.24.0';
+export const APP_VERSION = '1.25.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -768,6 +768,7 @@ function renderMain() {
     if (pr.status !== 'open') h += `<div class="banner">This project is ${pr.status === 'done' ? 'completed' : pr.status}. <button class="btn-small" data-act="reopen-project">Reopen</button></div>`;
     const meta = [];
     if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
+    { const fm = F.projectFocus(pr.id); if (fm) meta.push(`<span class="chip" title="Focus time on this project">${I.timer}${F.fmtFocus(fm)} focused</span>`); }
     if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
     h += notesBlock('pnotes', pr.notes);
     h += linkedNotes(N.notesIn('project:' + pr.id), 'project:' + pr.id);
