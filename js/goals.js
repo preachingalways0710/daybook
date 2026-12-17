@@ -21,8 +21,12 @@
 //
 // Routes: #/goals, #/goals/g:<id>, #/goals/week, #/goals/quarter, #/goals/year
 import * as S from './store.js';
+import { setGoalColor } from './calendar.js';
 
-let C = null;   // esc, I, toast, go, ask, render, organize(), projectActive
+let C = null;   // esc, I, toast, go, ask, render, organize(), feat
+// Year goals are standard. Hyatt's full process (guided New Goal, SMARTER coaching, motivations,
+// the previews and the year look-back) is the Best Year Ever add-on (Settings › Features).
+const BY = () => !C || C.feat('bestYear');
 const $ = (sel, el = document) => el.querySelector(sel);
 
 export const ICON = '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-goals,#d4493f)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>';
@@ -107,11 +111,39 @@ function streakFrom(g, t0) {
 }
 const doneToday = g => g.freq === 'weekly' ? [...checksSet(g)].some(d => mondayOf(d) === mondayOf(S.today())) : checksSet(g).has(S.today());
 
+// Where you should be by now: the share of the time between the goal's start and its due date.
+// Achievement goals with a due date only. [expected 0–1, 'ahead' | 'on' | 'behind' | 'late' | '']
+export function pace(g) {
+  if (g.gtype === 'habit' || !g.due || g.status === 'done') return [0, ''];
+  const t0 = S.today(), jan1 = `${g.year}-01-01`, made = g.createdAt ? S.iso(new Date(g.createdAt)) : jan1;
+  const start = made > jan1 ? made : jan1;
+  if (t0 < start) return [0, ''];
+  if (t0 > g.due) return [1, 'late'];
+  const span = Math.max(1, (D(g.due) - D(start)) / 864e5), exp = Math.min(1, (D(t0) - D(start)) / 864e5 / span), [p] = progress(g);
+  if (exp < 0.08) return [exp, ''];
+  return [exp, p >= exp + 0.1 ? 'ahead' : p >= exp - 0.12 ? 'on' : 'behind'];
+}
+const PACE = { ahead: 'Ahead', on: 'On track', behind: 'Behind', late: 'Past due' };
+export const nextMilestone = g => (g.milestones || []).filter(m => !m.done && m.date).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+// Milestones every quarter end (or month end for short goals) up to the due date.
+function suggestMilestones(g) {
+  const t0 = S.today(), out = [], months = Math.max(0, (D(g.due).getFullYear() - D(t0).getFullYear()) * 12 + D(g.due).getMonth() - D(t0).getMonth());
+  const step = months >= 6 ? 3 : 1;
+  let d = new Date(D(t0).getFullYear(), D(t0).getMonth() + 1, 0, 12);
+  if (step === 3) d = new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3 + 3, 0, 12);
+  const ends = []; while (S.iso(d) < g.due) { ends.push(S.iso(d)); d = new Date(d.getFullYear(), d.getMonth() + step + 1, 0, 12); }
+  const n = ends.length + 1, tg = +g.target;
+  ends.forEach((x, i) => out.push({ id: Math.random().toString(36).slice(2, 10), title: tg ? `${Math.round(tg * (i + 1) / n)}${g.unit ? (/^\w/.test(g.unit) ? ' ' : '') + g.unit : ''}` : `${Math.round(100 * (i + 1) / n)}% done`, date: x, done: false }));
+  return out;
+}
+
 // Progress 0–1 and a short label.
 export function progress(g) {
   if (g.status === 'done') return [1, 'Achieved'];
   if (g.gtype === 'habit') { const s = streak(g), tg = +g.streak || 0; return [tg ? Math.min(1, s / tg) : 0, tg ? `Streak ${s} of ${tg}` : `Streak ${s}`]; }
   if (+g.target) { const cur = +g.current || 0; return [Math.min(1, cur / +g.target), `${cur} of ${+g.target}${g.unit ? ' ' + g.unit : ''}`]; }
+  const ms = g.milestones || [];
+  if (ms.length) { const d = ms.filter(m => m.done).length; return [d / ms.length, `${d} of ${ms.length} milestones`]; }
   const ts = linked(g); if (!ts.length) return [0, ''];
   const done = ts.filter(t => t.status === 'done').length;
   return [done / ts.length, `${done} of ${ts.length} steps`];
@@ -125,7 +157,7 @@ const ring = (p, size = 26, color = 'var(--gl)') => {
 function smarterOf(g) {
   const t = (g.title || '').trim(), first = t.split(/\s+/)[0]?.toLowerCase() || '', sm = g.smarter || {};
   return {
-    S: t.split(/\s+/).length >= 4, M: /\d/.test(t) || +g.target > 0 || g.gtype === 'habit',
+    S: t.split(/\s+/).length >= 4, M: /\d/.test(t) || +g.target > 0 || g.gtype === 'habit' || !!(g.milestones || []).length,
     A: !!first && !['be', 'become', 'am', 'have', 'feel', 'get', 'more', 'less', 'better'].includes(first),
     T: g.gtype === 'habit' ? !!(g.start && g.freq) : !!g.due, Risky: !!sm.risky, E: !!sm.exciting, Rel: !!sm.relevant,
   };
@@ -135,17 +167,38 @@ const SMARTER_KEYS = ['S', 'M', 'A', 'Risky', 'T', 'E', 'Rel'];
 // ---------- Today ----------
 // Small line on Today's goals block: the yearly goal a weekly goal serves.
 export function goalTag(id) { const g = id && S.get(id); return g && !g.deleted ? `<span class="gl-tag">${C.esc(g.title || 'Goal')}</span>` : ''; }
-export const previewDue = () => isWeekend() && !reviewDone('W:' + previewWeek());
+export const previewDue = () => BY() && isWeekend() && !reviewDone('W:' + previewWeek());
+// Top of Today: where you are in the year and how each goal is doing (Hyatt: scan your goals daily).
+export function todayStrip() {
+  const t0 = S.today(), y = +t0.slice(0, 4);
+  let gy = y, gs = yearGoals(y).filter(g => g.status === 'open' || !g.status);
+  if (!gs.length && new Date().getMonth() === 11) { gy = y + 1; gs = yearGoals(gy).filter(g => g.status === 'open' || !g.status); }
+  if (!gs.length) return '';
+  const q = qOf(t0), focus = gs.filter(g => +g.q === q && gy === y), rest = gs.filter(g => !focus.includes(g));
+  const list = [...focus, ...rest].slice(0, 5), more = gs.length - list.length;
+  const doy = Math.round((D(t0) - D(`${y}-01-01`)) / 864e5) + 1, len = (y % 4 === 0 && (y % 100 || y % 400 === 0)) ? 366 : 365;
+  const yearBar = gy === y ? `<span class="gt-year" title="Day ${doy} of ${len}"><i style="width:${(doy / len * 100).toFixed(1)}%"></i></span><span class="gt-yl">Day ${doy} of ${len} · Q${q}</span>`
+    : `<span class="gt-yl">Starts in ${Math.round((D(`${gy}-01-01`) - D(t0)) / 864e5)} days</span>`;
+  const row = g => {
+    const d = dom(g.domain), [p, lbl] = progress(g), [exp, st] = pace(g), m = nextMilestone(g), late = m && m.date < t0, due = m && m.date === t0;
+    return `<div class="gt-row" style="--dm:${d ? d[2] : 'var(--gl)'}"><a class="gt-main" href="#/goals/g:${g.id}"><span class="gt-t">${C.esc(g.title || 'Goal')}</span>
+      <span class="gt-bar"><i style="width:${Math.round(p * 100)}%"></i>${exp && st ? `<b style="left:${(exp * 100).toFixed(1)}%" title="Where you’d be on an even pace"></b>` : ''}</span>
+      <span class="gt-sub">${st ? `<span class="gt-pace ${st}">${PACE[st]}</span>` : ''}${C.esc(lbl)}${m ? ` · <span class="${late ? 'gt-late' : due ? 'gt-due' : ''}">Next: ${C.esc(m.title)}, ${m.date === t0 ? 'today' : fmt(m.date)}</span>` : ''}</span></a>
+      ${m && (late || due) ? `<button class="gt-ms cb small" data-gact="ms-toggle" data-id="${g.id}" data-m="${m.id}" aria-label="Milestone done: ${C.esc(m.title)}" title="Milestone done">${G.check}</button>` : ''}
+      ${g.gtype === 'habit' ? `<button class="gl-hcheck small${doneToday(g) ? ' on' : ''}" data-gact="check" data-id="${g.id}" aria-label="Done today">${G.check}</button>` : ''}</div>`;
+  };
+  return `<section class="group gt"><h2 class="g-head"><a href="#/goals">${gy} Goals</a>${yearBar}</h2>${list.map(row).join('')}${more > 0 ? `<a class="gt-more" href="#/goals">${more} more</a>` : ''}</section>`;
+}
 
 // ---------- views ----------
 export function view(r) {
   const id = r.id || '';
   let body;
   if (id.startsWith('g:')) body = goalView(id.slice(2));
-  else if (id === 'week') body = weekView();
-  else if (id === 'quarter') body = quarterView();
-  else if (id === 'year') body = yearView();
-  else if (id === 'new') body = wizardView();
+  else if (id === 'week' && BY()) body = weekView();
+  else if (id === 'quarter' && BY()) body = quarterView();
+  else if (id === 'year' && BY()) body = yearView();
+  else if (id === 'new' && BY()) body = wizardView();
   else body = overview();
   return `<div class="view gl">${body}</div>`;
 }
@@ -157,32 +210,35 @@ function overview() {
   let h = `${back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Goals</h1>
     <span class="gl-year"><button class="icon-btn" data-gact="year" data-v="${y - 1}" aria-label="${y - 1}">${G.prev}</button><b>${y}</b><button class="icon-btn" data-gact="year" data-v="${y + 1}" aria-label="${y + 1}">${G.next}</button></span>
     <button class="btn-small" data-gact="new">+ New Goal</button></header>`;
+  if (!gs.length && !BY()) return h + `<div class="gl-intro"><p><b>Set your goals for ${y}.</b> Give each one a deadline and a few milestones. They show on Today and in Calendar, so you always know where you stand.</p>
+      <button class="btn primary" data-gact="new">Add your first goal</button></div>`;
   if (!gs.length) {
     h += journey(y, live);
-    return h + `<div class="gl-intro"><p><b>Your best year starts here.</b> Look back at ${y - 1} first, then write 7 to 12 goals for ${y} across the parts of your life. Keep no more than three in focus each quarter.</p>
+    return h + `<div class="gl-intro"><p><b>Your best year starts here.</b> Look back at ${y - 1} first, then write 7 to 10 goals for ${y} across the parts of your life. Keep just a few in focus each quarter.</p>
       <p class="muted small">Write each one SMARTER: specific, measurable, actionable, risky, time-keyed, exciting and relevant. Then give it your reasons why and a first next step.</p>
       <a class="btn primary" href="#/goals/year">Start with step 1</a> <button class="btn" data-gact="new">Write a goal now</button></div>`;
   }
-  h += birdsEye(y, gs) + journey(y, live) + `<h2 class="gl-h2">All goals</h2>`;
+  h += birdsEye(y, gs) + (BY() ? journey(y, live) : '') + `<h2 class="gl-h2">All goals</h2>`;
   const groups = [];
   const focusQ = y === nowY ? nowQ : y > nowY ? 1 : 4;
   for (let q = 1; q <= 4; q++) {
     const list = live.filter(g => +g.q === q); if (!list.length && q !== focusQ) continue;
-    groups.push([q === focusQ && y === nowY ? `This quarter · Q${q}` : `Q${q}`, list, q === focusQ && list.length > 3 ? 'More than three at once is a lot. Hyatt suggests no more than three per quarter.' : '']);
+    groups.push([q === focusQ && y === nowY ? `This quarter · Q${q}` : `Q${q}`, list, q === focusQ && list.length > 3 ? 'That’s a lot at once. Hyatt suggests just a few goals per quarter.' : '']);
   }
   const noQ = live.filter(g => !+g.q); if (noQ.length) groups.push(['Not in a quarter yet', noQ, '']);
   const fin = gs.filter(g => g.status === 'done'); if (fin.length) groups.push(['Achieved', fin, '']);
   const drop = gs.filter(g => g.status === 'dropped'); if (drop.length) groups.push(['Set aside', drop, '']);
   for (const [title, list, warn] of groups) {
-    h += `<section class="gl-group"><h2 class="g-head">${title}</h2>${warn ? `<p class="gl-warn">${warn}</p>` : ''}${list.length ? list.map(goalRow).join('') : '<p class="muted small gl-none">No goals in focus this quarter yet. Pick up to three in the Quarterly Preview.</p>'}</section>`;
+    h += `<section class="gl-group"><h2 class="g-head">${title}</h2>${warn ? `<p class="gl-warn">${warn}</p>` : ''}${list.length ? list.map(goalRow).join('') : `<p class="muted small gl-none">No goals in focus this quarter yet.${BY() ? ' Pick a few in the Quarterly Preview.' : ''}</p>`}</section>`;
   }
   return h;
 }
 
 function goalRow(g) {
   const d = dom(g.domain), [p, lbl] = progress(g), steps = openSteps(g);
-  const sub = [d ? d[1] : '', g.gtype === 'habit' ? `${FREQ[g.freq] || ''}` : g.due ? `Due ${fmt(g.due)}` : '', lbl].filter(Boolean);
-  const warn = g.status === 'open' && g.gtype !== 'habit' && !steps.length ? '<span class="gl-nostep">No next step</span>' : '';
+  const st = pace(g)[1];
+  const sub = [d ? d[1] : '', g.gtype === 'habit' ? `${FREQ[g.freq] || ''}` : g.due ? `Due ${fmt(g.due)}` : '', lbl, st ? PACE[st] : ''].filter(Boolean);
+  const warn = BY() && g.status === 'open' && g.gtype !== 'habit' && !steps.length ? '<span class="gl-nostep">No next step</span>' : '';
   const hb = g.gtype === 'habit' && g.status === 'open' ? `<button class="gl-hcheck${doneToday(g) ? ' on' : ''}" data-gact="check" data-id="${g.id}" aria-label="${g.freq === 'weekly' ? 'Done this week' : 'Done today'}" title="${g.freq === 'weekly' ? 'Done this week' : 'Done today'}">${G.check}</button>` : '';
   return `<div class="gl-row${g.status !== 'open' && g.status ? ' ' + g.status : ''}" style="--dm:${d ? d[2] : 'var(--ink3)'}">
     <a class="gl-row-main" href="#/goals/g:${g.id}"><span class="gl-ic">${G[g.gtype === 'habit' ? 'habit' : 'achieve']}</span>
@@ -202,15 +258,15 @@ function goalView(id) {
   <div class="gl-detail" style="--dm:${d ? d[2] : 'var(--gl)'}">
     <div class="gl-kicker">${d ? e(d[1]) : 'Goal'} · ${g.year}${g.status === 'done' ? ' · Achieved' : g.status === 'dropped' ? ' · Set aside' : ''}</div>
     <textarea class="gl-h1" data-gf="title" rows="1" placeholder="Write the goal: start with a verb, add a number and a date" aria-label="Goal">${e(g.title)}</textarea>
-    <div class="gl-smarter" aria-label="SMARTER check">${SMARTER.map(([l, name, tip], i) => {
+    ${BY() ? `<div class="gl-smarter" aria-label="SMARTER check">${SMARTER.map(([l, name, tip], i) => {
       const k = SMARTER_KEYS[i], manual = ['Risky', 'E', 'Rel'].includes(k);
       return manual ? `<button class="gl-sm${sm[k] ? ' on' : ''}" data-gact="smarter" data-k="${{ Risky: 'risky', E: 'exciting', Rel: 'relevant' }[k]}" title="${name}: ${tip}. Tap to tick.">${l}<span>${name}</span></button>`
         : `<span class="gl-sm auto${sm[k] ? ' on' : ''}" title="${name}: ${tip}">${l}<span>${name}</span></span>`;
-    }).join('')}</div>
+    }).join('')}</div>` : ''}
     <div class="seg gl-type"><button data-gact="type" data-v="achieve" class="${habit ? '' : 'on'}">${G.achieve}Achievement</button><button data-gact="type" data-v="habit" class="${habit ? 'on' : ''}">${G.habit}Habit</button></div>
-    <div class="gl-progress">${ring(p, 44, d ? d[2] : 'var(--gl)')}<div><b>${Math.round(p * 100)}%</b><span class="muted small">${e(lbl || (habit ? 'Check in when you do it' : 'Add next steps or a number to track progress'))}</span></div></div>
+    <div class="gl-progress">${ring(p, 44, d ? d[2] : 'var(--gl)')}<div><b>${Math.round(p * 100)}%</b><span class="muted small">${e(lbl || (habit ? 'Check in when you do it' : 'Add milestones, next steps or a number to track progress'))}</span></div>${(() => { const [ex, st] = pace(g); return st ? `<span class="gt-pace ${st}" title="${Math.round(ex * 100)}% of the time to the due date has passed">${PACE[st]}</span>` : ''; })()}</div>
     <div class="gl-fields">
-      <label><span>Life domain</span><select data-gf="domain">${opt('', 'Choose…', g.domain)}${DOMAINS.map(([k, l]) => opt(k, l, g.domain)).join('')}</select></label>
+      <label><span>${BY() ? 'Life domain' : 'Area of life'}</span><select data-gf="domain">${opt('', 'Choose…', g.domain)}${DOMAINS.map(([k, l]) => opt(k, l, g.domain)).join('')}</select></label>
       <label><span>Focus quarter</span><select data-gf="q">${opt(0, 'Not yet', +g.q || 0)}${[1, 2, 3, 4].map(q => opt(q, `Q${q}`, +g.q)).join('')}</select></label>
       <label><span>Year</span><select data-gf="year">${[g.year - 1, +g.year, +g.year + 1].map(y => opt(y, y, g.year)).join('')}</select></label>`;
   if (habit) h += `
@@ -234,16 +290,25 @@ function goalView(id) {
       <div class="gl-days${g.freq === 'weekly' ? ' weeks' : ''}">${days.map(x => `<button class="${on(x) ? 'on' : ''}${x === t0 || x === mondayOf(t0) && g.freq === 'weekly' ? ' cur' : ''}" data-gact="check-day" data-id="${g.id}" data-d="${x}" title="${fmt(x, { weekday: 'short', month: 'short', day: 'numeric' })}"></button>`).join('')}</div>
       <p class="muted small">It takes about 66 days to make a habit stick, so a 70-day streak is a good target.</p></section>`;
   }
-  h += `<section class="gl-sec"><h3>Key motivations</h3><p class="muted small">Why does this matter to you? Rank your reasons, most important first. Come back to them when it gets hard.</p>
-      ${why.map((w, i) => `<label class="gl-why"><span>${i + 1}</span><input data-gf="why" data-i="${i}" value="${e(w)}" placeholder="${['The biggest reason', 'Another reason', 'One more'][i]}"></label>`).join('')}</section>
-    <section class="gl-sec"><h3>Next steps</h3><p class="muted small">Always know the very next action. Linked to-dos count toward progress.</p>
+  if (!habit) {
+    const ms = [...(g.milestones || [])].sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : 1), t0 = S.today();
+    h += `<section class="gl-sec"><h3>Milestones</h3><p class="muted small">Markers along the way. They show in Calendar and on Today, so you can measure the gain.</p>
+      <div class="gl-steps">${ms.map(m => `<div class="gl-step${m.done ? ' done' : ''}"><button class="cb small${m.done ? ' on' : ''}" data-gact="ms-toggle" data-id="${g.id}" data-m="${m.id}" role="checkbox" aria-checked="${!!m.done}" aria-label="${e(m.title)}">${G.check}</button>
+        <input class="gl-ms-t" data-gms="title" data-m="${m.id}" value="${e(m.title)}" aria-label="Milestone"><input type="date" class="gl-ms-d${!m.done && m.date && m.date < t0 ? ' late' : ''}" data-gms="date" data-m="${m.id}" value="${e(m.date || '')}" aria-label="Date"><button class="icon-btn" data-gact="ms-del" data-id="${g.id}" data-m="${m.id}" aria-label="Remove milestone">${C.I.x}</button></div>`).join('')}</div>
+      <form class="gl-add" data-gform="ms"><input name="t" placeholder="Add a milestone…" aria-label="Milestone"><input type="date" name="d" aria-label="Date"><button class="btn-small">Add</button></form>
+      ${!ms.length && g.due ? `<button class="btn-small gl-suggest" data-gact="ms-suggest" data-id="${g.id}">Suggest milestones up to ${fmt(g.due)}</button>` : ''}</section>`;
+  }
+  if (BY()) h += `<section class="gl-sec"><h3>Key motivations</h3><p class="muted small">Why does this matter to you? Rank your reasons, most important first. Come back to them when it gets hard.</p>
+      ${why.map((w, i) => `<label class="gl-why"><span>${i + 1}</span><input data-gf="why" data-i="${i}" value="${e(w)}" placeholder="${['The biggest reason', 'Another reason', 'One more'][i]}"></label>`).join('')}</section>`;
+  h += `<section class="gl-sec"><h3>Next steps</h3><p class="muted small">Always know the very next action. Linked to-dos count toward progress.</p>
       <div class="gl-steps">${openS.map(stepRow).join('')}${doneS.slice(-5).map(stepRow).join('')}</div>
       <form class="gl-add" data-gform="step"><input name="t" placeholder="Add a next step…" aria-label="Next step"><select name="w" aria-label="When"><option value="today">Today</option><option value="tomorrow">Tomorrow</option><option value="">Inbox</option></select><button class="btn-small">Add</button></form>
-      <label class="gl-proj"><span class="muted small">Or link a project (its to-dos count as steps)</span><select data-gf="projectId">${opt('', 'No project', g.projectId || '')}${projects.map(pr => opt(pr.id, pr.title || 'New Project', g.projectId || '')).join('')}</select></label></section>
-    <section class="gl-sec"><h3>Celebration</h3><input class="gl-line" data-gf="reward" value="${e(g.reward || '')}" placeholder="How will you celebrate when it’s done?"></section>
+      <label class="gl-proj"><span class="muted small">Or link a project (its to-dos count as steps)</span><select data-gf="projectId">${opt('', 'No project', g.projectId || '')}${projects.map(pr => opt(pr.id, pr.title || 'New Project', g.projectId || '')).join('')}</select></label></section>`;
+  if (BY()) h += `<section class="gl-sec"><h3>Celebration</h3><input class="gl-line" data-gf="reward" value="${e(g.reward || '')}" placeholder="How will you celebrate when it’s done?"></section>
     <section class="gl-sec"><h3>Who will you share it with?</h3><input class="gl-line" data-gf="share" value="${e(g.share || '')}" placeholder="Two or three people who will cheer you on"></section>
-    <section class="gl-sec"><h3>If… then…</h3><textarea class="gl-line" data-gf="ifthen" rows="2" placeholder="If I miss a day, then I’ll…">${e(g.ifthen || '')}</textarea></section>
-    <div class="gl-foot">${g.status === 'open' || !g.status ? `<button class="btn primary" data-gact="achieve" data-id="${g.id}">${G.check}Mark achieved</button><button class="btn" data-gact="drop" data-id="${g.id}">Set aside</button>` : `<button class="btn" data-gact="reopen" data-id="${g.id}">Back in progress</button>`}
+    <section class="gl-sec"><h3>Activation triggers: if… then…</h3><p class="muted small">Plan your workaround before an obstacle shows up.</p><textarea class="gl-line" data-gf="ifthen" rows="2" placeholder="If I miss a day, then I’ll…">${e(g.ifthen || '')}</textarea></section>`;
+  else h += `<section class="gl-sec"><h3>Notes</h3><textarea class="gl-line" data-gf="notes" rows="3" placeholder="Anything about this goal">${e(g.notes || '')}</textarea></section>`;
+  h += `<div class="gl-foot">${g.status === 'open' || !g.status ? `<button class="btn primary" data-gact="achieve" data-id="${g.id}">${G.check}Mark achieved</button><button class="btn" data-gact="drop" data-id="${g.id}">Set aside</button>` : `<button class="btn" data-gact="reopen" data-id="${g.id}">Back in progress</button>`}
       <button class="btn danger" data-gact="delete" data-id="${g.id}">Delete</button></div>
   </div>`;
   return h;
@@ -279,9 +344,10 @@ function weekView() {
     ta(period, 'worked', 'What worked?') + ta(period, 'didnt', 'What didn’t?') + ta(period, 'change', 'What will you keep, improve, start or stop?'));
   h += step(3, 'List sweep', 'Empty the Inbox, follow up on what you’re waiting for, and tidy projects and Someday.',
     `<div class="gl-sweep"><a class="btn" href="#/inbox">Inbox${n('inbox') ? ` · ${n('inbox')}` : ''}</a><a class="btn" href="#/waiting">Waiting On${n('waiting') ? ` · ${n('waiting')}` : ''}</a><a class="btn" href="#/someday">Someday</a><button class="btn" data-gact="organize">Weekly review questions</button></div>`);
-  h += step(4, 'Goals and the week ahead', 'Look at your calendar and your goals. Does each goal have a next step for this week?',
+  h += step(4, 'Goals and the week ahead', 'Read your key motivations again, then look at your calendar and your goals. Does each goal have a next step for this week?',
     `<div class="gl-sweep"><a class="btn" href="#/calendar">Calendar</a><a class="btn" href="#/upcoming">Upcoming</a></div>` +
     (focus.length ? focus.map(g => { const s = openSteps(g)[0], [, lbl] = progress(g); return `<div class="gl-wk-goal"><a href="#/goals/g:${g.id}"><b>${C.esc(g.title || 'Goal')}</b>${lbl ? `<span class="muted small"> · ${C.esc(lbl)}</span>` : ''}</a>
+      ${(g.why || []).filter(Boolean).length ? `<span class="gl-wk-why">Why: ${(g.why || []).filter(Boolean).map(C.esc).join(' · ')}</span>` : ''}
       ${g.gtype === 'habit' ? `<span class="muted small">${C.esc(FREQ[g.freq] || '')}${g.trigger ? ' · ' + C.esc(g.trigger) : ''}</span>` : s ? `<span class="small">Next: ${C.esc(s.title || 'To-do')}</span>` : `<form class="gl-add" data-gform="step" data-goal="${g.id}"><input name="t" placeholder="Add a next step…"><select name="w"><option value="">Inbox</option><option value="today">Today</option><option value="tomorrow">Tomorrow</option></select><button class="btn-small">Add</button></form>`}</div>`; }).join('')
       : `<p class="muted small">No goals in focus this quarter. <a href="#/goals/quarter">Choose them in the Quarterly Preview</a>.</p>`));
   h += step(5, 'Weekly Big 3', 'The three things that would most move your goals and projects forward this week. They show on Today.',
@@ -300,9 +366,9 @@ function quarterView() {
   let h = `${back('#/goals', 'Goals')}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Quarterly Preview</h1></header>
     <p class="gl-lead">Planning <b>Q${q} ${y}</b>. Give it an hour or two.${rv?.done ? ` <span class="gl-donechip">${G.check}Done</span>` : ''}</p>`;
   h += step(1, 'Celebrate your wins', won.length ? `Achieved in Q${lq}: ${won.map(g => C.esc(g.title)).join(', ')}.` : '', ta(period, 'wins', 'What went well last quarter?', 3));
-  h += step(2, 'After-action review', unfinished.length ? `For each goal from Q${lq} still open: recommit, revise it, or replace it.` : '',
-    unfinished.map(g => `<div class="gl-aar"><a href="#/goals/g:${g.id}">${C.esc(g.title || 'Goal')}</a><span class="muted small">${C.esc(progress(g)[1])}</span>
-      <span class="gl-aar-b"><button class="btn-small" data-gact="recommit" data-id="${g.id}" data-q="${q}" data-y="${y}">Recommit</button><a class="btn-small" href="#/goals/g:${g.id}">Revise</a><button class="btn-small" data-gact="drop" data-id="${g.id}">Replace</button></span></div>`).join('') +
+  h += step(2, 'Rejoice, recommit, revise, remove, replace', unfinished.length ? `Walk each goal from Q${lq} through Hyatt’s decision tree: rejoice if you reached it or passed a milestone. If not, recommit. If you can’t recommit, revise it. If you can’t revise it, remove it, and replace it with one you want.` : '',
+    unfinished.map(g => { const passed = (g.milestones || []).filter(m => m.done).length; return `<div class="gl-aar"><a href="#/goals/g:${g.id}">${C.esc(g.title || 'Goal')}</a><span class="muted small">${C.esc(progress(g)[1])}${passed ? ` · ${passed} milestone${passed === 1 ? '' : 's'} passed: rejoice!` : ''}</span>
+      <span class="gl-aar-b"><button class="btn-small" data-gact="achieve" data-id="${g.id}">Rejoice: done</button><button class="btn-small" data-gact="recommit" data-id="${g.id}" data-q="${q}" data-y="${y}">Recommit</button><a class="btn-small" href="#/goals/g:${g.id}">Revise</a><button class="btn-small" data-gact="drop" data-id="${g.id}">Remove</button><button class="btn-small" data-gact="replace" data-id="${g.id}" data-q="${q}" data-y="${y}">Replace</button></span></div>`; }).join('') +
     ta(period, 'worked', 'What worked?') + ta(period, 'didnt', 'What didn’t?') + ta(period, 'lessons', 'What did you learn? What will you do differently?'));
   h += step(3, 'Life score', 'How satisfied are you in each part of life, 1 to 10? Low scores show where a goal could help.',
     `<div class="gl-scores">${DOMAINS.map(([k, l, c]) => `<label style="--dm:${c}"><span>${l}</span><select data-gscore="${k}" data-p="${period}"><option value="">–</option>${Array.from({ length: 10 }, (_, i) => `<option${+scores[k] === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select>${prevScores[k] ? `<small class="muted">was ${prevScores[k]}</small>` : ''}</label>`).join('')}</div>`);
@@ -314,16 +380,21 @@ function quarterView() {
 }
 
 function yearView() {
-  const y = curYear() - 1, period = 'Y:' + y, rv = review(period);
-  let h = `${back('#/goals', 'Goals')}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Look back at ${y}</h1></header>
-    <p class="gl-lead">Before setting goals, complete the past. Learn from it so it doesn’t repeat.${rv?.done ? ` <span class="gl-donechip">${G.check}Done</span>` : ''}</p>`;
-  h += step(1, 'Believe the possibility', 'What belief could hold you back next year? Write it, then the truth that sets you free.',
-    ta(period, 'belief', 'A limiting belief, e.g. “I never have time to…”') + ta(period, 'truth', 'The liberating truth'));
-  h += step(2, 'What did you want to happen?', '', ta(period, 'wanted', 'Your hopes and plans for the year'));
-  h += step(3, 'What actually happened?', 'List what you accomplished, then what disappointed you.', ta(period, 'happened', 'Accomplishments', 3) + ta(period, 'disappoint', 'Disappointments'));
-  h += step(4, 'What did you learn?', 'Look for two or three themes, then a lesson from each.', ta(period, 'themes', 'Themes you notice') + ta(period, 'lessons', 'Lessons learned'));
-  h += step(5, 'What will you do differently?', 'Turn each lesson into a change in how you act.', ta(period, 'change', 'I will…'));
-  h += `<div class="gl-foot"><button class="btn primary" data-gact="finish" data-p="${period}" data-then="#/goals">${rv?.done ? 'Done' : `Done, set goals for ${y + 1}`}</button></div>`;
+  const y = curYear() - 1, period = 'Y:' + y, rv = review(period), A = rv?.answers || {};
+  const pairs = Math.max(2, Math.min(6, Object.keys(A).filter(k => /^belief\d$/.test(k) && A[k]).length + 2));
+  let h = `${back('#/goals', 'Goals')}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Before you set goals</h1></header>
+    <p class="gl-lead">Steps 1 and 2 of <i>Your Best Year Ever</i>: believe the possibility, then complete ${y}.${rv?.done ? ` <span class="gl-donechip">${G.check}Done</span>` : ''}</p>`;
+  h += `<h2 class="gl-h2">Step 1 · Believe the possibility</h2>`;
+  h += step(1, 'Upgrade your beliefs', 'Watch for black-and-white thinking, personalizing, catastrophizing and universalizing. Recognize the belief and record it on the left. Review it: is it helping you? Reject or reframe it, then revise it into a liberating truth on the right. Reorient yourself: live as if it’s true.',
+    `<div class="gl-beliefs"><b>Limiting belief</b><b>Liberating truth</b>${Array.from({ length: pairs }, (_, i) => { const k = i ? i : ''; return ta(period, 'belief' + k, i ? 'Another limiting belief' : 'e.g. I never have time for…', 2) + ta(period, 'truth' + k, i ? 'Its liberating truth' : 'e.g. I make time for what matters most', 2); }).join('')}</div>`);
+  h += `<h2 class="gl-h2">Step 2 · Complete the past: after-action review of ${y}</h2>`;
+  const Q = [['seen', `How did you see ${y} going?`], ['wanted', 'What were your plans, your dreams, your concrete goals, if you had any?'], ['disappoint', 'What disappointments or regrets did you experience?'],
+    ['unseen', 'What did you feel you should have been acknowledged for but weren’t?'], ['happened', 'What did you accomplish that you’re most proud of?'], ['themes', 'What were two or three specific themes that kept recurring?'], ['lessons', 'What were the major life lessons you learned?']];
+  Q.forEach(([k, q], i) => { h += step(i + 2, q, '', ta(period, k, '', i === 4 ? 3 : 2)); });
+  h += step(9, 'Find the opportunity hidden in regret', 'We feel the sharpest regret where we have the best chance to put it right. What opportunities do your regrets reveal?', ta(period, 'opportunity', 'My regrets point me toward…'));
+  h += step(10, 'Adjust: what will you do differently?', 'Turn each lesson into a change in how you act.', ta(period, 'change', 'I will…'));
+  h += step(11, 'Gratitude', 'Gratitude is a practice. What are you thankful for from this year? (The George Bailey test: imagine your life without it.)', ta(period, 'grateful', 'I’m grateful for…', 3));
+  h += `<div class="gl-foot"><button class="btn primary" data-gact="finish" data-p="${period}" data-then="#/goals">${rv?.done ? 'Done' : `Done, design ${y + 1}`}</button></div>`;
   return h;
 }
 
@@ -358,10 +429,10 @@ function birdsEye(y, gs) {
       ${list.length ? `${list.map(g => `<a href="#/goals/g:${g.id}">${C.esc(g.title || 'Goal')}</a>`).join('')}<span class="gl-be-bar"><i style="width:${Math.round(avg * 100)}%"></i></span>` : '<span class="gl-be-none">No goal</span>'}</div>`;
   }).join('');
   const done = gs.filter(g => g.status === 'done').length, live = gs.filter(g => g.status === 'open' || !g.status).length;
-  return `<section class="gl-be"><div class="gl-be-head"><h2>${y} at a glance</h2><span class="muted small">${live} active · ${done} achieved${live + done < 7 ? ' · Hyatt suggests 7 to 12 a year' : live + done > 12 ? ' · more than 12 is a lot' : ''}</span></div>
+  return `<section class="gl-be"><div class="gl-be-head"><h2>${y} at a glance</h2><span class="muted small">${live} active · ${done} achieved${!BY() ? '' : live + done < 7 ? ' · Hyatt suggests 7 to 10 a year' : live + done > 10 ? ' · more than 10 dilutes your focus' : ''}</span></div>
     <div class="gl-be-year">${[1, 2, 3, 4].map(col).join('')}</div>
     ${noQ.length ? `<div class="gl-be-noq"><span class="muted small">Not in a quarter yet:</span> ${noQ.map(chip).join('')}</div>` : ''}
-    <div class="gl-be-head sub"><h3>Life domains</h3>${when ? `<span class="muted small">Life scores from ${when}</span>` : '<a class="small" href="#/goals/quarter">Score your life domains</a>'}</div>
+    <div class="gl-be-head sub"><h3>Life domains</h3>${when ? `<span class="muted small">Life scores from ${when}</span>` : (BY() ? '<a class="small" href="#/goals/quarter">Score your life domains</a>' : '')}</div>
     <div class="gl-be-doms">${tiles}</div></section>`;
 }
 
@@ -371,9 +442,9 @@ function journey(y, live) {
   const wk = previewWeek(), [py, pq] = previewQuarter();
   const noWhy = live.filter(g => !(g.why || []).some(w => w && w.trim()));
   const steps = [
-    ['Believe the possibility', 'Trade a limiting belief for a liberating truth', '#/goals/year', !!(a.belief && a.truth)],
+    ['Believe the possibility', 'Trade limiting beliefs for liberating truths', '#/goals/year', !!(a.belief && a.truth)],
     ['Complete the past', `Look back at ${y - 1} and learn from it`, '#/goals/year', !!yr?.done],
-    ['Design your future', live.length ? `${live.length} goal${live.length === 1 ? '' : 's'} · aim for 7 to 12` : 'Write SMARTER goals', null, live.length >= 7],
+    ['Design your future', live.length ? `${live.length} goal${live.length === 1 ? '' : 's'} · aim for 7 to 10` : 'Write SMARTER goals', null, live.length >= 7],
     ['Find your why', noWhy.length ? `${noWhy.length} goal${noWhy.length === 1 ? '' : 's'} without reasons` : 'Reasons for every goal', noWhy[0] ? '#/goals/g:' + noWhy[0].id : null, live.length > 0 && !noWhy.length],
     ['Make it happen', reviewDone('W:' + wk) ? 'Weekly Preview done' : `Weekly Preview for ${fmt(wk)}`, '#/goals/week', reviewDone('W:' + wk)],
   ];
@@ -383,7 +454,7 @@ function journey(y, live) {
     const cls = `gl-path-s${done ? ' done' : ''}${i === cur ? ' cur' : ''}`;
     return `<li>${href ? `<a class="${cls}" href="${href}">${inner}</a>` : `<button class="${cls}" data-gact="new">${inner}</button>`}</li>`;
   }).join('')}</ol>
-  <div class="gl-rvlinks"><a href="#/goals/week">Weekly Preview</a><a href="#/goals/quarter">Quarterly Preview · Q${pq} ${py}</a><a href="#/goals/year">Look back at ${y - 1}</a></div>`;
+  <div class="gl-rvlinks"><a href="#/goals/week">Weekly Preview</a><a href="#/goals/quarter">Quarterly Preview · Q${pq} ${py}</a><a href="#/goals/year">Before you set goals: look back at ${y - 1}</a></div>`;
 }
 
 // ---------- New Goal: a guided walk through Hyatt's goal-setting, one question at a time ----------
@@ -392,7 +463,7 @@ const DOMAIN_HINT = { spiritual: 'Your walk with God', intellectual: 'Learning, 
 const WZ_STEPS = ['Life domain', 'Kind of goal', 'Write it', 'Time-key it', 'Stretch check', 'Your why', 'First step', 'Celebrate'];
 let wiz = null;
 function wizStart(y = curYear(), q = 0, nav = true) {
-  wiz = { step: 0, year: +y, q: +q || 0, domain: '', gtype: '', title: '', due: '', target: '', unit: '', start: S.today(), freq: 'daily', trigger: '', streak: '', smarter: {}, why: ['', '', ''], stepTitle: '', stepWhen: 'today', reward: '', share: '' };
+  wiz = { step: 0, year: +y, q: +q || 0, domain: '', gtype: '', title: '', due: '', target: '', unit: '', start: S.today(), freq: 'daily', trigger: '', streak: '', smarter: {}, why: ['', '', ''], stepTitle: '', stepWhen: 'today', reward: '', share: '', autoMs: true };
   if (nav) C.go('#/goals/new');
 }
 const coach = d => {
@@ -433,7 +504,8 @@ function wizardView() {
         body = `<h2 class="wz-q">By when?</h2><p class="wz-sub">A goal without a date is a wish. Pick a deadline, and a number to track if there is one.</p>
           <div class="wz-form"><label class="wide"><span>Due</span><div class="seg">${qe.map((x, i) => `<button class="${d.due === x ? 'on' : ''}" data-wact="set" data-f="due" data-v="${x}">${i === 3 ? 'End of year' : 'End of Q' + (i + 1)}</button>`).join('')}<input type="date" data-wz="due" value="${e(d.due)}"></div></label>
           <label><span>Number to reach (optional)</span><input type="number" min="0" step="any" data-wz="target" value="${e(d.target)}" placeholder="${(d.title.match(/\d+/) || [''])[0] || '24'}"></label>
-          <label><span>Of what</span><input data-wz="unit" value="${e(d.unit)}" placeholder="books, sermons, $…"></label></div>`;
+          <label><span>Of what</span><input data-wz="unit" value="${e(d.unit)}" placeholder="books, sermons, $…"></label>
+          <label class="wide gl-chk"><input type="checkbox" data-wz="autoMs"${d.autoMs ? ' checked' : ''}> Add milestones along the way (each quarter, or each month for a short goal). They show on Today and in Calendar.</label></div>`;
         can = !!d.due;
       }
       break;
@@ -484,7 +556,8 @@ function wizFinish() {
   const d = wiz, habit = d.gtype === 'habit';
   const g = S.create('goal', { kind: 'year', week: '', title: d.title.trim(), year: d.year, gtype: d.gtype, domain: d.domain, q: d.q, due: habit ? '' : d.due,
     target: +d.target || 0, current: 0, unit: d.unit.trim(), start: habit ? d.start : '', freq: d.freq, trigger: d.trigger.trim(), streak: habit ? (+d.streak || (d.freq === 'weekly' ? 12 : 70)) : 0,
-    checks: [], why: d.why.map(w => w.trim()), reward: d.reward.trim(), share: d.share.trim(), ifthen: '', smarter: d.smarter, projectId: null, status: 'open', doneAt: null, done: false });
+    checks: [], milestones: [], notes: '', why: d.why.map(w => w.trim()), reward: d.reward.trim(), share: d.share.trim(), ifthen: '', smarter: d.smarter, projectId: null, status: 'open', doneAt: null, done: false });
+  if (!habit && d.autoMs && d.due) S.update(g.id, { milestones: suggestMilestones(S.get(g.id)) });
   if (d.stepTitle.trim()) addStep(g.id, d.stepTitle.trim(), d.stepWhen);
   wiz = null;
   C.go('#/goals/g:' + g.id);
@@ -492,6 +565,12 @@ function wizFinish() {
 }
 
 // ---------- actions ----------
+function quickGoal(y = curYear(), q = 0) {
+  const g = S.create('goal', { kind: 'year', week: '', title: '', year: +y, gtype: 'achieve', domain: '', q: +q || 0, due: '', target: 0, current: 0, unit: '', milestones: [],
+    start: S.today(), freq: 'daily', trigger: '', streak: 0, checks: [], why: ['', '', ''], reward: '', share: '', ifthen: '', notes: '', smarter: {}, projectId: null, status: 'open', doneAt: null, done: false });
+  C.go('#/goals/g:' + g.id);
+  setTimeout(() => $('.gl-h1')?.focus(), 60);
+}
 function toggleCheck(id, day = null) {
   const g = S.get(id); if (!g) return;
   const t0 = S.today(); let c = [...(g.checks || [])];
@@ -515,6 +594,7 @@ function setBig(week, i, patch) {
 
 export function initGoals(ctx) {
   C = ctx;
+  setGoalColor(g => dom(g.domain)?.[2] || '#d4493f');
   document.addEventListener('click', ev => {
     const b = ev.target.closest('[data-wact]'); if (!b || !wiz) return;
     ev.preventDefault();
@@ -529,6 +609,7 @@ export function initGoals(ctx) {
   });
   document.addEventListener('input', ev => {
     const el = ev.target, f = el.dataset?.wz; if (!f || !wiz) return;
+    if (f === 'autoMs') { wiz.autoMs = el.checked; return; }
     if (f === 'why') wiz.why[+el.dataset.i] = el.value; else wiz[f] = el.value;
     const c = document.querySelector('.wz-coach'); if (c) c.innerHTML = coach(wiz);
     const nx = document.querySelector('.wz-next'); if (nx) nx.disabled = !wizCan();
@@ -543,7 +624,11 @@ export function initGoals(ctx) {
     const id = b.dataset.id, g = id && S.get(id), cur = () => S.get(location.hash.match(/g:([^/?]+)/)?.[1] || '');
     switch (b.dataset.gact) {
       case 'year': viewYear = +b.dataset.v; C.render(); break;
-      case 'new': wizStart(b.dataset.y || curYear(), b.dataset.q || 0); break;
+      case 'new': if (BY()) wizStart(b.dataset.y || curYear(), b.dataset.q || 0); else quickGoal(b.dataset.y || curYear(), b.dataset.q || 0); break;
+      case 'replace': if (g) { S.update(id, { status: 'dropped' }); wizStart(b.dataset.y, b.dataset.q); } break;
+      case 'ms-toggle': { const ms = (g?.milestones || []).map(m => m.id === b.dataset.m ? { ...m, done: !m.done } : m); if (g) { S.update(id, { milestones: ms }); const m = ms.find(x => x.id === b.dataset.m); if (m?.done) C.toast(`Milestone reached: ${m.title}. Celebrate it!`); } break; }
+      case 'ms-del': if (g) S.update(id, { milestones: (g.milestones || []).filter(m => m.id !== b.dataset.m) }); break;
+      case 'ms-suggest': if (g) { S.update(id, { milestones: suggestMilestones(g) }); C.toast('Milestones added. Change any of them.'); } break;
       case 'type': { const x = cur(); if (x) S.update(x.id, { gtype: b.dataset.v, ...(b.dataset.v === 'habit' && !x.start ? { start: S.today() } : {}) }); break; }
       case 'smarter': { const x = cur(); if (x) S.update(x.id, { smarter: { ...(x.smarter || {}), [b.dataset.k]: !(x.smarter || {})[b.dataset.k] } }); break; }
       case 'check': ev.preventDefault(); toggleCheck(id); break;
@@ -575,6 +660,14 @@ export function initGoals(ctx) {
     }
   });
   document.addEventListener('submit', ev => {
+    const fm = ev.target.closest('[data-gform="ms"]');
+    if (fm) {
+      ev.preventDefault();
+      const t = fm.t.value.trim(), g = S.get(location.hash.match(/g:([^/?]+)/)?.[1] || ''); if (!t || !g) return;
+      S.update(g.id, { milestones: [...(g.milestones || []), { id: Math.random().toString(36).slice(2, 10), title: t, date: fm.d.value || '', done: false }] });
+      setTimeout(() => document.querySelector('[data-gform="ms"] input')?.focus(), 30);
+      return;
+    }
     const f = ev.target.closest('[data-gform="step"]'); if (!f) return;
     ev.preventDefault();
     const t = f.t.value.trim(); if (!t) return;
@@ -590,6 +683,11 @@ export function initGoals(ctx) {
     if (el.dataset.gbigGoal != null) {
       const g = weekGoals(el.dataset.week)[+el.dataset.gbigGoal];
       if (g) S.update(g.id, { goalId: el.value || null }); else C.toast('Write the outcome first');
+      return;
+    }
+    if (el.dataset.gms) {
+      const g = S.get(location.hash.match(/g:([^/?]+)/)?.[1] || ''); if (!g) return;
+      S.update(g.id, { milestones: (g.milestones || []).map(m => m.id === el.dataset.m ? { ...m, [el.dataset.gms]: el.value.trim() } : m) });
       return;
     }
     const f = el.dataset.gf; if (!f) return;

@@ -1726,3 +1726,53 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 #sidebar [data-proj].drop-above::after, #sidebar [data-proj].drop-below::after { content: ''; position: absolute; left: 2px; width: 6px; height: 6px; border-radius: 50%; border: 2px solid var(--blue); background: var(--side); pointer-events: none; }
 #sidebar [data-proj].drop-above::after { top: -4px; }
 #sidebar [data-proj].drop-below::after { bottom: -4px; }
+
+/* ---------- Goals on Today, milestones, calendar ---------- */
+.gt .g-head { align-items: center; }
+.gt .g-head a { color: var(--ink); }
+.gt-year { flex: 0 1 120px; height: 5px; margin-left: auto; border-radius: 3px; background: var(--chip); overflow: hidden; }
+.gt-year i { display: block; height: 100%; background: var(--ink3); border-radius: 3px; }
+.gt-yl { font-size: var(--fs-xs); font-weight: 400; color: var(--ink3); white-space: nowrap; }
+.gt-yl:first-of-type:not(:last-child) { margin-left: 0; }
+.gt .g-head > .gt-yl:only-of-type { margin-left: auto; }
+.gt-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.gt-row:last-of-type { border-bottom: 0; }
+.gt-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr 110px; grid-template-areas: "t b" "s s"; gap: 3px 12px; align-items: center; color: var(--ink); }
+.gt-t { grid-area: t; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gt-t::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--dm); margin-right: 8px; vertical-align: 1px; }
+.gt-bar { grid-area: b; position: relative; height: 6px; border-radius: 3px; background: var(--chip); }
+.gt-bar i { display: block; height: 100%; border-radius: 3px; background: var(--dm); }
+.gt-bar b { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: var(--ink2); border-radius: 1px; }
+.gt-sub { grid-area: s; font-size: var(--fs-xs); color: var(--ink3); padding-left: 16px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: center; }
+.gt-pace { font-size: var(--fs-2xs); font-weight: 600; padding: 0 7px; border-radius: 8px; line-height: 17px; background: var(--chip); color: var(--ink2); }
+.gt-pace.on, .gt-pace.ahead { background: color-mix(in srgb, #2ea44f 15%, transparent); color: #23863f; }
+.gt-pace.behind { background: color-mix(in srgb, #e39a2b 18%, transparent); color: #a86a0c; }
+.gt-pace.late { background: color-mix(in srgb, #e0464e 15%, transparent); color: #c0343c; }
+.gl-progress .gt-pace { margin-left: 6px; }
+.gt-late { color: #c0343c; font-weight: 500; }
+.gt-due { color: var(--ink); font-weight: 500; }
+.gt-more { display: inline-block; margin-top: 4px; font-size: var(--fs-sm); }
+.gl-hcheck.small { width: 24px; height: 24px; }
+.gl-hcheck.small svg { width: 12px; height: 12px; }
+.gl-ms-t { flex: 1; min-width: 0; border: 0; background: none; font-size: var(--fs-md); color: var(--ink); padding: 6px 0; outline: none; }
+.gl-step.done .gl-ms-t { color: var(--ink3); text-decoration: line-through; }
+.gl-ms-d { border: 0; background: none; color: var(--ink3); font-size: var(--fs-sm); }
+.gl-ms-d.late { color: #c0343c; }
+.gl-step .icon-btn { width: 28px; height: 28px; opacity: .5; }
+.gl-step .icon-btn svg { width: 13px; height: 13px; }
+.gl-suggest { margin-top: 8px; }
+.gl-chk { flex-direction: row !important; align-items: flex-start; gap: 8px !important; font-weight: 400 !important; color: var(--ink2) !important; line-height: 1.4; }
+.gl-chk input { width: 18px; height: 18px; min-height: 0 !important; margin-top: 1px; accent-color: var(--dm); }
+.gl-beliefs { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.gl-beliefs > b { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); padding-bottom: 4px; }
+.gl-wk-why { font-size: var(--fs-sm); color: var(--ink2); font-style: italic; }
+.ci.k-gdl, .ci.k-gms { --goal: #d4493f; }
+.ci-goal { display: grid; place-items: center; flex: none; width: 16px; color: var(--goal); }
+.ci-goal svg { width: 13px; height: 13px; }
+.ci.k-gdl .ci-t { font-weight: 600; }
+.ci.k-gms.done .ci-t { text-decoration: line-through; color: var(--ink3); }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .gt-main { grid-template-columns: 1fr 70px; }
+  .gl-beliefs { grid-template-columns: 1fr; }
+  .gl-beliefs > b:nth-of-type(2) { display: none; }
+}
