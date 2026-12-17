@@ -15,7 +15,7 @@ import * as Pr from './prayer.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.38.0';
+export const APP_VERSION = '1.38.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -369,7 +369,7 @@ function renderSidebar() {
     if (!prefs.collapsed?.[a.id]) for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
   $('#sidebar').innerHTML = h + sideFoot();
-  setBadge(Object.values(unseen).reduce((s, n) => s + n, 0));
+  updateBadge(unseen);
 }
 // ---------- "new from others" badges: on shared projects in the sidebar and on the app icon ----------
 // Counts changes and comments others made in shared projects since you last opened that project.
@@ -387,6 +387,22 @@ function unseenMap() {
   for (const a of S.list('activity')) if (since[a.projectId] && a.by && a.by !== me && a.createdAt > since[a.projectId]) out[a.projectId] = (out[a.projectId] || 0) + 1;
   return out;
 }
+// The red number on the app icon (Dock, Home Screen). Like Things: Today's count by default;
+// or only what's due or late, or new activity in shared projects, or nothing.
+const BADGE_MODES = [['today', 'Today'], ['due', 'Due or late'], ['activity', 'New from others'], ['off', 'Off']];
+function badgeCount(unseen) {
+  const mode = prefs.badge || 'today', t0 = T();
+  if (mode === 'off') return 0;
+  if (mode === 'activity') return Object.values(unseen || unseenMap()).reduce((s, n) => s + n, 0);
+  if (mode === 'due') return S.list('task', t => t.status === 'open' && projectActive(t) && ((t.deadline && t.deadline <= t0) || (isDated(t) && t.when < t0))).length;
+  return S.list('task', t => t.status === 'open' && inToday(t) && projectActive(t)).length;
+}
+function updateBadge(unseen) {
+  setBadge(badgeCount(unseen));
+  if ('caches' in window) caches.open('daybook-badge').then(c => c.put('mode', new Response(prefs.badge || 'today'))).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { badgeNow = -1; updateBadge(); } });
+setInterval(() => updateBadge(), 10 * 60000);   // a new day changes Today's count
 let badgeNow = -1;
 function setBadge(n) {
   if (n === badgeNow) return; badgeNow = n;
@@ -1299,6 +1315,8 @@ function settingsView() {
     <section class="card">
       <h2>Appearance</h2>
       <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="pn-row badge-row">App icon badge <select data-act="badge-mode" aria-label="App icon badge">${BADGE_MODES.map(([v, l]) => `<option value="${v}"${(prefs.badge || 'today') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <p class="muted small">The red number on Daybook's icon in the Dock or on your Home Screen. On iPhone it shows once notifications are on for Daybook.</p>
       <h3 class="small ap-h">Colors</h3>
       <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
       <h3 class="small ap-h">Text size</h3>
@@ -3161,6 +3179,7 @@ document.addEventListener('change', async e => {
   if (el.matches('[data-note-project]')) { S.update(state.route.id, { projectId: el.value || null, areaId: null }); el.blur(); return; }
   if (el.dataset.folderTitle) { S.update(el.dataset.folderTitle, { title: el.value.trim() }); return; }
   if (el.dataset.act === 'day-hours') { prefs.dayHours = +el.value; savePrefs(); renderMain(); return; }
+  if (el.dataset.act === 'badge-mode') { prefs.badge = el.value; savePrefs(); badgeNow = -1; updateBadge(); toast('Badge updated'); return; }
   if (el.dataset.act === 'feature') { prefs.features = { ...(prefs.features || {}), [el.dataset.k]: el.checked }; savePrefs(); renderSidebar(); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
   if (el.dataset.act === 'push-pref') {
