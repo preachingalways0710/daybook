@@ -17,7 +17,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.40.1';
+export const APP_VERSION = '1.41.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -327,7 +327,7 @@ function render() {
 }
 
 function navItem(key, label, icon, count, href) {
-  const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key;
+  const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key || (['goals', 'prayer', 'matrix'].includes(key) && state.route.name === key);
   return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
 }
 
@@ -355,11 +355,11 @@ function renderSidebar() {
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
   for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
-  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const unseen = unseenMap();
