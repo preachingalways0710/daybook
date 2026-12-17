@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.31.0';
+export const APP_VERSION = '1.32.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,6 +37,7 @@ const I = {
   areaW: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#6b7079" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   mine: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-mine,#2f6fe4)" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
+  board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
   sunrise: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 4v4M5 9l1.5 1.5M19 9l-1.5 1.5M2 22h20"/></svg>',
@@ -127,6 +128,8 @@ const FEATURES = [
   ['goals', 'Three goals for the week, at the top of Today', true],
   ['planDay', 'Plan my day in the morning, Shut down in the evening', true],
   ['blockedBy', '“Blocked by”: a to-do waits until another one is done', true],
+  ['timeblock', 'Time-blocking: a Day view in Calendar to give to-dos a time', true],
+  ['board', 'Board view for projects (columns by heading)', true],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -927,6 +930,7 @@ function taskRow(t, ctx) {
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
   if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
+  if (t.blockAt && feat('timeblock') && !done && isDated(t)) meta.push(`<span class="m-icon m-block" title="Time block">${I.timer}${esc(fmtTime(t.blockAt))}</span>`);
   if (t.estimate && feat('estimates') && !done) meta.push(`<span class="m-icon" title="Time estimate">${I.hourglass}${fmtMins(t.estimate)}</span>`);
   if ((t.moves || 0) >= 3 && feat('moved') && !done) meta.push(`<span class="chip chip-moved" title="Pushed to a later day ${t.moves} times">Moved ${t.moves}×</span>`);
   if (t.remindTime && isDated(t) && t.status === 'open') meta.push(`<span class="m-icon m-remind" aria-label="Reminder at ${esc(fmtTime(t.remindTime))}">${I.bell}${esc(fmtTime(t.remindTime))}</span>`);
@@ -972,6 +976,7 @@ function renderMainNow() {
   if (v.project) {
     h += `<button class="pie-btn" data-act="close-project" data-id="${v.project.id}" aria-label="Complete, cancel or archive project" title="Complete, cancel or archive">${pie(v.project, 26)}</button>
       <input class="h1-input" data-field="ptitle" value="${esc(v.project.title)}" placeholder="New Project" aria-label="Project name">
+      ${feat('board') ? `<button class="icon-btn board-btn" data-act="board-toggle" aria-label="${prefs.boards?.[v.project.id] ? 'Show as a list' : 'Show as a board'}" title="${prefs.boards?.[v.project.id] ? 'List view' : 'Board view'}">${prefs.boards?.[v.project.id] ? I.list : I.board}</button>` : ''}
       <button class="icon-btn more" data-act="project-menu" aria-label="Project options" title="Project options">${I.more}</button>`;
   } else if (v.area) {
     h += `<span class="v-ic">${I.area}</span><input class="h1-input" data-field="atitle" value="${esc(v.area.title)}" placeholder="New Area" aria-label="Area name">
@@ -1020,7 +1025,18 @@ function renderMainNow() {
     if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
   }
   let shown = 0;
-  for (const g of v.groups) {
+  const board = v.project && feat('board') && prefs.boards?.[v.project.id];
+  if (board) {   // Board view: one column per heading; drag cards between columns (Mac) or move them from the to-do
+    h += `<div class="board">`;
+    for (const g of v.groups) {
+      const tasks = g.tasks.filter(pass); shown += tasks.length;
+      h += `<section class="group bcol" data-drop-heading="${g.heading ? g.heading.id : ''}"><div class="bcol-head">${g.heading ? `<input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">` : '<span class="bcol-name">No heading</span>'}<span class="cnt">${tasks.length || ''}</span></div>
+        ${tasks.map(t => taskRow(t, r.name)).join('')}
+        <button class="bcol-add" data-act="${g.heading ? 'add-in-heading' : 'new-todo'}"${g.heading ? ` data-heading="${g.heading.id}"` : ''}>${I.plus}New To-Do</button></section>`;
+    }
+    h += `<button class="bcol bcol-new" data-act="board-heading">${I.plus}Add column</button></div>`;
+  }
+  for (const g of board ? [] : v.groups) {
     const tasks = g.tasks.filter(pass);
     if (!tasks.length && !g.always) continue;
     if (!tasks.length && state.tags.size && !g.heading) continue;
@@ -1039,7 +1055,7 @@ function renderMainNow() {
     h += tasks.map(t => taskRow(t, r.name)).join('');
     h += `</section>`;
   }
-  if (!shown && !v.groups.some(g => g.always)) {
+  if (!shown && !board && !v.groups.some(g => g.always)) {
     h += emptyState(state.tags.size ? 'filtered' : r.name, state.tags.size ? 'No to-dos with these tags.' : v.empty, esc);
   }
   if (v.project && v.doneCount) {
@@ -1972,6 +1988,8 @@ document.addEventListener('click', async e => {
     case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
     case 'org-skip': { const q = orgList[0]; if (q) O.skip(q.key); renderMain(); break; }
     case 'goals-edit': editGoals(); break;
+    case 'board-toggle': { const id = state.route.id; prefs.boards = { ...(prefs.boards || {}), [id]: !prefs.boards?.[id] }; savePrefs(); renderMain(); break; }
+    case 'board-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); break; }
     case 'goal-toggle': { const g = S.get(el.dataset.id); if (g) S.update(g.id, { done: !g.done }); break; }
     case 'day-panel': state.dayPanel = el.dataset.v || null; renderMain(); break;
     case 'day-done': setDayLog(el.dataset.v); state.dayPanel = null; toast(el.dataset.v === 'plan' ? 'Day planned. One thing at a time.' : 'Day closed. Rest well.'); renderMain(); break;
@@ -3052,7 +3070,7 @@ setInterval(() => { if (T() !== lastDay) { lastDay = T(); render(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && T() !== lastDay) { lastDay = T(); render(); } });
 
 // ---------- boot ----------
-initCalendar({ esc, I, openSheet, toggleTask, toast, go });
+initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.

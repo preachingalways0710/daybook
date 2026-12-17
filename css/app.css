@@ -1064,3 +1064,41 @@ body.magic-dragging { user-select: none; -webkit-user-select: none; cursor: grab
 .dp-over { color: #c0620e; font-weight: 600; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .dp-row { flex-wrap: wrap; } .dp-t { flex-basis: 100%; white-space: normal; } .dp-b { justify-content: flex-start; } }
 .org-btn + .org-btn { margin-left: 8px; }
+/* board view */
+.board-btn { margin-left: auto; }
+.board-btn + .more { margin-left: 0; }
+.view:has(.board) { max-width: none; }
+.board { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding: 12px 2px 24px; scroll-snap-type: x proximity; }
+.bcol { flex: 0 0 272px; background: var(--soft); border-radius: 12px; padding: 8px; scroll-snap-align: start; margin: 0 !important; }
+.bcol .task { background: var(--card); border-radius: 9px; margin-bottom: 6px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.bcol-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 8px; }
+.bcol-head .h2-input, .bcol-name { flex: 1; min-width: 0; font-weight: 600; font-size: 15px; color: var(--ink); }
+.bcol-head .cnt { color: var(--ink3); font-size: 12px; }
+.bcol-add { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 4px; color: var(--ink3); font-size: 14px; border-radius: 8px; }
+.bcol-add:hover, .bcol-new:hover { background: var(--hover); }
+.bcol-add svg, .bcol-new svg { width: 14px; height: 14px; }
+.bcol-new { flex: 0 0 160px; display: flex; align-items: center; gap: 6px; justify-content: center; padding: 12px; color: var(--ink3); border: 1px dashed var(--line); background: none; font-size: 14px; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .bcol { flex-basis: 82vw; } .board { margin: 0 -18px; padding-left: 18px; padding-right: 18px; } }
+/* time-blocking (Calendar › Day) */
+.tblk { display: grid; grid-template-columns: 240px 1fr; gap: 16px; margin-top: 12px; }
+.tb-list { display: flex; flex-direction: column; gap: 4px; }
+.tb-h { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3); margin: 0 0 4px; }
+.tb-item { display: flex; justify-content: space-between; gap: 8px; text-align: left; padding: 8px 10px; border-radius: 9px; background: var(--soft); color: var(--ink); font-size: 14px; cursor: grab; }
+.tb-item.on { outline: 2px solid var(--blue); background: var(--sel); }
+.tb-tip { margin-top: 6px; }
+.tb-allday { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.tb-ad { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--ev) 18%, transparent); border-left: 3px solid var(--ev); }
+.tb-body { position: relative; }
+.tb-slot { display: block; width: 100%; height: var(--row); border-top: 1px solid var(--line); position: relative; text-align: left; }
+.tb-slot.half { border-top-style: dashed; border-top-color: color-mix(in srgb, var(--line) 60%, transparent); }
+.tb-slot.armed:hover, .tb-slot.drop { background: var(--sel); }
+.tb-hr { position: absolute; top: -8px; left: 0; font-size: 11px; color: var(--ink3); background: var(--bg); padding-right: 6px; }
+.tb-ev, .tb-block { position: absolute; left: 56px; right: 4px; border-radius: 7px; padding: 3px 8px; font-size: 12px; overflow: hidden; }
+.tb-ev { background: color-mix(in srgb, var(--ev) 16%, var(--card)); border-left: 3px solid var(--ev); color: var(--ink2); pointer-events: none; right: 50%; }
+.tb-block { left: calc(50% + 2px); background: color-mix(in srgb, var(--blue) 16%, var(--card)); border-left: 3px solid var(--blue); display: flex; align-items: flex-start; gap: 4px; cursor: grab; }
+.tb-bt { flex: 1; min-width: 0; text-align: left; color: var(--ink); font-size: 13px; overflow: hidden; }
+.tb-x { flex: none; width: 20px; height: 20px; display: grid; place-items: center; color: var(--ink3); }
+.tb-x svg { width: 12px; height: 12px; }
+.tb-now { position: absolute; left: 50px; right: 0; height: 2px; background: #e5484d; pointer-events: none; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .tblk { grid-template-columns: 1fr; } .tb-list { flex-direction: row; flex-wrap: wrap; } .tb-item { flex: 1 1 45%; } .tb-h, .tb-tip { flex-basis: 100%; } }
+.bcol .task { margin: 0 0 6px; }

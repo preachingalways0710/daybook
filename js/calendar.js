@@ -12,6 +12,57 @@ import * as S from './store.js';
 let ctx; // helpers from app.js: esc, I, openSheet, toggleTask, toast, go
 export function initCalendar(c) { ctx = c; }
 
+// ---------- Day view: time-blocking (Settings › Features) ----------
+// A to-do gets task.blockAt "HH:MM" on its When day; its height comes from its estimate (30 min if none).
+const timeblockOn = () => !!(ctx.feat && ctx.feat('timeblock'));
+const SLOT = 30, FIRST = 6, LAST = 23, ROW = 26;   // half-hour rows from 6:00 to 23:00
+const hm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const label12 = m => new Date(2000, 0, 1, Math.floor(m / 60), m % 60).toLocaleTimeString([], { hour: 'numeric', minute: m % 60 ? '2-digit' : undefined });
+function placeBlock(id, time) {
+  const t = S.get(id); if (!t) return;
+  S.update(id, { blockAt: time, when: cal.cursor, ...(t.when === cal.cursor ? {} : { evening: false }) });
+  rerender();
+}
+function dayView() {
+  const { I, esc } = ctx, day = cal.cursor, t0 = S.today();
+  const onDay = x => x.status === 'open' && x.when && x.when !== 'someday' && (day === t0 ? x.when <= day : x.when === day);
+  const tasks = S.list('task', onDay);
+  const todo = tasks.filter(x => !x.blockAt), placed = tasks.filter(x => x.blockAt);
+  const evs = []; for (const fn of sources) { try { evs.push(...(fn(day, day) || [])); } catch {} }
+  const allDay = evs.filter(e => e.at == null), timed = evs.filter(e => e.at != null);
+  const top = m => (m - FIRST * 60) / SLOT * ROW;
+  let h = `<div class="tblk">`;
+  h += `<aside class="tb-list"><h3 class="tb-h">To place</h3>${todo.length ? todo.map(x => `<button class="tb-item${cal.place === x.id ? ' on' : ''}" draggable="true" data-cal="tb-pick" data-id="${x.id}">${esc(x.title || 'New To-Do')}<span class="muted small">${x.estimate ? fmt(x.estimate) : '30m'}</span></button>`).join('') : '<p class="muted small">Everything for this day has a time.</p>'}
+    <p class="muted small tb-tip">${cal.place ? 'Now tap a time on the right.' : 'Tap a to-do, then tap a time. On a Mac you can also drag it.'}</p></aside>`;
+  h += `<div class="tb-grid" style="--rows:${(LAST - FIRST) * 60 / SLOT};--row:${ROW}px">`;
+  if (allDay.length) h += `<div class="tb-allday">${allDay.map(e => `<span class="tb-ad" style="--ev:${esc(e.color || '#8e8e93')}">${esc(e.title)}</span>`).join('')}</div>`;
+  h += `<div class="tb-body">`;
+  for (let m = FIRST * 60; m < LAST * 60; m += SLOT) h += `<button class="tb-slot${m % 60 ? ' half' : ''}${cal.place ? ' armed' : ''}" data-cal="tb-slot" data-time="${hm(m)}" aria-label="${label12(m)}">${m % 60 ? '' : `<span class="tb-hr">${label12(m)}</span>`}</button>`;
+  for (const e of timed) {
+    const d = new Date(e.at), sm = d.getHours() * 60 + d.getMinutes(), len = e.endAt ? Math.max(15, (e.endAt - e.at) / 60000) : 60;
+    if (sm + len <= FIRST * 60 || sm >= LAST * 60) continue;
+    h += `<div class="tb-ev" style="top:${top(Math.max(sm, FIRST * 60))}px;height:${Math.max(18, len / SLOT * ROW - 2)}px;--ev:${esc(e.color || '#8e8e93')}"><b>${esc(e.time || '')}</b> ${esc(e.title)}</div>`;
+  }
+  for (const x of placed) {
+    const sm = toMin(x.blockAt), len = x.estimate || 30;
+    h += `<div class="tb-block" draggable="true" data-id="${x.id}" style="top:${top(Math.max(sm, FIRST * 60))}px;height:${Math.max(20, len / SLOT * ROW - 2)}px"><button class="tb-bt" data-cal="tb-open" data-id="${x.id}">${esc(x.title || 'New To-Do')} <span class="muted small">${label12(sm)} · ${fmt(len)}</span></button><button class="tb-x" data-cal="tb-x" data-id="${x.id}" aria-label="Remove the time" title="Remove the time">${I.x}</button></div>`;
+  }
+  if (day === t0) { const n = new Date(), nm = n.getHours() * 60 + n.getMinutes(); if (nm >= FIRST * 60 && nm < LAST * 60) h += `<div class="tb-now" style="top:${top(nm)}px"></div>`; }
+  return h + `</div></div></div>`;
+}
+const fmt = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
+// Mac: drag a to-do from the list (or a placed block) onto a time.
+document.addEventListener('dragstart', e => {
+  const it = e.target.closest && e.target.closest('#main .tb-item, #main .tb-block'); if (!it) return;
+  e.dataTransfer.setData('text/x-daybook-block', it.dataset.id); e.dataTransfer.effectAllowed = 'move';
+});
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('text/x-daybook-block') && e.target.closest('#main .tb-slot')) { e.preventDefault(); document.querySelectorAll('.tb-slot.drop').forEach(s => s.classList.remove('drop')); e.target.closest('.tb-slot').classList.add('drop'); } });
+document.addEventListener('drop', e => {
+  const id = e.dataTransfer.getData('text/x-daybook-block'), s = e.target.closest && e.target.closest('#main .tb-slot');
+  if (!id || !s) return; e.preventDefault(); placeBlock(id, s.dataset.time);
+});
+
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const D = s => new Date(s + 'T12:00:00');
@@ -33,6 +84,7 @@ export function addEventSource(fn) { sources.push(fn); }
 // ---------- data ----------
 function startOfWeek(iso) { const d = D(iso); return S.addDays(iso, -((d.getDay() - cal.weekStart + 7) % 7)); }
 function range() {
+  if (cal.mode === 'day') return [cal.cursor, cal.cursor];
   if (cal.mode === 'week') { const a = startOfWeek(cal.cursor); return [a, S.addDays(a, 6)]; }
   if (cal.mode === 'year') { const y = cal.cursor.slice(0, 4); return [y + '-01-01', y + '-12-31']; }
   const first = cal.cursor.slice(0, 8) + '01';
@@ -95,6 +147,7 @@ export function renderCalendar() {
   let title;
   if (cal.mode === 'year') title = `${c.getFullYear()}`;
   else if (cal.mode === 'month') title = `${MONTH[c.getMonth()]} <span class="muted">${c.getFullYear()}</span>`;
+  else if (cal.mode === 'day') { const A = D(a); title = `${DOW[A.getDay()]}, ${MONTH[A.getMonth()]} ${A.getDate()}`; }
   else {
     const A = D(a), B = D(b);
     title = A.getMonth() === B.getMonth() ? `${MONTH[A.getMonth()]} ${A.getDate()}–${B.getDate()}`
@@ -105,13 +158,15 @@ export function renderCalendar() {
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head cal-head"><span class="v-ic">${I.calendar}</span><h1>${title}</h1>
       <div class="cal-ctrls">
-        <div class="seg" role="group" aria-label="View"><button data-cal="mode" data-mode="week" class="${cal.mode === 'week' ? 'on' : ''}">Week</button><button data-cal="mode" data-mode="month" class="${cal.mode === 'month' ? 'on' : ''}">Month</button><button data-cal="mode" data-mode="year" class="${cal.mode === 'year' ? 'on' : ''}">Year</button></div>
+        <div class="seg" role="group" aria-label="View"><button data-cal="mode" data-mode="week" class="${cal.mode === 'week' ? 'on' : ''}">Week</button><button data-cal="mode" data-mode="month" class="${cal.mode === 'month' ? 'on' : ''}">Month</button><button data-cal="mode" data-mode="year" class="${cal.mode === 'year' ? 'on' : ''}">Year</button>${timeblockOn() ? `<button data-cal="mode" data-mode="day" class="${cal.mode === 'day' ? 'on' : ''}">Day</button>` : ''}</div>
         <button class="icon-btn" data-cal="prev" aria-label="Previous" title="Previous ( [ )">${I.back}</button>
         <button class="btn-small" data-cal="today" title="Go to today ( . )">Today</button>
         <button class="icon-btn flip" data-cal="next" aria-label="Next" title="Next ( ] )">${I.back}</button>
       </div>
     </header>`;
   const t = S.today();
+  if (cal.mode === 'day' && !timeblockOn()) cal.mode = 'week';
+  if (cal.mode === 'day') return h + dayView() + `</div>`;
   if (cal.mode === 'week') {
     h += `<div class="cw">`;
     for (const day of days(a, b)) {
@@ -218,6 +273,10 @@ document.addEventListener('click', e => {
   else if (act === 'prev' || act === 'next') { step(act === 'prev' ? -1 : 1); }
   else if (act === 'today') { setCursor(S.today()); rerender(); }
   else if (act === 'add') addOn(el.dataset.day || cal.cursor);
+  else if (act === 'tb-pick') { cal.place = cal.place === el.dataset.id ? null : el.dataset.id; rerender(); }
+  else if (act === 'tb-slot') { if (cal.place) { placeBlock(cal.place, el.dataset.time); cal.place = null; } }
+  else if (act === 'tb-open') ctx.openSheet(el.dataset.id);
+  else if (act === 'tb-x') { S.update(el.dataset.id, { blockAt: null }); rerender(); }
   else if (act === 'month') { setCursor(el.dataset.day); cal.mode = 'month'; save(); rerender(); }
   else if (act === 'pick') {
     // In the year view, a second tap (or a double-click) on the same day opens its week.
@@ -242,7 +301,8 @@ document.addEventListener('dblclick', e => {
 });
 
 function step(dir) {
-  if (cal.mode === 'week') cal.cursor = S.addDays(cal.cursor, 7 * dir);
+  if (cal.mode === 'day') cal.cursor = S.addDays(cal.cursor, dir);
+  else if (cal.mode === 'week') cal.cursor = S.addDays(cal.cursor, 7 * dir);
   else {
     const c = D(cal.cursor);
     const target = new Date(c.getFullYear() + (cal.mode === 'year' ? dir : 0), c.getMonth() + (cal.mode === 'month' ? dir : 0), 1, 12);
