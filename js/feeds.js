@@ -135,6 +135,12 @@ async function loadNow(feed, force) {
   if (!Y.user() || feed._dirty) return;   // the server needs the feed record first
   try {
     const text = await Y.icalText(feed.id);
+    // No name typed when it was added: use the calendar's own name from the file.
+    if (feed.autoTitle) {
+      const m = text.match(/^X-WR-CALNAME:(.*)$/m), name = m ? unesc(m[1].trim()) : '';
+      const cur = S.get(feed.id);
+      if (cur && cur.autoTitle) S.update(feed.id, { title: name || cur.title, autoTitle: false });
+    }
     cache.set(feed.id, { at: Date.now(), url: feed.url, events: parseICS(text), error: '' });
     S.setMeta('ics:' + feed.id, { at: Date.now(), url: feed.url, text }).catch(() => {});
   } catch (err) { cache.set(feed.id, { ...(c || { events: [] }), at: Date.now(), error: err.message }); }

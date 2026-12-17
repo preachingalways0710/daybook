@@ -12,7 +12,7 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.28.2';
+export const APP_VERSION = '1.28.3';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -409,7 +409,7 @@ const feedHelp = gid => `<div class="small muted feed-help">
 async function askFeedUrl({ title, name, url = '', gid }) {
   let showName = name !== undefined;
   for (;;) {
-    const r = await ask({ title, ok: 'Add', fields: [...(showName ? [{ name: 'name', placeholder: 'Name, e.g. Church', value: name }] : []), { name: 'url', placeholder: 'Calendar address (https:// or webcal://)', value: url }], extra: feedHelp(gid) });
+    const r = await ask({ title, ok: 'Add', fields: [...(showName ? [{ name: 'name', placeholder: 'Name (optional, taken from the calendar)', value: name }] : []), { name: 'url', placeholder: 'Calendar address (https:// or webcal://)', value: url }], extra: feedHelp(gid) });
     if (!r) return null;
     if (showName) name = r.name;
     const u = (r.url || '').trim();
@@ -423,7 +423,9 @@ async function addFeed() {
   const r = await askFeedUrl({ title: 'Add a calendar', name: '' });
   if (!r) return;
   const used = Feeds.feeds().map(f => f.color);
-  const f = S.create('feed', { title: (r.name || '').trim() || 'Calendar', url: r.url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
+  const typed = (r.name || '').trim();
+  const guess = /google\.com/i.test(r.url) ? 'Google Calendar' : /icloud\.com/i.test(r.url) ? 'iCloud Calendar' : 'Calendar';
+  const f = S.create('feed', { title: typed || guess, autoTitle: !typed, url: r.url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
   toast('Added. Events appear after the next sync');
   Y.syncNow(); renderMain();
   setTimeout(() => Feeds.refreshFeeds(), 2500);
