@@ -17,7 +17,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.42.0';
+export const APP_VERSION = '1.43.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,9 +130,10 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['timer', 'Focus timer', true, 'Tabs', '▶ on to-dos and the Timer tab'],
   ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
   ['prayer', 'Prayer list', false, 'Tabs', 'Daily prayer cards like PrayerMate'],
-  ['yearGoals', 'Goals', true, 'Tabs', 'Best Year Ever: SMARTER goals, weekly and quarterly previews'],
+  ['bestYear', 'Best Year Ever', true, 'Tabs', 'Michael Hyatt’s 5 steps: guided goals, SMARTER, reviews'],
   ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
+  ['todayGoals', 'Year goals', true, 'Today', 'Where you are in the year, at the top'],
   ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
   ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
@@ -358,7 +359,7 @@ function renderSidebar() {
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
-  if (feat('yearGoals')) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
+  h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
@@ -920,6 +921,7 @@ const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m 
 function todayTop(tasks) {
   let h = '';
   if (state.dayPanel) h += dayPanel();
+  if (feat('todayGoals')) h += Gl.todayStrip();
   if (feat('goals')) h += goalsBlock();
   if (feat('estimates')) {
     const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
@@ -940,7 +942,7 @@ const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
 function goalsBlock() {
   const gs = goalsNow();
-  const yg = feat('yearGoals'), prev = yg && Gl.previewDue() ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
+  const yg = true, prev = yg && Gl.previewDue() ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
   if (!gs.length) return `<div class="goals-empty-row"><button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>${prev}</div>`;
   return `<div class="goals"><div class="goals-head">${I.target}<span>This week</span>${prev}${yg ? `<a class="btn-small" href="#/goals">Goals</a>` : ''}<button class="btn-small" data-act="goals-edit">Edit</button></div>
     ${gs.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span>${esc(g.title)}${yg ? Gl.goalTag(g.goalId) : ''}</span></button>`).join('')}</div>`;
@@ -1041,7 +1043,7 @@ function taskRow(t, ctx) {
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
-  if (t.goalId && feat('yearGoals') && ctx !== 'goal') { const g = S.get(t.goalId); if (g) meta.push(`<span class="chip chip-goal" title="Goal">${I.target}${esc(g.title || 'Goal')}</span>`); }
+  if (t.goalId && ctx !== 'goal') { const g = S.get(t.goalId); if (g) meta.push(`<span class="chip chip-goal" title="Goal">${I.target}${esc(g.title || 'Goal')}</span>`); }
   if (t.quad && feat('matrix') && ctx !== 'matrix' && !done) meta.push(`<span class="chip chip-quad q${t.quad}" title="Matrix">${esc(Mx.quadName(t.quad))}</span>`);
   if (t.repeat) meta.push(`<span class="m-icon" title="${esc(repeatText(t.repeat))}">${I.repeat}</span>`);
   if (t.evening && ctx !== 'today' && inToday(t)) meta.push(`<span class="m-icon">${I.moon}</span>`);
@@ -1084,7 +1086,7 @@ function renderMainNow() {
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
-  if (r.name === 'goals' && feat('yearGoals')) { main.innerHTML = Gl.view(r); Gl.mount(); return; }
+  if (r.name === 'goals') { main.innerHTML = Gl.view(r); Gl.mount(); return; }
   if (r.name === 'matrix' && feat('matrix')) { main.innerHTML = Mx.view(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
@@ -1506,7 +1508,7 @@ function renderSheet() {
   if (t.estimate && feat('estimates')) chips.push(chip('estimate', `${I.hourglass}${fmtMins(t.estimate)}`));
   if ((t.moves || 0) >= 3 && feat('moved') && t.status === 'open') chips.push(`<span class="sc"><span class="sc-main sc-moved">Moved ${t.moves}× · do it, schedule it for real, or drop it?</span></span>`);
   if (t.quad && feat('matrix')) chips.push(chip('quad', `<span class="chip-quad q${t.quad}" style="background:none;padding:0">${Mx.ICON}</span>${esc(Mx.quadName(t.quad))}`));
-  if (t.goalId && feat('yearGoals') && S.get(t.goalId)) chips.push(chip('goal', `${I.target}${esc(S.get(t.goalId).title || 'Goal')}`));
+  if (t.goalId && S.get(t.goalId)) chips.push(chip('goal', `${I.target}${esc(S.get(t.goalId).title || 'Goal')}`));
   { const b = blocker(t); if (b) chips.push(chip('blocked', `${I.lock}After “${esc(b.title || 'New To-Do')}”`)); }
   if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
@@ -1575,7 +1577,7 @@ function renderSheet() {
       ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
       ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
       ${feat('matrix') ? `<button type="button" data-act="panel" data-p="quad">${Mx.ICON}Matrix${t.quad ? ': ' + esc(Mx.quadName(t.quad)) : '…'}</button>` : ''}
-      ${feat('yearGoals') ? `<button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>` : ''}
+      <button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>
       <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
       <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
       <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
@@ -1652,7 +1654,7 @@ ${attBlock(t)}
       ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
       ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
       ${t.quad || !feat('matrix') ? '' : tool('quad', Mx.ICON.replace(/ style="[^"]*"/, ' stroke="currentColor"'), 'Matrix', '')}
-      ${t.goalId || !feat('yearGoals') ? '' : tool('goal', I.target, 'Link to a goal', '')}
+      ${t.goalId ? '' : tool('goal', I.target, 'Link to a goal', '')}
       ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
       <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
       ${t.status === 'open' && feat('timer') ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
@@ -3320,7 +3322,7 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
     setReminder(t.id, hhmm);
   } });
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
-Gl.initGoals({ esc, I, toast, go, ask, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
+Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.

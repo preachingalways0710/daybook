@@ -78,6 +78,8 @@ const narrow = () => matchMedia('(max-width: 760px), (pointer: coarse) and (max-
 
 // ---------- external events (future: Google / Apple / .ics) ----------
 const sources = [];
+let goalColor = () => null;   // set by goals.js (life-domain color)
+export function setGoalColor(fn) { goalColor = fn; }
 // fn(fromIso, toIso) -> [{ date: 'YYYY-MM-DD', title, time?: 'HH:MM', color? }]
 export function addEventSource(fn) { sources.push(fn); }
 
@@ -104,6 +106,11 @@ function collect(a, b) {
     if (t.deadline && t.deadline !== t.when && t.status === 'open') put(t.deadline, { kind: 'dl', id: t.id, title: t.title, color: projectColor(t), rank: 1, order: t.order });
   }
   for (const p of S.list('project', p => p.status === 'open' && p.deadline)) put(p.deadline, { kind: 'pdl', id: p.id, title: p.title || 'New Project', color: p.color, rank: 1, order: p.order });
+  // Yearly goals: their due date and their milestones (js/goals.js). Drag to move them.
+  for (const g of S.list('goal', g => g.kind === 'year' && (g.status === 'open' || !g.status))) {
+    if (g.due && g.gtype !== 'habit') put(g.due, { kind: 'gdl', id: g.id, title: g.title || 'Goal', color: goalColor(g), rank: 1, order: g.order });
+    for (const m of g.milestones || []) if (m.date) put(m.date, { kind: 'gms', id: g.id + '~' + m.id, title: m.title || 'Milestone', done: !!m.done, color: goalColor(g), rank: 1, order: g.order });
+  }
   for (const fn of sources) {
     try { for (const ev of fn(a, b) || []) put(ev.date, { kind: 'ev', id: ev.date + ev.title, title: ev.title, time: ev.time, color: ev.color, rank: -1, order: ev.time || '' }); } catch { /* a broken source never breaks the calendar */ }
   }
@@ -126,6 +133,10 @@ function itemHtml(it, day) {
   const cls = ['ci', 'k-' + it.kind, it.done && 'done', it.canceled && 'canceled', late && 'late', cal.sel === key(it) && 'sel'].filter(Boolean).join(' ');
   const dot = it.color ? `<span class="ci-dot" style="background:${esc(it.color)}"></span>` : '';
   if (it.kind === 'ev') return `<div class="${cls}" title="${esc((it.time ? it.time + ' ' : '') + it.title)}"${it.color ? ` style="--ev:${esc(it.color)}"` : ''}>${it.time ? `<span class="ci-time">${esc(it.time)}</span>` : ''}<span class="ci-t">${esc(it.title)}</span></div>`;
+  if (it.kind === 'gdl' || it.kind === 'gms') {
+    const label = it.kind === 'gdl' ? `Goal due: ${it.title}` : `Milestone: ${it.title}`;
+    return `<div class="${cls}" data-key="${key(it)}" data-day="${day}" title="${esc(label)}"${it.color ? ` style="--goal:${esc(it.color)}"` : ''}><span class="ci-goal">${I.target}</span><button class="ci-t" data-cal="open">${esc(it.title)}</button></div>`;
+  }
   const lead = it.kind === 'when' ? `<button class="ci-cb" data-cal="toggle" aria-label="${it.done ? 'Mark open' : 'Complete'}: ${esc(it.title)}">${I.check}</button>`
     : `<span class="ci-flag" title="Deadline">${I.flag}</span>`;
   const label = it.kind === 'pdl' ? `Project deadline: ${it.title}` : it.kind === 'dl' ? `Deadline: ${it.title}` : it.title;
@@ -232,10 +243,16 @@ function scrollToSel() {
 function findSel() {
   if (!cal.sel) return null;
   const [kind, id] = cal.sel.split(':');
-  const rec = S.get(id);
+  const rec = S.get(id.split('~')[0]);
   return rec ? { kind, id, rec } : null;
 }
 function reschedule(kind, id, day, quiet) {
+  if (kind === 'gdl' || kind === 'gms') {
+    const [gid, mid] = id.split('~'), g = S.get(gid); if (!g) return;
+    if (kind === 'gdl') { const before = g.due; S.update(gid, { due: day }); if (!quiet) ctx.toast('Goal due date moved', () => S.update(gid, { due: before })); }
+    else { const ms = (g.milestones || []).map(m => m.id === mid ? { ...m, date: day } : m); const prev = g.milestones; S.update(gid, { milestones: ms }); if (!quiet) ctx.toast('Milestone moved', () => S.update(gid, { milestones: prev })); }
+    return;
+  }
   const field = kind === 'when' ? 'when' : 'deadline';
   const rec = S.get(id); if (!rec) return;
   const before = rec[field];
@@ -251,7 +268,8 @@ function addOn(day) {
   ctx.openSheet(t.id);
 }
 function open(kind, id) {
-  if (kind === 'pdl') ctx.go('#/project/' + id);
+  if (kind === 'gdl' || kind === 'gms') ctx.go('#/goals/g:' + id.split('~')[0]);
+  else if (kind === 'pdl') ctx.go('#/project/' + id);
   else ctx.openSheet(id);
 }
 function setCursor(day) { cal.cursor = day; cal.sel = null; }
@@ -320,7 +338,7 @@ export function calendarKey(e) {
   const s = findSel();
   const moveBy = n => {
     if (s && s.kind !== 'ev') {
-      const from = s.kind === 'when' ? s.rec.when : s.rec.deadline;
+      const from = s.kind === 'when' ? s.rec.when : s.kind === 'gdl' ? s.rec.due : s.kind === 'gms' ? (s.rec.milestones || []).find(m => m.id === s.id.split('~')[1])?.date : s.rec.deadline;
       const to = S.addDays(from && from !== 'someday' ? from : cal.cursor, n);
       reschedule(s.kind, s.id, to, true); cal.cursor = to;
     } else { cal.cursor = S.addDays(cal.cursor, n); cal.sel = null; }
@@ -348,7 +366,7 @@ export function calendarKey(e) {
       else setCursor(S.today());
       rerender(); return true;
     case 'T': if (s) { const d = S.addDays(S.today(), 1); reschedule(s.kind, s.id, d); cal.cursor = d; rerender(); } return true;
-    case '0': if (s) { const field = s.kind === 'when' ? 'when' : 'deadline'; const before = s.rec[field]; S.update(s.id, { [field]: null }); cal.sel = null; ctx.toast(field === 'when' ? 'Date removed' : 'Deadline removed', () => S.update(s.id, { [field]: before })); } return true;
+    case '0': if (s && s.rec.type === 'task') { const field = s.kind === 'when' ? 'when' : 'deadline'; const before = s.rec[field]; S.update(s.id, { [field]: null }); cal.sel = null; ctx.toast(field === 'when' ? 'Date removed' : 'Deadline removed', () => S.update(s.id, { [field]: before })); } return true;
     case '[': step(-1); return true;
     case ']': step(1); return true;
     case 'v': cal.mode = { week: 'month', month: 'year', year: 'week' }[cal.mode]; save(); rerender(); return true;
