@@ -28,6 +28,8 @@ const J = {
   tpl: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>',
   todo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>',
   loc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 5.5C5.5 4 8.5 4 12 6c3.5-2 6.5-2 9-.5V19c-2.5-1.5-5.5-1.5-9 .5-3.5-2-6.5-2-9-.5z"/><path d="M12 6v13.5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   imp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>',
 };
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -49,7 +51,7 @@ function snippet(e) {
   if (!e.title.trim()) lines.shift();
   return lines.join(' ').slice(0, 220);
 }
-const words = e => (e.title + ' ' + plain(e.body)).split(/\s+/).filter(w => /\w/.test(w)).length;
+const wordsOf = e => (e.title + ' ' + plain(e.body)).split(/\s+/).filter(w => /\w/.test(w)).length;
 const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function stats() {
@@ -61,53 +63,64 @@ function stats() {
 }
 
 // ---------- module state ----------
-const ui = { q: '', month: null, day: null, otd: null };
+const ui = { q: '', otd: null, tab: 'list', sel: null };
+const wide = () => !matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
+const TABS = [['info', 'Journal', J.book], ['list', 'List'], ['calendar', 'Calendar'], ['media', 'Media'], ['map', 'Map']];
 
-// ---------- sidebar (Mac) ----------
-export function sidebar({ route, esc, navItem, brand, switcher }) {
+// ---------- sidebar (Mac): like Day One's ----------
+export function sidebar({ route, navItem, brand, switcher }) {
   const st = stats();
   let h = brand + switcher;
-  h += navItem('journal', 'Journal', ICON, st.entries || '', '#/journal');
-  h += navItem('journal/calendar', 'Calendar', `<span class="jr-side-ic">${J.cal}</span>`, '', '#/journal/calendar');
-  h += navItem('journal/media', 'Media', `<span class="jr-side-ic">${J.media}</span>`, st.photos || '', '#/journal/media');
   h += navItem('journal/onthisday', 'On This Day', `<span class="jr-side-ic">${J.otd}</span>`, onThisDay(S.today().slice(5)).length || '', '#/journal/onthisday');
+  h += '<div class="gap"></div>';
+  h += navItem('journal/list', 'Journal', `<span class="jr-sq"></span>`, st.entries || '', '#/journal/list').replace('nav-item', `nav-item${route.name === 'entry' || (route.name === 'journal' && route.id !== 'onthisday') ? ' active' : ''}`);
+  h += navItem('journal/starred', 'Starred', `<span class="jr-side-ic jr-side-star">${J.star(true)}</span>`, entries().filter(e => e.starred).length || '', '#/journal/starred');
   h += navItem('entry/' + (template()?.id || 'template'), 'Daily Template', `<span class="jr-side-ic">${J.tpl}</span>`, '', '#/journal/template');
-  h += `<div class="jr-side-stats"><div><b>${st.streak}</b><span>day streak</span></div><div><b>${st.days}</b><span>days</span></div></div>`;
   h += `<button class="n-side-hint" data-jact="import">${J.imp}Import from Day One</button>`;
   return h;
 }
 
 // ---------- pages ----------
+// Mac: Day One's columns (the chosen tab on the left, the entry on the right). iPhone: one at a time.
 export function view(r) {
-  if (r.name === 'entry') return editorView(r.id);
-  if (r.id === 'template') { const t = template() || S.create('entry', { template: true, title: '', body: STARTER, date: S.today() }); setTimeout(() => location.replace('#/entry/' + t.id)); return '<div class="view jr"></div>'; }
-  const tab = r.id || 'list';
-  const st = stats();
-  const tabs = [['list', 'List', J.list, '#/journal'], ['calendar', 'Calendar', J.cal, '#/journal/calendar'], ['media', 'Media', J.media, '#/journal/media'], ['onthisday', 'On This Day', J.otd, '#/journal/onthisday']];
-  let h = `<div class="view jr">
-    <a class="back" href="#/">${C.I.back}Lists</a>
-    <header class="jr-banner">
-      <div class="jr-b-text"><h1>Journal</h1>
-        <div class="jr-b-stats"><span><b>${st.entries}</b> ${st.entries === 1 ? 'entry' : 'entries'}</span><span><b>${st.days}</b> ${st.days === 1 ? 'day' : 'days'}</span><span><b>${st.photos}</b> ${st.photos === 1 ? 'photo' : 'photos'}</span>${st.streak > 1 ? `<span><b>${st.streak}</b> day streak</span>` : ''}</div></div>
-      <button class="jr-new" data-jact="new" aria-label="New entry" title="New entry (N)">${C.I.plus}</button>
-    </header>
-    <nav class="jr-tabs" role="tablist">${tabs.map(([k, l, ic, href]) => `<a role="tab" href="${href}" aria-selected="${tab === k}">${ic}<span>${l}</span></a>`).join('')}</nav>`;
-  if (tab === 'calendar') h += calendarView();
-  else if (tab === 'media') h += mediaView();
-  else if (tab === 'onthisday') h += otdView();
-  else h += listView();
-  return h + '</div>';
+  if (r.name === 'journal' && r.id === 'template') { const t = template() || S.create('entry', { template: true, title: '', body: STARTER, date: S.today() }); setTimeout(() => location.replace('#/entry/' + t.id)); return '<div class="view jr"></div>'; }
+  if (r.name === 'journal' && r.id !== 'calendar') ui.calScrolled = false;
+  if (r.name === 'journal') ui.tab = ['info', 'list', 'calendar', 'media', 'map', 'onthisday', 'starred'].includes(r.id) ? r.id : 'list';
+  if (r.name === 'entry') { const e = S.get(r.id); if (e && !e.template) ui.sel = r.id; }
+  const entryId = r.name === 'entry' ? r.id : (ui.sel && S.get(ui.sel) ? ui.sel : null);
+  if (!wide()) return r.name === 'entry' ? `<div class="jr jr-phone">${editorView(r.id)}</div>` : `<div class="jr jr-phone">${column()}</div>`;
+  if (r.name === 'entry' && S.get(r.id)?.template) return `<div class="jr jr-split jr-tpl-only">${editorView(r.id)}</div>`;
+  return `<div class="jr jr-split"><section class="jr-col">${column()}</section><section class="jr-pane">${entryId ? editorView(entryId) : `<div class="jr-none"><p>No entry selected</p><button class="btn" data-jact="new">${J.pen}New Entry</button></div>`}</section></div>`;
 }
 
+function header() {
+  const tab = ui.tab;
+  return `<header class="jr-head">
+      <div class="jr-head-bar"><a class="jr-round" href="#/" aria-label="Back to lists">${C.I.back}</a><span class="flex"></span>
+        <a class="jr-round${tab === 'onthisday' ? ' on' : ''}" href="#/journal/onthisday" aria-label="On This Day" title="On This Day">${J.otd}</a>
+        <button class="jr-round" data-jact="new" aria-label="New entry" title="New entry (N)">${C.I.plus}</button></div>
+      <h1>${tab === 'starred' ? 'Starred' : tab === 'onthisday' ? 'On This Day' : 'Journal'}</h1>
+      <div class="jr-sub">${(() => { const s = stats(); return `${s.entries} ${s.entries === 1 ? 'entry' : 'entries'} · ${s.days} ${s.days === 1 ? 'day' : 'days'}`; })()}</div>
+    </header>
+    <nav class="jr-tabs" role="tablist">${TABS.map(([k, l, ic]) => `<a role="tab" href="#/journal/${k}" aria-selected="${tab === k}"${ic ? ` aria-label="${l}" title="Journal info and stats"` : ''}>${ic || l}</a>`).join('')}</nav>`;
+}
+function column() {
+  const tab = ui.tab;
+  const body = tab === 'calendar' ? calendarView() : tab === 'media' ? mediaView() : tab === 'map' ? '<div class="jr-mapview" id="jr-mapview"></div>' : tab === 'info' ? infoView() : tab === 'onthisday' ? otdView() : listView(tab === 'starred');
+  return `${header()}<div class="jr-sheet${tab === 'map' ? ' jr-sheet-map' : ''}">${body}</div>`;
+}
+
+const thumbs = ph => ph.length > 1 ? `<span class="jr-thumbs n${Math.min(ph.length, 4)}">${ph.slice(0, 4).map(p => `<img data-jimg="${p.id}" alt="">`).join('')}</span>` : `<img class="jr-thumb" data-jimg="${ph[0].id}" alt="">`;
+function checks(e) { const all = e.body.match(/^\s*[-*]\s+\[( |x|X)\]/gm) || []; return all.length ? `☑ ${all.filter(x => /x/i.test(x)).length}/${all.length}` : ''; }
 function rowHTML(e, showDay) {
   const ph = photosOf(e.id), t = entryTitle(e), sn = snippet(e), d = D(e.date);
-  const meta = [fmtTime(e.time), e.place && `${J.pin}${C.esc(e.place)}`, ph.length > 1 && `${ph.length} photos`, ...(e.tags || []).map(x => '#' + C.esc(x))].filter(Boolean);
-  return `<a class="jr-row${ph.length ? ' has-ph' : ''}" href="#/entry/${e.id}">
-    <span class="jr-day">${showDay ? `<span class="jr-dow">${DOW[d.getDay()]}</span><span class="jr-dnum">${d.getDate()}</span>` : ''}</span>
-    <span class="jr-main">${t ? `<span class="jr-rtitle">${C.esc(t)}${e.starred ? `<span class="jr-star">${J.star(true)}</span>` : ''}</span>` : ''}
+  const meta = [e.starred && J.star(true), fmtTime(e.time), checks(e), e.place && C.esc(e.place), e.weather && weatherText(e.weather), ...(e.tags || []).map(x => C.esc(x))].filter(Boolean);
+  return `<a class="jr-row${ph.length ? ' has-ph' : ''}${ui.sel === e.id && wide() ? ' sel' : ''}" href="#/entry/${e.id}">
+    <span class="jr-day">${showDay ? `<span class="jr-badge"><span class="jr-dow">${DOW[d.getDay()]}</span><span class="jr-dnum">${String(d.getDate()).padStart(2, '0')}</span></span>` : ''}</span>
+    <span class="jr-main">${t ? `<span class="jr-rtitle">${C.esc(t)}</span>` : ''}
       ${sn ? `<span class="jr-snip">${C.esc(sn)}</span>` : t ? '' : '<span class="jr-snip muted">Empty entry</span>'}
-      <span class="jr-meta">${meta.map(m => `<span>${m}</span>`).join('')}</span></span>
-    ${ph.length ? `<img class="jr-thumb" data-jimg="${ph[0].id}" alt="">` : ''}
+      <span class="jr-meta">${meta.join('<i>·</i>')}</span></span>
+    ${ph.length ? thumbs(ph) : ''}
   </a>`;
 }
 function rows(list, { months = true } = {}) {
@@ -119,113 +132,175 @@ function rows(list, { months = true } = {}) {
   }
   return h;
 }
-function listView() {
+function listView(starred) {
   const q = ui.q.trim();
   let list = entries();
+  if (starred) list = list.filter(e => e.starred);
   if (q) { const terms = fold(q).split(/\s+/); list = list.filter(e => { const hay = fold(e.title + '\n' + e.body + '\n' + (e.tags || []).join(' ') + '\n' + (e.place || '')); return terms.every(t => hay.includes(t)); }); }
-  const past = q ? [] : onThisDay(S.today().slice(5));
-  let h = `<label class="n-search jr-search">${C.I.search}<input type="search" data-jsearch value="${C.esc(ui.q)}" placeholder="Search entries" aria-label="Search entries" autocomplete="off"></label>`;
-  if (past.length) {
-    const p = past[0], yrs = new Date().getFullYear() - +p.date.slice(0, 4);
-    h += `<a class="jr-otd-card" href="#/journal/onthisday"><span class="jr-otd-ic">${J.otd}</span><span><b>On This Day</b><span class="muted">${past.length === 1 ? `${yrs} year${yrs === 1 ? '' : 's'} ago: ${C.esc(entryTitle(p) || 'an entry')}` : `${past.length} entries from past years`}</span></span>${photosOf(p.id)[0] ? `<img class="jr-thumb" data-jimg="${photosOf(p.id)[0].id}" alt="">` : ''}</a>`;
-  }
-  h += `<div id="jr-list">${list.length ? rows(list) : q ? '<p class="jr-empty">No entries match.</p>' : `<div class="jr-empty"><p>Your journal is empty.</p><button class="btn" data-jact="new">${J.pen}Write the first entry</button><p class="muted small">Coming from Day One? Use <b>Import from Day One</b> on a Mac.</p><button class="btn-small" data-jact="import">${J.imp}Import from Day One</button></div>`}</div>`;
+  let h = `<label class="n-search jr-search">${C.I.search}<input type="search" data-jsearch value="${C.esc(ui.q)}" placeholder="Search" aria-label="Search entries" autocomplete="off"></label>`;
+  h += `<div id="jr-list">${list.length ? rows(list) : q ? '<p class="jr-empty">No entries match.</p>' : starred ? '<p class="jr-empty">Star an entry to keep it here.</p>' : `<div class="jr-empty"><p>Your journal is empty.</p><button class="btn" data-jact="new">${J.pen}Write the first entry</button><p class="muted small">Coming from Day One? Use <b>Import from Day One</b> on a Mac.</p><button class="btn-small" data-jact="import">${J.imp}Import from Day One</button></div>`}</div>`;
   return h;
 }
 
+// Calendar: months one under another, days with an entry filled in the journal color or with a photo (Day One).
 function calendarView() {
-  const m = ui.month || S.today().slice(0, 7);
-  const [y, mo] = m.split('-').map(Number);
-  const first = new Date(y, mo - 1, 1), daysIn = new Date(y, mo, 0).getDate();
-  const byDay = new Map();
-  for (const e of entries()) if (e.date.startsWith(m)) { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); }
+  const all = entries(), byDay = new Map();
+  for (const e of all) { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); }
   const today = S.today();
-  let cells = '';
-  for (let i = 0; i < first.getDay(); i++) cells += '<span class="jr-cell off"></span>';
-  for (let d = 1; d <= daysIn; d++) {
-    const iso = `${m}-${String(d).padStart(2, '0')}`, list = byDay.get(iso) || [];
-    const ph = list.map(e => photosOf(e.id)[0]).find(Boolean);
-    cells += `<button type="button" class="jr-cell${list.length ? ' has' : ''}${ph ? ' ph' : ''}${iso === today ? ' today' : ''}${iso === ui.day ? ' on' : ''}" data-jday="${iso}" aria-label="${longDate(iso)}${list.length ? `, ${list.length} ${list.length === 1 ? 'entry' : 'entries'}` : ''}">${ph ? `<img data-jimg="${ph.id}" alt="">` : ''}<span>${d}</span>${list.length > 1 ? `<i>${list.length}</i>` : ''}</button>`;
-  }
-  const count = [...byDay.values()].reduce((s, l) => s + l.length, 0);
-  let h = `<div class="jr-cal">
-    <div class="jr-cal-head"><button class="icon-btn" data-jact="cal-prev" aria-label="Previous month">${J.left}</button><h2>${MON[mo - 1]} ${y}</h2><button class="icon-btn" data-jact="cal-next" aria-label="Next month">${J.right}</button><span class="flex"></span><span class="muted small">${count} ${count === 1 ? 'entry' : 'entries'}</span>${m !== today.slice(0, 7) ? '<button class="btn-small" data-jact="cal-today">Today</button>' : ''}</div>
-    <div class="jr-grid">${DOW.map(d => `<span class="jr-dh">${d[0]}</span>`).join('')}${cells}</div></div>`;
-  if (ui.day && ui.day.startsWith(m)) {
-    const list = byDay.get(ui.day) || [];
-    h += `<h3 class="jr-month">${C.esc(longDate(ui.day))}</h3>${rows(list, { months: false })}<button class="btn-small jr-add-day" data-jact="new" data-date="${ui.day}">${C.I.plus}New entry on this day</button>`;
-  }
-  return h;
-}
-
-function mediaView() {
-  const list = [];
-  for (const e of entries()) for (const p of photosOf(e.id)) list.push([e, p]);
-  if (!list.length) return '<p class="jr-empty">Photos you add to entries show up here.</p>';
-  let h = '', month = null;
-  for (const [e, p] of list) {
-    const m = e.date.slice(0, 7);
-    if (m !== month) { if (month) h += '</div>'; month = m; const d = D(e.date); h += `<h3 class="jr-month">${MON[d.getMonth()]} ${d.getFullYear()}</h3><div class="jr-media">`; }
-    h += `<a href="#/entry/${e.id}" title="${C.esc(longDate(e.date))}"><img data-jimg="${p.id}" alt=""></a>`;
+  const first = all.length ? all[all.length - 1].date.slice(0, 7) : today.slice(0, 7);
+  let [y, mo] = today.split('-').map(Number);
+  const months = [];
+  for (let i = 0; i < 240; i++) { const m = `${y}-${String(mo).padStart(2, '0')}`; months.push(m); if (m <= first && i >= 11) break; if (--mo === 0) { mo = 12; y--; } }
+  let h = `<div class="jr-cal"><div class="jr-grid jr-dhs">${DOW.map(d => `<span class="jr-dh">${d}</span>`).join('')}</div>`;
+  for (const m of months.reverse()) {
+    const [yy, mm] = m.split('-').map(Number), start = new Date(yy, mm - 1, 1).getDay(), n = new Date(yy, mm, 0).getDate();
+    h += `<h3 class="jr-cal-m">${MON[mm - 1]} ${yy}</h3><div class="jr-grid">`;
+    for (let i = 0; i < start; i++) h += '<span class="jr-cell off"></span>';
+    for (let d = 1; d <= n; d++) {
+      const iso = `${m}-${String(d).padStart(2, '0')}`, list = byDay.get(iso) || [];
+      const ph = list.map(e => photosOf(e.id)[0]).find(Boolean);
+      h += `<button type="button" class="jr-cell${list.length ? ' has' : ''}${ph ? ' ph' : ''}${iso === today ? ' today' : ''}${iso > today ? ' future' : ''}" data-jday="${iso}" aria-label="${longDate(iso)}${list.length ? `, ${list.length} ${list.length === 1 ? 'entry' : 'entries'}` : ''}">${ph ? `<img data-jimg="${ph.id}" alt="">` : ''}<span>${d}</span></button>`;
+    }
+    h += '</div>';
   }
   return h + '</div>';
 }
 
+// Media: photos edge to edge, with the day on each (Day One).
+function mediaView() {
+  const list = [];
+  for (const e of entries()) for (const p of photosOf(e.id)) list.push([e, p]);
+  if (!list.length) return '<p class="jr-empty">Photos you add to entries show up here.</p>';
+  return `<div class="jr-media">${list.map(([e, p]) => { const d = D(e.date); return `<a href="#/entry/${e.id}" title="${C.esc(longDate(e.date))}"><img data-jimg="${p.id}" alt=""><span class="jr-mday"><b>${String(d.getDate()).padStart(2, '0')}</b>${MON[d.getMonth()].slice(0, 3).toUpperCase()} ${d.getFullYear()}</span></a>`; }).join('')}</div>`;
+}
+
+// Journal info: stats like Day One's journal page.
+function infoView() {
+  const s = stats(), otd = onThisDay(S.today().slice(5)).length;
+  const words = entries().reduce((n, e) => n + wordsOf(e), 0);
+  const places = new Set(entries().map(e => e.place).filter(Boolean)).size;
+  const tile = (k, v, wide2) => `<div class="jr-stat${wide2 ? ' big' : ''}"><span>${k}</span><b>${v}</b>${wide2 ? '<small>Days</small>' : ''}</div>`;
+  return `<div class="jr-info">
+    <h3 class="jr-info-h">Stats</h3>
+    <div class="jr-stats">${tile('Streak', s.streak, true)}${tile('Entries', s.entries)}${tile('Media', s.photos)}${tile('Days', s.days)}${tile('On This Day', otd)}${tile('Words', words.toLocaleString())}${tile('Places', places)}</div>
+    <h3 class="jr-info-h">Settings</h3>
+    <div class="jr-set">
+      <a class="jr-set-row" href="#/journal/template">${J.tpl}<span>Daily template</span><span class="jr-chev">${J.right}</span></a>
+      <label class="jr-set-row">${J.pin}<span>Add my location and weather to new entries</span><input type="checkbox" class="sw" data-jloc${locOn() ? ' checked' : ''}></label>
+      <label class="jr-set-row"><span class="jr-deg">°</span><span>Temperature</span><select data-junit>${['auto', 'C', 'F'].map(u => `<option value="${u}"${unitPref() === u ? ' selected' : ''}>${u === 'auto' ? 'Automatic' : '°' + u}</option>`).join('')}</select></label>
+      <button class="jr-set-row" data-jact="import">${J.imp}<span>Import from Day One</span></button>
+    </div></div>`;
+}
+
 function onThisDay(md) { const y = S.today().slice(0, 4); return entries().filter(e => e.date.slice(5) === md && e.date.slice(0, 4) < y); }
+const AGO = n => n === 1 ? 'One Year Ago' : `${['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][n] || n} Years Ago`;
 function otdView() {
   const md = ui.otd || S.today().slice(5);
-  const label = D(S.today().slice(0, 4) + '-' + md).toLocaleDateString([], { month: 'long', day: 'numeric' });
-  const list = onThisDay(md);
-  let h = `<div class="jr-cal-head jr-otd-head"><button class="icon-btn" data-jact="otd-prev" aria-label="Previous day">${J.left}</button><h2>${C.esc(label)}</h2><button class="icon-btn" data-jact="otd-next" aria-label="Next day">${J.right}</button><span class="flex"></span>${md !== S.today().slice(5) ? '<button class="btn-small" data-jact="otd-today">Today</button>' : ''}</div>`;
-  if (!list.length) return h + `<p class="jr-empty">Nothing written on ${C.esc(label)} in earlier years yet.</p>`;
+  const label = D(S.today().slice(0, 4) + '-' + md).toLocaleDateString([], { day: 'numeric', month: 'long' });
+  const list = onThisDay(md), years = new Set(list.map(e => e.date.slice(0, 4))).size;
+  const thisYear = entries().filter(e => e.date === S.today().slice(0, 4) + '-' + md);
+  let h = `<div class="jr-otd-top"><span class="muted small">On This Day (${years} ${years === 1 ? 'Year' : 'Years'}, ${list.length} ${list.length === 1 ? 'Entry' : 'Entries'})</span>
+    <div class="jr-otd-head"><button class="icon-btn" data-jact="otd-prev" aria-label="Previous day">${J.left}</button><h2>${C.esc(label)}</h2><button class="icon-btn" data-jact="otd-next" aria-label="Next day">${J.right}</button></div>
+    ${md !== S.today().slice(5) ? '<button class="btn-small" data-jact="otd-today">Today</button>' : ''}</div>`;
+  h += `<div class="jr-otd-sec"><b>This Year</b>${thisYear.length ? '' : `<button class="btn-small" data-jact="new" data-date="${S.today().slice(0, 4)}-${md}">${C.I.plus}Write</button>`}</div>${rows(thisYear, { months: false })}`;
   let year = null;
   for (const e of list) {
     const y = e.date.slice(0, 4);
-    if (y !== year) { year = y; const n = new Date().getFullYear() - +y; h += `<h3 class="jr-month">${n} year${n === 1 ? '' : 's'} ago · ${y}</h3>`; }
+    if (y !== year) { year = y; h += `<div class="jr-otd-sec"><b>${AGO(new Date().getFullYear() - +y)}</b><span class="muted">${y}</span></div>`; }
     h += rowHTML(e, true);
   }
+  if (!list.length) h += `<p class="jr-empty">Nothing written on ${C.esc(label)} in earlier years yet.</p>`;
   return h;
 }
 
 // ---------- one entry ----------
 function editorView(id) {
   const e = S.get(id);
-  if (!e || e.type !== 'entry') return `<div class="view"><p class="muted">This entry no longer exists.</p><a href="#/journal">Back to Journal</a></div>`;
+  if (!e || e.type !== 'entry') return `<div class="jr-none"><p class="muted">This entry no longer exists.</p><a href="#/journal">Back to Journal</a></div>`;
   const ph = photosOf(e.id);
-  if (e.template) return `<div class="view jr jr-edit">
-    <div class="jr-edbar"><a class="jr-back" href="#/journal">${C.I.back}Journal</a><span class="flex"></span></div>
-    <div class="jr-tpl-note"><b>Daily template.</b> New entries start with this text. <code>{date}</code> becomes the entry's date. Lines under a heading with “today” become to-dos for Today when you tap ${J.todo} To-dos in an entry; other lists go to your Inbox.
-      <label class="chk"><input type="checkbox" data-jloc${locOn() ? ' checked' : ''}> Add my location to new entries</label></div>
-    <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Daily template">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div>
+  if (e.template) return `<div class="jr-edit">
+    <div class="jr-edbar"><a class="jr-back" href="#/journal/info">${C.I.back}Journal</a><span class="jr-edbar-date">Daily Template</span><span class="flex"></span></div>
+    <div class="jr-page">
+    <div class="jr-tpl-note"><b>Daily template.</b> New entries start with this text. <code>{date}</code> becomes the entry's date. Lines under a heading with “today” become to-dos for Today when you tap ${J.todo} To-dos in an entry; other lists go to your Inbox.</div>
+    <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Daily template">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div></div>
   </div>`;
-  return `<div class="view jr jr-edit">
+  const ago = (() => { const n = Math.round((D(S.today()) - D(e.date)) / 86400000); return n <= 0 ? '' : n < 30 ? `${n} day${n === 1 ? '' : 's'} ago` : n < 365 ? `${Math.round(n / 30)} month${Math.round(n / 30) === 1 ? '' : 's'} ago` : `${Math.floor(n / 365)} year${Math.floor(n / 365) === 1 ? '' : 's'} ago`; })();
+  return `<div class="jr-edit">
     <div class="jr-edbar">
-      <a class="jr-back" href="#/journal">${C.I.back}Journal</a>
+      <a class="jr-back" href="#/journal/${ui.tab}">${C.I.back}<span>Journal</span></a>
+      <label class="jr-edbar-date" title="Change the date">${C.esc(longDate(e.date))}<input type="date" data-entry-date value="${e.date}" aria-label="Date"></label>
       <span class="flex"></span>
       <button type="button" class="ntb jr-todo-btn" data-jact="todos" aria-label="Make to-dos from this entry" title="Make to-dos from the lists in this entry">${J.todo}<span>To-dos</span></button>
       <button type="button" class="ntb jr-star-btn${e.starred ? ' on' : ''}" data-jact="star" aria-label="${e.starred ? 'Remove star' : 'Star this entry'}" title="${e.starred ? 'Starred' : 'Star'}">${J.star(e.starred)}</button>
       <label class="ntb" title="Add photos" aria-label="Add photos">${J.media}<input type="file" accept="image/*" multiple data-entry-photo data-note-photo hidden></label>
       <button type="button" class="ntb" data-jact="del" aria-label="Delete entry" title="Delete entry">${C.I.trash}</button>
+      <button type="button" class="ntb jr-plus" data-jact="new" aria-label="New entry" title="New entry (N)">${C.I.plus}</button>
     </div>
-    <div class="jr-when">
-      <label class="jr-date"><span>${C.esc(longDate(e.date))}</span><input type="date" data-entry-date value="${e.date}" aria-label="Date"></label>
-      <label class="jr-time"><span>${C.esc(fmtTime(e.time) || 'Time')}</span><input type="time" data-entry-time value="${e.time || ''}" aria-label="Time"></label>
-    </div>
-    ${e.lat != null ? mapHTML(e) : ''}
-    ${ph.length ? `<div class="jr-photos n${Math.min(ph.length, 3)}">${ph.map(p => `<div class="jr-ph"><button type="button" data-jact="photo-open" data-id="${p.id}" aria-label="Open photo"><img data-jimg="${p.id}" alt=""></button><button type="button" class="img-x" data-jact="photo-del" data-id="${p.id}" aria-label="Remove photo">×</button></div>`).join('')}</div>` : ''}
-    <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Journal entry">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div>
-    <div class="jr-foot">
-      <label class="jr-field">${J.pin}<input data-entry-place value="${C.esc(e.place || '')}" placeholder="Add a place" aria-label="Place"><button type="button" class="jr-here" data-jact="here" title="Use where I am now" aria-label="Use my current location">${J.loc}</button></label>
-      <label class="jr-field"><span class="jr-hash">#</span><input data-entry-tags value="${C.esc((e.tags || []).join(', '))}" placeholder="Tags, separated by commas" aria-label="Tags"></label>
-      <span class="jr-words muted small">${words(e)} words</span>
+    <div class="jr-page">
+      <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Journal entry">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div>
+      ${ph.length ? `<div class="jr-photos n${Math.min(ph.length, 3)}">${ph.map(p => `<div class="jr-ph"><button type="button" data-jact="photo-open" data-id="${p.id}" aria-label="Open photo"><img data-jimg="${p.id}" alt=""></button><button type="button" class="img-x" data-jact="photo-del" data-id="${p.id}" aria-label="Remove photo">×</button></div>`).join('')}</div>` : ''}
+      ${e.lat != null ? mapHTML(e) : ''}
+      <div class="jr-meta-card">
+        <label class="jr-mrow"><span class="jr-mk">${C.I.calPlain || J.cal}</span><span class="jr-ml">${C.esc(longDate(e.date))}${ago ? ` <span class="muted">· ${ago}</span>` : ''}</span><input type="date" data-entry-date value="${e.date}" aria-label="Date"></label>
+        <label class="jr-mrow"><span class="jr-mk">${J.clock}</span><span class="jr-ml">${C.esc(fmtTime(e.time) || 'Add a time')}</span><input type="time" data-entry-time value="${e.time || ''}" aria-label="Time"></label>
+        <div class="jr-mrow jr-mfield"><span class="jr-mk">${J.pin}</span><input data-entry-place value="${C.esc(e.place || '')}" placeholder="Add a place" aria-label="Place"><button type="button" class="jr-here" data-jact="here" title="Use where I am now" aria-label="Use my current location">${J.loc}</button></div>
+        ${e.weather ? `<div class="jr-mrow"><span class="jr-mk">${wIcon(e.weather.code)}</span><span class="jr-ml">${weatherText(e.weather)}</span><button type="button" class="jr-here" data-jact="unweather" aria-label="Remove weather" title="Remove weather">${C.I.x}</button></div>` : ''}
+        <div class="jr-mrow jr-mfield"><span class="jr-mk jr-hash">#</span><input data-entry-tags value="${C.esc((e.tags || []).join(', '))}" placeholder="Add tags, separated by commas" aria-label="Tags"></div>
+        <div class="jr-mrow"><span class="jr-mk">${J.list}</span><span class="jr-ml jr-words">${wordsOf(e)} words</span></div>
+      </div>
     </div>
   </div>`;
+}
+
+// ---------- Map tab: every entry with a place, on OpenStreetMap (Leaflet, loaded the first time) ----------
+let leaflet = null;
+function loadLeaflet() {
+  if (leaflet) return leaflet;
+  leaflet = new Promise((ok, no) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.append(css);
+    const js = document.createElement('script'); js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; js.onload = () => ok(window.L); js.onerror = () => { leaflet = null; no(); }; document.head.append(js);
+  });
+  return leaflet;
+}
+async function showMap() {
+  const el = $('#jr-mapview'); if (!el) return;
+  const pts = entries().filter(e => e.lat != null);
+  if (!pts.length) { el.innerHTML = '<p class="jr-empty">Entries with a place show up here. New entries get one when location is on.</p>'; return; }
+  let L; try { L = await loadLeaflet(); } catch { el.innerHTML = '<p class="jr-empty">The map needs an internet connection.</p>'; return; }
+  if (!el.isConnected) return;
+  const map = L.map(el, { zoomControl: true, attributionControl: true });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
+  const groups = new Map();
+  for (const e of pts) { const k = e.lat.toFixed(3) + ',' + e.lng.toFixed(3); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(e); }
+  const icon = n => L.divIcon({ className: 'jr-mpin', html: `<span>${n > 1 ? n : ''}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  for (const list of groups.values()) {
+    const e = list[0];
+    L.marker([e.lat, e.lng], { icon: icon(list.length) }).addTo(map).bindPopup(`<b>${C.esc(e.place || 'Here')}</b><br>${list.slice(0, 8).map(x => `<a href="#/entry/${x.id}">${C.esc(D(x.date).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }))}: ${C.esc(entryTitle(x) || 'Entry')}</a>`).join('<br>')}`);
+  }
+  map.fitBounds(L.latLngBounds(pts.map(e => [e.lat, e.lng])).pad(0.3), { maxZoom: 13 });
+}
+
+// ---------- weather (Open-Meteo, free and keyless), added with the location like Day One ----------
+const unitPref = () => localStorage.getItem('daybook.jrUnit') || 'auto';
+const useF = () => unitPref() === 'F' || (unitPref() === 'auto' && /-(US|LR|MM)$/i.test(navigator.language || ''));
+const WMO = [[0, 'Clear', '☀️'], [1, 'Mostly Clear', '🌤️'], [2, 'Partly Cloudy', '⛅'], [3, 'Cloudy', '☁️'], [48, 'Fog', '🌫️'], [57, 'Drizzle', '🌦️'], [67, 'Rain', '🌧️'], [77, 'Snow', '🌨️'], [82, 'Rain Showers', '🌦️'], [86, 'Snow Showers', '🌨️'], [99, 'Thunderstorm', '⛈️']];
+const wInfo = code => WMO.find(([c]) => code <= c) || WMO[0];
+const wIcon = code => `<span class="jr-wi">${wInfo(code)[2]}</span>`;
+export function weatherText(w) { const t = useF() ? Math.round(w.t * 9 / 5 + 32) + '°F' : Math.round(w.t) + '°C'; return `${t} ${wInfo(w.code)[1]}`; }
+async function fetchWeather(id, lat, lng) {
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code`);
+    const j = await r.json();
+    if (j.current && S.get(id)) S.update(id, { weather: { t: j.current.temperature_2m, code: j.current.weather_code } });
+  } catch {}
 }
 
 let ed = null, edId = null, focusNew = null, blank = null;
 const squash = s => String(s || '').replace(/[\s\-\[\]#*]/g, '');
 export function mount() {
   hydrate();
+  if ($('#jr-mapview')) showMap();
+  const cal = $('.jr-cal'); if (cal && !ui.calScrolled) { ui.calScrolled = true; setTimeout(() => { const t = $('.jr-cal .jr-cell.today'); if (t) t.scrollIntoView({ block: 'center' }); }, 30); }
   const root = $('[data-entry-ed]');
   if (edId && (!root || root.dataset.entryEd !== edId)) leave(true);
   ed = null; edId = null;
@@ -237,7 +312,7 @@ export function mount() {
     onChange: ({ title, body }) => {
       const e = S.get(id); if (!e) return;
       if (e.title !== title || e.body !== body) S.update(id, { title, body });
-      const w = $('.jr-words'); if (w) w.textContent = words(S.get(id)) + ' words';
+      const w = $('.jr-words'); if (w) w.textContent = wordsOf(S.get(id)) + ' words';
     },
     onImages: files => addPhotos(id, files),
   });
@@ -270,6 +345,7 @@ function locate(id, quiet) {
     const lat = Math.round(pos.coords.latitude * 1e5) / 1e5, lng = Math.round(pos.coords.longitude * 1e5) / 1e5;
     if (!S.get(id)) return;
     S.update(id, { lat, lng });
+    if (!S.get(id).weather) fetchWeather(id, lat, lng);
     try {   // place name from OpenStreetMap
       const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lng}&accept-language=${encodeURIComponent(navigator.language || 'en')}`);
       const j = await r.json(), a = j.address || {};
@@ -312,7 +388,7 @@ async function makeTodos(id) {
   const e = S.get(id); if (!e) return;
   const lines = todoLines(e), made = new Set(e.madeTodos || []);
   if (!lines.length) { C.toast('No list items in this entry yet. Write them as - or 1. lines.'); return; }
-  let h = '<div class="jr-mk">', sec = null;
+  let h = '<div class="jr-mklist">', sec = null;
   lines.forEach((l, i) => {
     if (l.section !== sec) { sec = l.section; h += `<div class="jr-mk-sec"><b>${C.esc(sec || 'Lists')}</b><select data-mksec="${i}" aria-label="Where these go">${[['today', 'Today'], ['inbox', 'Inbox'], ['tomorrow', 'Tomorrow']].map(([v, t]) => `<option value="${v}"${(isToday(sec) ? 'today' : 'inbox') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`; }
     h += `<label class="chk"><input type="checkbox" data-mk="${i}"${made.has(l.text) ? '' : ' checked'}> ${C.esc(l.text)}${made.has(l.text) ? ' <span class="muted small">(added before)</span>' : ''}</label>`;
@@ -366,6 +442,7 @@ function hydrate() {
 // Leaving an entry: save it, and throw it away if nothing was written (like Notes).
 function leave(force) {
   const id = edId;
+  if (id && !force && document.querySelector(`[data-entry-ed="${id}"]`)) return;   // still on screen (Mac columns)
   if (id && (force || !location.hash.startsWith('#/entry/' + id))) {
     if (ed) ed.flush();
     const e = S.get(id);
@@ -453,15 +530,12 @@ export function initJournal(ctx) {
   document.addEventListener('click', async ev => {
     const b = ev.target.closest('[data-jact], [data-jday]');
     if (!b) return;
-    if (b.dataset.jday) { const d = b.dataset.jday, n = entries().filter(e => e.date === d); if (n.length === 1) C.go('#/entry/' + n[0].id); else if (!n.length) newEntry(d); else { ui.day = d; C.render(); } return; }
-    const shift = (m, k) => { const d = new Date(m + '-01T12:00:00'); d.setMonth(d.getMonth() + k); return S.iso(d).slice(0, 7); };
+    if (b.dataset.jday) { const d = b.dataset.jday, n = entries().filter(e => e.date === d); if (n.length) C.go('#/entry/' + n[n.length - 1].id); else if (d <= S.today()) newEntry(d); return; }
     const id = b.dataset.id;
     switch (b.dataset.jact) {
       case 'new': newEntry(b.dataset.date || S.today()); break;
       case 'import': pickImport(); break;
-      case 'cal-prev': ui.month = shift(ui.month || S.today().slice(0, 7), -1); C.render(); break;
-      case 'cal-next': ui.month = shift(ui.month || S.today().slice(0, 7), 1); C.render(); break;
-      case 'cal-today': ui.month = null; ui.day = null; C.render(); break;
+      case 'unweather': if (edId) S.update(edId, { weather: null }); break;
       case 'otd-prev': case 'otd-next': { const y = S.today().slice(0, 4), d = S.addDays(y + '-' + (ui.otd || S.today().slice(5)), b.dataset.jact === 'otd-prev' ? -1 : 1); ui.otd = d.slice(5); C.render(); break; }
       case 'otd-today': ui.otd = null; C.render(); break;
       case 'todos': makeTodos(edId); break;
@@ -474,7 +548,7 @@ export function initJournal(ctx) {
         const ok = await C.ask({ title: 'Delete this entry?', ok: 'Delete', danger: true, extra: `<p class="muted small">${C.esc(entryTitle(e) || longDate(e.date))}${photosOf(e.id).length ? ' and its photos' : ''} will be deleted.</p>` });
         if (!ok) break;
         for (const p of S.list('attachment', a => a.entryId === e.id)) S.remove(p.id);
-        S.remove(e.id); edId = null; ed = null; C.go('#/journal'); break;
+        S.remove(e.id); edId = null; ed = null; ui.sel = null; C.go('#/journal/' + ui.tab); break;
       }
     }
   });
@@ -482,6 +556,7 @@ export function initJournal(ctx) {
   document.addEventListener('change', ev => {
     const el = ev.target;
     if (el.matches?.('[data-entry-photo]')) { const f = [...el.files]; if (edId && f.length) addPhotos(edId, f); return; }
+    if (el.matches?.('[data-junit]')) { localStorage.setItem('daybook.jrUnit', el.value); C.render(); return; }
     if (el.matches?.('[data-jloc]')) { localStorage.setItem('daybook.jrLoc', el.checked ? 'on' : 'off'); return; }
     if (!edId) return;
     if (el.matches?.('[data-entry-date]') && el.value) S.update(edId, { date: el.value });
@@ -492,7 +567,7 @@ export function initJournal(ctx) {
   document.addEventListener('input', ev => {
     if (!ev.target.matches?.('[data-jsearch]')) return;
     ui.q = ev.target.value;
-    const l = $('#jr-list'); if (l) { const tmp = document.createElement('div'); tmp.innerHTML = listView(); l.replaceWith(tmp.querySelector('#jr-list')); hydrate(); }
+    const l = $('#jr-list'); if (l) { const tmp = document.createElement('div'); tmp.innerHTML = listView(ui.tab === 'starred'); l.replaceWith(tmp.querySelector('#jr-list')); hydrate(); }
   });
   window.addEventListener('hashchange', () => leave(false));
   // N writes a new entry while you are in the Journal.
@@ -500,6 +575,6 @@ export function initJournal(ctx) {
     if (!C.isJournal() || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
     if (ev.key === 'n' || ev.key === 'N') { ev.preventDefault(); ev.stopImmediatePropagation(); newEntry(); }
-    else if (ev.key === 'Escape' && location.hash.startsWith('#/entry/')) { ev.preventDefault(); C.go('#/journal'); }
+    else if (ev.key === 'Escape' && location.hash.startsWith('#/entry/')) { ev.preventDefault(); C.go('#/journal/' + ui.tab); }
   }, true);
 }

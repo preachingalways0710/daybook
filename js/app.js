@@ -15,7 +15,7 @@ import * as Pr from './prayer.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.38.1';
+export const APP_VERSION = '1.39.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1072,8 +1072,9 @@ function renderMainNow() {
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
+  main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
-  if (r.name === 'prayer') { main.innerHTML = Pr.view(r); return; }
+  if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
 
@@ -1957,6 +1958,7 @@ async function uploadPending() {
 function sweepAttachments() {
   for (const a of S.list('attachment')) {
     if (a.entryId) { if (!S.get(a.entryId)) S.update(a.id, { deleted: true }); continue; }   // journal photos follow their entry
+    if (a.prayerId) { const p = S.get(a.prayerId); if (!p || p.deleted) S.update(a.id, { deleted: true }); continue; }   // prayer photos follow their person
     const t = S.get(a.taskId);
     if (!t || t.deleted) S.update(a.id, { deleted: true });
     else if ((t.projectId || null) !== (a.projectId || null)) S.update(a.id, { projectId: t.projectId || null });
@@ -3280,7 +3282,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
-Pr.initPrayer({ esc, linkify, I, toast, go, ask, render: () => renderMain() });
+Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),
+  remindDaily: hhmm => {   // one repeating "Pray" to-do with a daily reminder, reused if it exists
+    let t = S.list('task', t => !t.deleted && t.status === 'open' && t.title === 'Pray 🙏' && t.repeat)[0];
+    if (!t) t = S.create('task', { title: 'Pray 🙏', repeat: { every: 1, unit: 'day' }, when: T(), order: Date.now() });
+    setReminder(t.id, hhmm);
+  } });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.

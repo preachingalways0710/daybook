@@ -129,15 +129,15 @@ const DEFAULTS = {
   comment: { taskId: null, projectId: null, body: '', author: '', order: 0 },
   activity: { taskId: null, projectId: null, text: '', by: '', order: 0 },
   // A photo or file on a to-do. The file itself is kept on the device (IndexedDB) and on the server's disk (api file_put), not in the record. projectId follows the to-do so shared projects get it.
-  attachment: { taskId: null, entryId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
+  attachment: { taskId: null, entryId: null, prayerId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
   // A calendar subscription (Google / Apple / .ics address), shown in Calendar. Private to its owner.
   feed: { title: '', url: '', color: '#8e8e93', order: 0 },
   goal: { title: '', week: '', done: false, order: 0 },
   // Journal entry (Journal add-on). Private to its owner. Photos are attachments with entryId. template: true = the daily template.
   // Prayer add-on: a list (category) and a subject in it. every: rotate | daily | weekday (dow) | monthly (dom).
-  prayerlist: { title: '', perDay: 1, order: 0 },
-  prayer: { listId: null, title: '', notes: '', every: 'rotate', dow: 0, dom: 1, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
-  entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, madeTodos: [], template: false, order: 0 },
+  prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', order: 0 },
+  prayer: { listId: null, title: '', notes: '', points: [], phone: '', email: '', icon: '', on: null, history: [], every: 'rotate', dow: 0, dom: 1, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
+  entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], template: false, order: 0 },
 };
 
 export function create(type, fields = {}) {
