@@ -12,7 +12,7 @@ import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './cale
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.27.1';
+export const APP_VERSION = '1.28.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -307,7 +307,8 @@ function renderSidebar() {
   if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
-  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`);
+  const unseen = unseenMap();
+  const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`).replace(/(<span class="lbl">[^<]*<\/span>)/, unseen[p.id] ? `$1<span class="unseen" title="${unseen[p.id]} new from others">${unseen[p.id]}</span>` : '$1');
   const loose = projects.filter(p => !p.areaId || !S.get(p.areaId));
   h += `<div class="drop-loose" data-drop-area="">${loose.length ? '' : '<span>Drop here to remove from area</span>'}`;
   for (const p of loose) h += projItem(p);
@@ -319,7 +320,32 @@ function renderSidebar() {
     if (!prefs.collapsed?.[a.id]) for (const p of projects.filter(p => p.areaId === a.id)) h += projItem(p);
   }
   $('#sidebar').innerHTML = h + sideFoot();
+  setBadge(Object.values(unseen).reduce((s, n) => s + n, 0));
 }
+// ---------- "new from others" badges: on shared projects in the sidebar and on the app icon ----------
+// Counts changes and comments others made in shared projects since you last opened that project.
+const seen = (() => { try { return JSON.parse(localStorage.getItem('daybook.seen') || '{}'); } catch { return {}; } })();
+const saveSeen = () => localStorage.setItem('daybook.seen', JSON.stringify(seen));
+function unseenMap() {
+  const me = Team.me(), out = {}; if (!me) return out;
+  const r = state.route;
+  if (r.name === 'project' && !document.hidden) { seen[r.id] = Date.now(); saveSeen(); }
+  const since = {};
+  for (const p of S.list('project', p => p.status === 'open' && Team.shared(p.id))) {
+    if (!seen[p.id]) { seen[p.id] = Date.now(); saveSeen(); }   // first time: start counting from now
+    since[p.id] = seen[p.id];
+  }
+  for (const a of S.list('activity')) if (since[a.projectId] && a.by && a.by !== me && a.createdAt > since[a.projectId]) out[a.projectId] = (out[a.projectId] || 0) + 1;
+  return out;
+}
+let badgeNow = -1;
+function setBadge(n) {
+  if (n === badgeNow) return; badgeNow = n;
+  try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {}
+  // The service worker adds 1 for each notification while the app is closed; keep it in step.
+  if ('caches' in window) caches.open('daybook-badge').then(c => c.put('badge', new Response(String(n)))).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.route.name === 'project') renderSidebar(); });
 // ---------- sync UI ----------
 function whenText(ms) {
   const d = new Date(ms), day = S.iso(d);
@@ -390,6 +416,8 @@ function syncCard() {
   const st = Y.getStatus();
   return `<section class="card"><h2>Sync</h2>
     <p>Signed in as <b>${esc(u.email)}</b>.</p>
+    <label class="name-row">Your name <input data-act="my-name" value="${esc(Y.nameFor(u.email))}" placeholder="First name, e.g. Mike" maxlength="60" autocomplete="given-name" enterkeyhint="done"></label>
+    <p class="muted small">People you share with see this name and can @mention you by your first name.</p>
     <p class="sync-status ${st.state}">${esc(syncText())}</p>
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
     <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
@@ -418,7 +446,7 @@ function notifyCard() {
       ${Notification.permission === 'denied' ? '<p class="muted small">Notifications are blocked for Daybook. Turn them on in your device’s Settings › Notifications, then try again.</p>' : ''}
       <div class="row"><button class="btn primary" data-act="push-on">Turn on notifications</button></div>`;
   else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
-      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me, assigns me a to-do or nudges me']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
+      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me, assigns me a to-do, is waiting on me or nudges me']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
       <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
   return `<section class="card"><h2>Notifications</h2>${body}</section>`;
 }
@@ -659,6 +687,12 @@ function pie(p, size = 18) {
 
 // Notes show as text with clickable links; click anywhere else to edit.
 const LINK_RE = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])|(file:\/\/[^\n]+|(?:^|(?<=\s))(?:~|\/Users|\/Volumes)\/[^\n]+)/g;
+// People you can be waiting on: the project's people if it is shared, else everyone you share with.
+function waitPool(t) {
+  const me = Team.me();
+  return (Team.shared(t.projectId) ? Team.people(t.projectId) : Y.knownPeople()).filter(e => e && e !== me);
+}
+const waitWho = (w, dflt) => w.email ? `${Team.avatar(w.email, esc)}${esc(Team.plainName(w.email))}` : `${I.waiting}${esc(w.who || dflt)}`;
 // Comment text with @Name in bold accent for people in the project.
 function mentionFmt(pid) {
   const names = [...Team.people(pid).map(Team.plainName)];
@@ -719,7 +753,7 @@ function taskRow(t, ctx) {
   const p = projectOf(t);
   const meta = [];
   if (ctx !== 'project' && p) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
-  if (t.waitingOn) meta.push(`<span class="chip chip-wait">${I.waiting}${esc(t.waitingOn.who || 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
+  if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
@@ -1078,7 +1112,7 @@ function renderSheet() {
   if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}${t.remindTime && isDated(t) ? ` ${I.bell}${esc(fmtTime(t.remindTime))}` : ''}`));
   if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
-  if (t.waitingOn) chips.push(chip('wait', `${I.waiting}${esc(t.waitingOn.who || 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
+  if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
   const team = Team.shared(t.projectId);
@@ -1104,7 +1138,7 @@ function renderSheet() {
   if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
       <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
   if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
-  if (P === 'wait') panel = `<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.who || '')}" placeholder="Waiting on who?" aria-label="Waiting on who">
+  if (P === 'wait') panel = `${waitPool(t).length ? `<div class="tag-pick">${waitPool(t).map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${waitPool(t).length ? 'Or someone else…' : 'Waiting on who?'}" aria-label="Waiting on who">
       <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
   if (P === 'tags') panel = `<div class="tag-pick">${S.list('tag').map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
       <input class="tag-new" data-act="tag-new" placeholder="New tag…" aria-label="New tag" enterkeyhint="done"></div>`;
@@ -1754,6 +1788,13 @@ document.addEventListener('click', async e => {
         try { await Y.revokeToken(el.dataset.id); tokenCache = null; renderMain(); } catch (err) { toast(err.message); }
       }
       break;
+    case 'wait-who': {
+      const t = S.get(state.openTask); if (!t) break;
+      const e = el.dataset.email, on = t.waitingOn?.email === e;
+      S.update(t.id, { waitingOn: { since: T(), ...t.waitingOn, who: on ? '' : Team.plainName(e), email: on ? null : e } });
+      state.panel = null; renderSheet(); break;
+    }
+    case 'my-name': break;
     case 'sync-signout': if (await ask({ title: 'Sign out of sync?', extra: '<p class="muted">Your tasks stay on this device. They stop syncing until you sign in again.</p>', ok: 'Sign out' })) { await Y.signOut(); render(); } break;
     case 'area-menu': areaMenu(); break;
     case 'reopen-project': reopenProject(state.route.id); break;
@@ -1960,7 +2001,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); el.blur(); const first = $('#n-list .note-row'); if (first) go('#/note/' + first.dataset.nid); }
     return;
   }
-  if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"]')) { e.preventDefault(); el.blur(); return; }
+  if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"], [data-act="my-name"]')) { e.preventDefault(); el.blur(); return; }
 });
 
 function noteRowIds() { return [...document.querySelectorAll('#main .note-row')].map(el => el.dataset.nid); }
@@ -2663,7 +2704,12 @@ document.addEventListener('change', async e => {
       renderSheet();
     } else if (f === 'who' || f === 'since') {
       const t = S.get(tid);
-      S.update(tid, { waitingOn: { who: '', since: T(), ...t.waitingOn, [f]: el.value } });
+      let v = { [f]: el.value };
+      if (f === 'who') {   // "@Mike" or "Mike" becomes that person, so they can be told
+        const email = Team.personNamed(el.value, waitPool(t));
+        v = email ? { who: Team.plainName(email), email } : { who: el.value.replace(/^@/, '').trim(), email: null };
+      }
+      S.update(tid, { waitingOn: { who: '', since: T(), ...t.waitingOn, ...v } });
       if (f === 'who') { state.panel = null; renderSheet(); }
     }
     return;
@@ -2694,6 +2740,7 @@ document.addEventListener('change', async e => {
     if (pushState?.sub) Y.pushApi('push_prefs', { endpoint: pushState.sub.endpoint, prefs: pp }).catch(err => toast(err.message));
     return;
   }
+  if (el.dataset.act === 'my-name') { el.disabled = true; Y.setName(el.value).then(n => toast(n ? `Saved. Others now see you as ${n}` : 'Name removed'), err => toast(err.message)).finally(() => { el.disabled = false; }); return; }
   if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
   if (el.dataset.orgPick) { el.checked ? orgPicked.add(el.dataset.orgPick) : orgPicked.delete(el.dataset.orgPick); return; }
   if (el.dataset.act === 'haptics') { localStorage.setItem('daybook.haptics', el.checked ? 'on' : 'off'); if (el.checked) haptic(); return; }

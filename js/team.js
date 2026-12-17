@@ -8,9 +8,18 @@ export const me = () => (Y.user() && Y.user().email) || '';
 export const shared = pid => Y.isShared(pid) && !!me();
 export const people = pid => Y.people(pid);
 
+// The name someone chose in Settings (first word, e.g. "Mike"), else a guess from the email.
 export function plainName(email) {
+  const chosen = Y.nameFor(email).trim();
+  if (chosen) return chosen.split(/\s+/)[0];
   const n = email.split('@')[0].split(/[._+-]/)[0];
   return n.charAt(0).toUpperCase() + n.slice(1);
+}
+export const fullName = email => Y.nameFor(email).trim() || plainName(email);
+// Find a person by what was typed after @ (first name, full name or email).
+export function personNamed(text, pool) {
+  const q = text.replace(/^@/, '').trim().toLowerCase(); if (!q) return '';
+  return pool.find(e => plainName(e).toLowerCase() === q || fullName(e).toLowerCase() === q || e.toLowerCase() === q || e.split('@')[0].toLowerCase() === q) || '';
 }
 export const nameOf = email => !email ? '' : email === me() ? 'You' : plainName(email);
 export const initial = email => (email ? email[0].toUpperCase() : '');
@@ -28,7 +37,7 @@ export const mentionRe = name => new RegExp(`(^|[^\\p{L}\\p{N}_])@${reEsc(name)}
 export function addComment(t, body) {
   body = body.trim();
   if (!body) return;
-  const mentions = mentionable(t.projectId).filter(e => mentionRe(plainName(e)).test(body));
+  const mentions = mentionable(t.projectId).filter(e => mentionRe(plainName(e)).test(body) || mentionRe(e.split('@')[0]).test(body));
   S.create('comment', { taskId: t.id, projectId: t.projectId, body, author: me(), ...(mentions.length ? { mentions } : {}) });
   log(t, `commented on "${t.title || 'New To-Do'}"`);
 }

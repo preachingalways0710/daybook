@@ -50,7 +50,8 @@ try {
     case 'signup': out(signup($db, $in)); break;
     case 'login': out(login($db, $in)); break;
     case 'logout': $u = auth($db); $db->prepare('DELETE FROM #__sessions WHERE token_hash = ?')->execute([$u['token_hash']]); out(['ok' => true]); break;
-    case 'me': $u = auth($db); out(['user' => ['id' => $u['id'], 'email' => $u['email']]]); break;
+    case 'me': $u = auth($db); out(['user' => ['id' => $u['id'], 'email' => $u['email'], 'name' => names_for($db, [$u['email']])[$u['email']] ?? '']]); break;
+    case 'name': out(set_name($db, auth($db), $in)); break;
     case 'push': out(push($db, auth($db), $in['records'] ?? null)); break;
     case 'pull': out(pull($db, auth($db), (int)($_GET['since'] ?? 0))); break;
     case 'shared': out(shared($db, auth($db))); break;
