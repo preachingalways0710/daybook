@@ -13,7 +13,7 @@ import * as Cal from './calendar.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.32.0';
+export const APP_VERSION = '1.33.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -130,6 +130,7 @@ const FEATURES = [
   ['blockedBy', '“Blocked by”: a to-do waits until another one is done', true],
   ['timeblock', 'Time-blocking: a Day view in Calendar to give to-dos a time', true],
   ['board', 'Board view for projects (columns by heading)', true],
+  ['emailIn', 'Email to Inbox: forward emails to make to-dos', true],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -577,6 +578,47 @@ function assistantCard() {
     <h3 class="small">Devices, assistants and tokens</h3>
     ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
   </section>`;
+}
+// ---------- Email to Inbox: forward an email to a mailbox, it becomes a to-do ----------
+let mailCache = null, mailLoading = false;
+function mailCard() {
+  if (!feat('emailIn') || !Y.configured() || !Y.user()) { if (!Y.user()) mailCache = null; return ''; }
+  if (!mailCache) { loadMail(); return ''; }
+  const M = mailCache, me = esc(Y.user().email);
+  if (M.address && !M.editing) return `<section class="card">
+    <h2>Email to Inbox</h2>
+    <p>Send or forward an email to <b>${esc(M.address)}</b> from <b>${me}</b>. The subject becomes a to-do in your Inbox and the message goes in its notes, usually within a minute.</p>
+    <div class="row"><button type="button" class="btn" data-act="copy" data-text="${esc(M.address)}">Copy address</button>${M.owner ? '<button type="button" class="btn" data-act="mail-edit">Change</button>' : ''}</div>
+    <p class="muted small">Only emails from a Daybook account's own address are accepted. Anything else is deleted.</p>
+  </section>`;
+  if (!M.owner) return '';
+  return `<section class="card">
+    <h2>Email to Inbox</h2>
+    <p>Forward emails to a mailbox of your own and they land in your Inbox as to-dos.</p>
+    <ol class="small">
+      <li>In Hostinger, open <b>hPanel › Emails</b> for brazilministry.com and create a mailbox, for example <b>daybook@brazilministry.com</b>, with its own password.</li>
+      <li>Enter that address and password here. Daybook checks it every minute.</li>
+    </ol>
+    <form data-act="mail-save">
+      <div class="row"><input name="address" type="email" placeholder="daybook@brazilministry.com" value="${esc(M.address || '')}" aria-label="Mailbox address"></div>
+      <div class="row"><input name="password" type="password" autocomplete="new-password" placeholder="${M.address ? 'Password (leave empty to keep it)' : 'Mailbox password'}" aria-label="Mailbox password"></div>
+      <div class="row"><button class="btn">Save</button>${M.editing ? '<button type="button" class="btn" data-act="mail-cancel">Cancel</button>' : ''}</div>
+    </form>
+    <p class="muted small">The password is kept on your server only, so it can read that mailbox.</p>
+  </section>`;
+}
+async function loadMail(body, btn) {
+  if (mailLoading && !body) return; mailLoading = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try { mailCache = await Y.pushApi('mailin', body); if (body) toast(mailCache.address ? 'Email to Inbox is on' : 'Email to Inbox is off'); }
+  catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+    mailLoading = false;
+    if (body) toast(err.message);
+    return;   // offline: don't re-render, or Settings would retry in a loop
+  }
+  mailLoading = false;
+  if (state.route.name === 'settings' && !typingInMain()) renderMain();
 }
 // ---------- People: who may create an account (owner only) ----------
 let peopleCache = null, peopleLoading = false, notOwner = false;
@@ -1209,6 +1251,7 @@ function settingsView() {
     ${syncCard()}
     ${notifyCard()}
     ${calendarsCard()}
+    ${mailCard()}
     ${peopleCard()}
     ${assistantCard()}
     ${backupCard()}
@@ -1981,6 +2024,8 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
+    case 'mail-edit': mailCache.editing = true; renderMain(); break;
+    case 'mail-cancel': mailCache.editing = false; renderMain(); break;
     case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
     case 'check-update': checkForUpdate(true); break;
     case 'do-update': doUpdate(); break;
@@ -2190,6 +2235,10 @@ document.addEventListener('submit', e => {
   if (f.dataset.act === 'sync-auth') {
     e.preventDefault();
     syncAuth(f, e.submitter?.value || 'in');
+  }
+  if (f.dataset.act === 'mail-save') {
+    e.preventDefault();
+    loadMail({ do: 'save', address: f.address.value.trim(), password: f.password.value }, f.querySelector('button.btn'));
   }
   if (f.dataset.act === 'people-add') {
     e.preventDefault();
