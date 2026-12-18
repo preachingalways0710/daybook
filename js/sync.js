@@ -114,6 +114,12 @@ async function pull() {
   }
 }
 
+// Tell the server what went wrong (message only), so a sync problem can be looked into without screenshots.
+let lastReport = 0;
+function reportError(e) {
+  if (Date.now() - lastReport < 10 * 60000) return; lastReport = Date.now();
+  api('clienterr', { body: { msg: String(e && e.message || e).slice(0, 500), status: e && e.code || 0, where: 'sync', v: document.querySelector('.ver')?.textContent || '' } }).catch(() => {});
+}
 export function syncNow() {
   if (!configured() || !session) return Promise.resolve();
   if (running) { again = true; return running; }
@@ -126,6 +132,7 @@ export function syncNow() {
     } catch (e) {
       const offline = !navigator.onLine || e instanceof TypeError;
       setStatus({ state: offline ? 'offline' : 'error', error: offline ? '' : (session ? e.message : 'Signed out. Please sign in again.') });
+      if (!offline && session) reportError(e);
     } finally { running = null; }
   })();
   return running;

@@ -79,6 +79,7 @@ try {
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'ical': $txt = ical_get($db, auth($db), (string)($_GET['id'] ?? '')); header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store'); echo $txt; exit;
     case 'capture': out(capture($db, auth($db), $in)); break;
+    case 'clienterr': { $u = auth($db); $db->prepare('REPLACE INTO #__settings (name, value) VALUES (?, ?)')->execute(['clienterr_' . $u['id'], json_encode(['at' => gmdate('c'), 'msg' => mb_substr((string)($in['msg'] ?? ''), 0, 500), 'status' => (int)($in['status'] ?? 0), 'where' => mb_substr((string)($in['where'] ?? ''), 0, 40), 'v' => mb_substr((string)($in['v'] ?? ''), 0, 20), 'ua' => mb_substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 160)])]); out(['ok' => true]); break; }
     case 'mailin': out(mailin_api($db, auth($db), $in)); break;
     case 'backups': out(backup_list($db, auth($db))); break;
     case 'backup': backup_get($db, auth($db), (string)($_GET['name'] ?? ''));
