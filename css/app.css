@@ -126,9 +126,10 @@ dialog { border: 0; padding: 0; color: var(--ink); }
 dialog::backdrop { background: rgba(20, 22, 28, .28); }
 .sheet { width: min(600px, calc(100vw - 32px)); max-height: calc(100dvh - 64px); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.2); }
 .sh { padding: 20px 22px 16px; display: flex; flex-direction: column; gap: 14px; }
-.sh-top { display: flex; align-items: center; gap: 12px; }
+.sh-top { display: flex; align-items: flex-start; gap: 12px; }
+.sh-top > .cb { margin-top: 4px; }
 .cb.big { margin: 0; width: 22px; height: 22px; }
-.sh-title { flex: 1; border: 0; outline: none; font-size: var(--fs-xl); font-weight: 600; padding: 4px 0; min-width: 0; }
+.sh-title { flex: 1; border: 0; outline: none; font-size: var(--fs-xl); font-weight: 600; padding: 4px 0; min-width: 0; resize: none; overflow: hidden; font-family: inherit; line-height: 1.25; color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sh-notes { border: 0; outline: none; resize: none; min-height: 48px; font-size: var(--fs-md); color: var(--ink2); line-height: 1.5; padding: 0; overflow: hidden; }
 .sh-label { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3); margin-bottom: 6px; display: block; }
 .sh-sec .tag-pick { margin-top: 0; }
