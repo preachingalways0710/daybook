@@ -18,7 +18,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.44.0';
+export const APP_VERSION = '1.44.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1382,7 +1382,10 @@ function settingsView() {
     <section class="card">
       <h2>Install on your devices</h2>
       <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
-      <p><b>Mac:</b> in Safari choose File › Add to Dock. In Chrome, click the install icon at the right of the address bar.</p>
+      ${installEvt ? '<p><button class="btn" data-act="install-app">Install Daybook as an app</button></p>' : ''}
+      ${standaloneNow() ? '<p><b>This window is the installed app.</b></p>' : ''}
+      <p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i>. Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>
+      <p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>
       <p class="muted">Once installed it opens like an app and works without internet.</p>
     </section>
     <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
@@ -2213,6 +2216,7 @@ document.addEventListener('click', async e => {
     case 'mail-cancel': mailCache.editing = false; renderMain(); break;
     case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
     case 'check-update': checkForUpdate(true); break;
+    case 'install-app': if (installEvt) { const ev = installEvt; ev.prompt(); ev.userChoice.then(c => { if (c.outcome === 'accepted') { installEvt = null; renderMain(); } }).catch(() => {}); } break;
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
@@ -3376,6 +3380,11 @@ else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pending
 // Home-screen apps (iPhone, Mac Dock) can keep an old copy open for days.
 // When the app opens or comes back to the front, ask the server which version
 // is live; if it is newer, show a banner that reloads into it.
+// Chrome/Edge: keep the install offer so Settings can show an Install button.
+let installEvt = null;
+const standaloneNow = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (state.route.name === 'settings') renderMain(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Daybook is installed. Find it in your Dock or Launchpad.'); });
 let swReg = null;
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
 async function liveVersion() {
