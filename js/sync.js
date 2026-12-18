@@ -226,6 +226,7 @@ export async function unshare(projectId, email) {
 
 // ---------- daily server backups (api/backup.php) and Dropbox (api/dropbox.php) ----------
 export const dropbox = (body) => api('dropbox', body ? { body } : {});
+export const ai = (body) => api('ai', body ? { body } : {});  // your own AI key (api/ai.php)
 export const backups = () => api('backups');
 export const backupNow = () => api('backup_now', { body: {} });
 export async function backupText(name) {

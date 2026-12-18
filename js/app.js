@@ -11,13 +11,14 @@ import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
 import { initCalendar, renderCalendar, calendarKey, CAL_SHORTCUTS } from './calendar.js';
 import * as Cal from './calendar.js';
 import * as Jr from './journal.js';
+import * as A from './ai.js';
 import * as Pr from './prayer.js';
 import * as Mx from './matrix.js';
 import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.43.1';
+export const APP_VERSION = '1.44.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,6 +147,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['board', 'Board view', true, 'Projects'],
   ['timeblock', 'Time-blocking', true, 'Projects', 'Day view in Calendar'],
   ['emailIn', 'Email to Inbox', true, 'Projects', 'Forward emails as to-dos'],
+  ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble, morning brief, Ask AI in Organize'],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -583,10 +585,10 @@ async function pushOff() {
 let orgList = [], orgPicked = new Set();
 function organizePanel() {
   if (!state.orgOpen) return '';
-  orgList = O.questions();
+  orgList = [...A.orgQuestions(), ...O.questions()];
   const q = orgList[0];
-  if (!q) return `<section class="org card"><p>All set. Nothing needs a decision right now.</p><div class="row"><button class="btn-small" data-act="organize">Close</button></div></section>`;
-  const head = `<div class="org-head"><span class="muted small">Organize · ${orgList.length} question${orgList.length > 1 ? 's' : ''} left</span><button class="icon-btn" data-act="organize" aria-label="Close Organize">${I.x}</button></div>`;
+  if (!q) return `<section class="org card"><p>All set. Nothing needs a decision right now.</p><div class="row">${A.orgButton()}<button class="btn-small" data-act="organize">Close</button></div></section>`;
+  const head = `<div class="org-head"><span class="muted small">Organize · ${orgList.length} question${orgList.length > 1 ? 's' : ''} left${q.key.startsWith('ai:') ? ' · AI idea' : ''}</span><span class="org-hb">${q.key.startsWith('ai:') ? '' : A.orgButton()}<button class="icon-btn" data-act="organize" aria-label="Close Organize">${I.x}</button></span></div>`;
   if (q.kind === 'pick') {
     return `<section class="org card">${head}<p class="org-q">${esc(q.q)}</p>
       ${q.tasks.map(t => `<label class="org-pick"><input type="checkbox" data-org-pick="${t.id}"${orgPicked.has(t.id) ? ' checked' : ''}> ${esc(t.title || 'New To-Do')}</label>`).join('')}
@@ -1111,9 +1113,13 @@ function renderMainNow() {
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
     if (r.name === 'today') h += dayButton();
+    if (r.name === 'inbox') h += A.rambleButton();
+    if (r.name === 'today') h += A.briefButton();
     if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
   }
   h += `</header>`;
+  if (r.name === 'inbox') h += A.ramblePanel();
+  if (r.name === 'today') h += A.briefPanel();
   if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
   if (r.name === 'today') h += todayTop(allTasksOf(v));
 
@@ -1351,6 +1357,7 @@ function settingsView() {
     ${calendarsCard()}
     ${mailCard()}
     ${peopleCard()}
+    ${A.settingsCard()}
     ${assistantCard()}
     ${backupCard()}
     <section class="card">
@@ -2201,6 +2208,7 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
+    case 'ai-prov': case 'ai-save': case 'ai-test': case 'ai-off': case 'ai-ramble': case 'ai-ramble-go': case 'ai-ramble-back': case 'ai-ramble-add': case 'ai-brief': case 'ai-brief-new': case 'ai-org': A.action(act, el); break;
     case 'mail-edit': mailCache.editing = true; renderMain(); break;
     case 'mail-cancel': mailCache.editing = false; renderMain(); break;
     case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
@@ -2208,7 +2216,7 @@ document.addEventListener('click', async e => {
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
-    case 'org-skip': { const q = orgList[0]; if (q) O.skip(q.key); renderMain(); break; }
+    case 'org-skip': { const q = orgList[0]; if (q) { O.skip(q.key); A.orgAnswered(q.key); } renderMain(); break; }
     case 'goals-edit': editGoals(); break;
     case 'board-toggle': { const id = state.route.id; prefs.boards = { ...(prefs.boards || {}), [id]: !prefs.boards?.[id] }; savePrefs(); renderMain(); break; }
     case 'board-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); break; }
@@ -2220,7 +2228,7 @@ document.addEventListener('click', async e => {
     case 'org-ans': {
       const q = orgList[0]; if (!q) break;
       const [label, patch] = q.options[+el.dataset.i];
-      O.skip(q.key);
+      O.skip(q.key); A.orgAnswered(q.key);
       if (patch && patch.open) { state.orgOpen = false; go('#/project/' + q.task.id); break; }
       if (patch && patch.nudge) { Y.pushApi('nudge', { task: q.task.id }).then(r => toast(r.sent ? `Nudged ${Team.plainName(q.task.assignee)}` : `${Team.plainName(q.task.assignee)} hasn't turned on notifications yet`), err => toast(err.message)); renderMain(); break; }
       if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
@@ -3249,6 +3257,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.matches('textarea')) autoGrow(e.target);
+  if (e.target.matches('[data-ai-ramble], [data-ai-title]')) A.input(e.target);
   if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; refreshNoteList(); }
 });
 // Notes toolbar: keep the caret in the note while clicking buttons, then apply the style.
@@ -3260,6 +3269,7 @@ document.addEventListener('click', e => {
   const m = $('.n-aa'); if (m) m.hidden = true;
   root.dispatchEvent(new Event('input'));
 });
+document.addEventListener('change', e => { if (e.target.matches('[data-ai-keep]')) A.input(e.target); });
 document.addEventListener('change', e => {
   if (!e.target.matches('[data-note-photo]')) return;
   const root = $('[data-note-ed]'); if (root && e.target.files.length) addPhotos(root, e.target.files);
@@ -3325,6 +3335,7 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
   } });
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
+A.initAI({ esc, I, toast, feat, fmtDate, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
