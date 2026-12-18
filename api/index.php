@@ -21,6 +21,7 @@
 //   GET  ical     &id=<feed id>         a calendar subscription's .ics, fetched by the server
 //   POST capture {title, notes?, when?}  new to-do in the Inbox (Apple Shortcut / Siri)
 //   GET  backups / GET backup &name= / POST backup_now   daily server backups (backup.php)
+//   GET/POST ai {do}                     your own AI key (Groq/Claude/OpenAI) for Ramble, brief, Organize (ai.php)
 //   GET/POST dropbox {do}                daily backups to Dropbox › Apps › Daybook (dropbox.php)
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
@@ -35,6 +36,7 @@ require __DIR__ . '/webpush.php';
 require __DIR__ . '/backup.php';
 require __DIR__ . '/mailin.php';
 require __DIR__ . '/dropbox.php';
+require __DIR__ . '/ai.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -82,6 +84,7 @@ try {
     case 'backup': backup_get($db, auth($db), (string)($_GET['name'] ?? ''));
     case 'backup_now': out(backup_user($db, auth($db)['id'])); break;
     case 'dropbox': out(dropbox_api($db, auth($db), $in)); break;
+    case 'ai': out(ai_api($db, auth($db), $in)); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {

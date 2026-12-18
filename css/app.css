@@ -1776,3 +1776,16 @@ input.gl-line { border-bottom: 1px solid var(--line); }
   .gl-beliefs { grid-template-columns: 1fr; }
   .gl-beliefs > b:nth-of-type(2) { display: none; }
 }
+
+/* AI (js/ai.js) */
+.org-hb { display: flex; align-items: center; gap: 6px; }
+.ai-card .ai-text { width: 100%; box-sizing: border-box; min-height: 120px; font: inherit; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, transparent); color: var(--ink); resize: vertical; margin-bottom: 8px; }
+.ai-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.ai-item > input { margin-top: 8px; }
+.ai-item-b { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ai-title { font: inherit; border: 0; background: transparent; color: var(--ink); padding: 4px 0; width: 100%; }
+.ai-title:focus { outline: none; border-bottom: 1px solid var(--blue, #2f7cf6); }
+.ai-li { margin: 2px 0 2px 4px; }
+.ai-err { color: var(--red, #d33); }
+.ai-prov { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ai-set input[data-ai-key], .ai-set input[data-ai-model] { flex: 1; min-width: 0; }
