@@ -1790,3 +1790,6 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .ai-err { color: var(--red, #d33); }
 .ai-prov { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .ai-set input[data-ai-key], .ai-set input[data-ai-model] { flex: 1; min-width: 0; }
+/* The version sits on its own line under the name, so a narrow sidebar never cuts it off. */
+.brand-name { white-space: normal; overflow: visible; line-height: 1.15; }
+.brand-name .ver { display: block; margin: 1px 0 0; white-space: nowrap; }
