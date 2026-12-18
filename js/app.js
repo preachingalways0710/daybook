@@ -18,7 +18,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.44.1';
+export const APP_VERSION = '1.44.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2482,6 +2482,8 @@ document.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'Enter') { e.preventDefault(); el.blur(); const first = $('#n-list .note-row'); if (first) go('#/note/' + first.dataset.nid); }
     return;
   }
+  // Enter in an open to-do's title saves it and closes the card (like Done / Save).
+  if (e.key === 'Enter' && !e.isComposing && el.matches('#sheet .sh-title')) { e.preventDefault(); el.blur(); const b = $('#sheet .btn-done, #sheet .qa-save'); if (b) b.click(); else $('#sheet').close(); return; }
   if (e.key === 'Enter' && el.matches('.sh-title, .h1-input, .h2-input, [data-cl-title], [data-tagname], [data-f="who"], [data-act="my-name"]')) { e.preventDefault(); el.blur(); return; }
 });
 
