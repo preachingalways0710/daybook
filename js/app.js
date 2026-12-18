@@ -17,7 +17,7 @@ import * as Gl from './goals.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.43.0';
+export const APP_VERSION = '1.43.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1471,7 +1471,7 @@ async function loadBackups() {
   if (state.route.name === 'settings' && !typingInMain()) renderMain();
 }
 
-function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+function autoGrow(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight) el.style.height = el.scrollHeight + 'px'; else { el.style.height = ''; requestAnimationFrame(() => { if (el.isConnected && el.scrollHeight) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }); } }
 
 // ---------- task sheet ----------
 function openSheet(id, panel = null, compose = false) {
@@ -1594,7 +1594,7 @@ function renderSheet() {
       <div class="qa-card">
         <div class="sh-top">
           <button class="cb" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-          <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">
+          <textarea class="sh-title" data-f="title" rows="1" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">${esc(t.title)}</textarea>
           <button type="button" class="qa-x" data-act="qa-cancel" aria-label="Discard">${I.x}</button>
         </div>
         <textarea class="sh-notes qa-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
@@ -1612,14 +1612,14 @@ function renderSheet() {
         <button class="qa-save" value="close">Save</button>
       </div>
     </form>`;
-    autoGrow($('#sheet .qa-notes'));
+    autoGrow($('#sheet .qa-notes')); autoGrow($('#sheet .sh-title'));
     hydrateAtt();
     return;
   }
   d.innerHTML = `<form method="dialog" class="sh">
     <div class="sh-top">
       <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-      <input class="sh-title" data-f="title" value="${esc(t.title)}" placeholder="New To-Do" aria-label="Title" autocomplete="off">
+      <textarea class="sh-title" data-f="title" rows="1" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">${esc(t.title)}</textarea>
     </div>
     ${notesBlock('notes', t.notes)}
     ${contactActions(t.notes)}
@@ -1662,7 +1662,7 @@ ${attBlock(t)}
       <button class="btn-done" value="close">Done</button>
     </div>`}
   </form>`;
-  hydrateAtt();
+  autoGrow($('#sheet .sh-title')); hydrateAtt();
 }
 
 // ---------- actions ----------
@@ -2044,7 +2044,7 @@ function quickEntryFromHash() {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const title = (q.get('t') || q.get('title') || '').trim();
   if (title) {
-    const t = S.create('task', { title, notes: q.get('n') || q.get('notes') || '' });
+    const t = S.create('task', { title, notes: q.get('n') || q.get('notes') || '', order: topOrder() });
     pullTags(t.id);
     toast('Added: ' + S.get(t.id).title);
   }
@@ -2058,7 +2058,7 @@ function quickAdd(text, extra = {}) {
   const tagIds = [];
   const title = text.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, sp, name) => { tagIds.push(S.tagByName(name).id); return sp; }).replace(/\s+/g, ' ').trim();
   for (const id of state.tags) if (!tagIds.includes(id)) tagIds.push(id);
-  const t = S.create('task', { title, tagIds, ...structuredClone(v.defaults || {}), ...extra });
+  const t = S.create('task', { title, tagIds, order: topOrder(), ...structuredClone(v.defaults || {}), ...extra });
   if (state.route.name === 'anytime' || (state.route.name === 'logbook')) toast('Added to Inbox');
   return t;
 }
@@ -2534,11 +2534,13 @@ function moveSel(dir) {
   select(ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : Math.max(0, Math.min(ids.length - 1, i + dir))]);
 }
 function isPhone() { return matchMedia(PHONE_MQ).matches; }
+// New to-dos go to the top of their list (Inbox included), not the bottom.
+const topOrder = () => S.list('task', t => t.status === 'open').reduce((m, t) => Math.min(m, t.order || 0), Date.now()) - 1000;
 function newTodo(extra = {}) {
   state.compose = isPhone();
   const v = viewData(state.route);
-  if (!v || v.noAdd) { const t = S.create('task', {}); if (!state.compose) toast('Added to Inbox'); openSheet(t.id, null, state.compose); return; }
-  const fields = { ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
+  if (!v || v.noAdd) { const t = S.create('task', { order: topOrder() }); if (!state.compose) toast('Added to Inbox'); openSheet(t.id, null, state.compose); return; }
+  const fields = { order: topOrder(), ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
   const sel = state.sel && S.get(state.sel);
   if (v.project && sel && sel.projectId === v.project.id && !('headingId' in extra)) { fields.headingId = sel.headingId; fields.order = sel.order + 0.5; }
   if (state.route.name === 'week' && sel && isDated(sel)) fields.when = sel.when;
