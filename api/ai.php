@@ -9,6 +9,8 @@
 //   POST ai {do:'off'}                        forget the key
 //   POST ai {do:'test'}                       one tiny call → {ok, text}
 //   POST ai {do:'run', system, prompt, json?} → {text} (json: the reply must be a JSON object)
+//   POST ai_audio  raw recording body (Content-Type audio/mp4, audio/webm…) → {text}
+//                  speech to text with Whisper (Groq or OpenAI keys; Claude has no speech API)
 declare(strict_types=1);
 
 const AI_PROVIDERS = [
@@ -104,4 +106,48 @@ function ai_call(PDO $db, string $uid, array $c, string $sys, string $prompt, bo
     ? implode('', array_map(fn($b) => ($b['type'] ?? '') === 'text' ? (string)$b['text'] : '', $d['content'] ?? []))
     : (string)($d['choices'][0]['message']['content'] ?? '');
   return trim($text);
+}
+
+// ---------- speech to text (Ramble's record button) ----------
+const AI_MAX_AUDIO = 24 * 1024 * 1024;   // Groq's free tier takes files up to 25 MB
+function ai_audio(PDO $db, array $u): array {
+  $c = ai_get($db, $u['id']);
+  if (empty($c['key'])) fail(400, 'Add your AI key in Settings › AI first');
+  $p = $c['provider'] ?? 'groq';
+  if ($p === 'claude') fail(400, 'Claude can’t listen to recordings. Use a Groq (free) or OpenAI key for the record button, or the keyboard’s mic.');
+  $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+  if ($len <= 0) fail(400, 'The recording was empty');
+  if ($len > AI_MAX_AUDIO) fail(413, 'That recording is too long. Try under 20 minutes.');
+  $type = strtolower(explode(';', (string)($_SERVER['CONTENT_TYPE'] ?? 'audio/webm'))[0]);
+  $ext = ['audio/mp4' => 'm4a', 'audio/x-m4a' => 'm4a', 'audio/m4a' => 'm4a', 'audio/aac' => 'm4a', 'video/mp4' => 'mp4', 'audio/webm' => 'webm', 'video/webm' => 'webm',
+    'audio/ogg' => 'ogg', 'audio/mpeg' => 'mp3', 'audio/wav' => 'wav', 'audio/x-wav' => 'wav'][$type] ?? 'webm';
+  $tmp = tempnam(sys_get_temp_dir(), 'dbv');
+  $src = fopen('php://input', 'rb'); $dst = fopen($tmp, 'wb');
+  $n = stream_copy_to_stream($src, $dst, AI_MAX_AUDIO + 1); fclose($src); fclose($dst);
+  if (!$n || $n > AI_MAX_AUDIO) { @unlink($tmp); fail(400, 'Upload failed'); }
+
+  $day = gmdate('Y-m-d');
+  $cnt = ($c['day'] ?? '') === $day ? (int)($c['n'] ?? 0) : 0;
+  if ($cnt >= AI_MAX_PER_DAY) { @unlink($tmp); fail(429, 'Daily AI limit reached in Daybook (' . AI_MAX_PER_DAY . '). It resets tomorrow.'); }
+  $c['day'] = $day; $c['n'] = $cnt + 1; ai_put($db, $u['id'], $c);
+
+  [$url, $model, $name] = $p === 'openai'
+    ? ['https://api.openai.com/v1/audio/transcriptions', 'whisper-1', 'OpenAI']
+    : ['https://api.groq.com/openai/v1/audio/transcriptions', 'whisper-large-v3-turbo', 'Groq'];
+  $ch = curl_init($url);
+  curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $c['key']],
+    CURLOPT_POSTFIELDS => ['file' => new CURLFile($tmp, $type, 'ramble.' . $ext), 'model' => $model, 'response_format' => 'json', 'temperature' => '0',
+      'prompt' => 'A to-do list, spoken in English or Portuguese.'],
+    CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 120, CURLOPT_CONNECTTIMEOUT => 10]);
+  $res = (string)curl_exec($ch);
+  $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+  $err = curl_error($ch);
+  curl_close($ch);
+  @unlink($tmp);
+  if ($code === 0) fail(502, "Couldn’t reach $name: $err");
+  $d = json_decode($res, true) ?: [];
+  if ($code === 401 || $code === 403) fail(400, "$name didn’t accept the key. Check it in Settings › AI.");
+  if ($code === 429) fail(429, "$name says you’ve hit its limit for now. Wait a minute and try again.");
+  if ($code >= 400) { $e = $d['error'] ?? null; fail(502, "$name: " . substr(is_array($e) ? (string)($e['message'] ?? "error $code") : (string)($e ?? "error $code"), 0, 300)); }
+  return ['text' => trim((string)($d['text'] ?? ''))];
 }

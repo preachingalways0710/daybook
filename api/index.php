@@ -48,7 +48,7 @@ $db = connect($cfg);
 $GLOBALS['daybook_db'] = $db;
 
 $a = $_GET['a'] ?? '';
-$in = $a === 'file_put' ? [] : (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []);
+$in = ($a === 'file_put' || $a === 'ai_audio') ? [] : (json_decode(file_get_contents('php://input') ?: '{}', true) ?: []);
 
 try {
   switch ($a) {
@@ -86,6 +86,7 @@ try {
     case 'backup_now': out(backup_user($db, auth($db)['id'])); break;
     case 'dropbox': out(dropbox_api($db, auth($db), $in)); break;
     case 'ai': out(ai_api($db, auth($db), $in)); break;
+    case 'ai_audio': out(ai_audio($db, auth($db))); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {
