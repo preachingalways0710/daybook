@@ -104,7 +104,8 @@ function tools(): array {
     'project' => $s('Project id or name ("" = no project)'), 'area' => $s('Area id or name ("" = none)'),
     'heading' => $s('Heading name inside the project'),
     'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag names (replaces the list; new tags are created)'],
-    'checklist' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Checklist items (replaces the list)'],
+    'checklist' => ['type' => 'array', 'items' => ['anyOf' => [['type' => 'string'], ['type' => 'object', 'properties' => ['title' => $s('Step'), 'done' => ['type' => 'boolean'], 'due' => $s('Due date YYYY-MM-DD, today or tomorrow ("" = none)')], 'required' => ['title']]]],
+      'description' => 'Checklist steps, replacing the list. Each is a title, or {title, done, due} to give a step its own due date. A step whose title is unchanged keeps its done state and due date unless you set them.'],
     'waiting_on' => $s('Who you are waiting on ("" = not waiting)'),
   ];
   return [
@@ -202,7 +203,7 @@ function task_fields(PDO $db, array $u, array $cfg, array $a, ?array $cur): arra
     }
   }
   if (array_key_exists('tags', $a)) $f['tagIds'] = tag_ids($db, $u, (array)$a['tags']);
-  if (array_key_exists('checklist', $a)) $f['checklist'] = array_values(array_map(fn($x) => ['id' => uuid4(), 'title' => (string)$x, 'done' => false], array_filter((array)$a['checklist'], fn($x) => trim((string)$x) !== '')));
+  if (array_key_exists('checklist', $a)) $f['checklist'] = checklist_in((array)$a['checklist'], $cur['checklist'] ?? [], $cfg);
   if (array_key_exists('waiting_on', $a)) $f['waitingOn'] = trim((string)$a['waiting_on']) === '' ? null : ['who' => trim((string)$a['waiting_on']), 'since' => $cur['waitingOn']['since'] ?? today_iso($cfg)];
   if (array_key_exists('status', $a)) {
     $st = (string)$a['status'];
@@ -212,12 +213,43 @@ function task_fields(PDO $db, array $u, array $cfg, array $a, ?array $cur): arra
   return $f;
 }
 
+// Checklist steps from a tool call: strings or {title, done, due}. A step with the same
+// title as before keeps its id, done state and due date unless the call sets them.
+function checklist_in(array $items, array $old, array $cfg): array {
+  $byTitle = [];
+  foreach ($old as $c) $byTitle[mb_strtolower(trim($c['title'] ?? ''))] ??= $c;
+  $out = [];
+  foreach ($items as $x) {
+    $x = is_array($x) ? $x : ['title' => (string)$x];
+    $title = trim((string)($x['title'] ?? ''));
+    if ($title === '') continue;
+    $prev = $byTitle[mb_strtolower($title)] ?? null;
+    $c = ['id' => $prev['id'] ?? uuid4(), 'title' => $title, 'done' => array_key_exists('done', $x) ? (bool)$x['done'] : (bool)($prev['done'] ?? false)];
+    $due = array_key_exists('due', $x) ? to_date((string)$x['due'], $cfg, false) : ($prev['due'] ?? null);
+    if ($due) $c['due'] = $due;
+    $out[] = $c;
+  }
+  return $out;
+}
+// The earliest due date among open checklist steps (same as S.stepDue in the app).
+function step_due(array $t): ?string {
+  $d = null;
+  foreach ($t['checklist'] ?? [] as $c) if (empty($c['done']) && !empty($c['due']) && ($d === null || $c['due'] < $d)) $d = $c['due'];
+  return $d;
+}
+// When a to-do is due: the earlier of its deadline and its first open step's due date (S.dueOf).
+function due_of(array $t): ?string {
+  $s = step_due($t); $dl = $t['deadline'] ?? null;
+  return $dl && $s ? min($dl, $s) : ($dl ?: $s);
+}
+
 // What a tool shows for a to-do: names instead of ids.
 function show_task(array $t, array $ctx, bool $full = false): array {
   $o = ['id' => $t['id'], 'title' => $t['title']];
   if ($t['status'] !== 'open') $o['status'] = $t['status'];
   if (!empty($t['when'])) $o['when'] = $t['when'];
   if (!empty($t['deadline'])) $o['deadline'] = $t['deadline'];
+  if ($t['status'] === 'open' && ($sd = step_due($t))) $o['next_step_due'] = $sd;
   if (!empty($t['projectId'])) $o['project'] = $ctx['project'][$t['projectId']]['title'] ?? $t['projectId'];
   if (!empty($t['headingId']) && isset($ctx['heading'][$t['headingId']])) $o['heading'] = $ctx['heading'][$t['headingId']]['title'];
   if (!empty($t['areaId'])) $o['area'] = $ctx['area'][$t['areaId']]['title'] ?? $t['areaId'];
@@ -227,7 +259,7 @@ function show_task(array $t, array $ctx, bool $full = false): array {
   if (!empty($t['assignee'])) $o['assignee'] = $t['assignee'];
   if ($full) {
     if ($t['notes'] !== '') $o['notes'] = $t['notes'];
-    if (!empty($t['checklist'])) $o['checklist'] = array_map(fn($c) => ($c['done'] ? '[x] ' : '[ ] ') . $c['title'], $t['checklist']);
+    if (!empty($t['checklist'])) $o['checklist'] = array_map(fn($c) => ($c['done'] ? '[x] ' : '[ ] ') . $c['title'] . (!empty($c['due']) ? " (due {$c['due']})" : ''), $t['checklist']);
     if (!empty($t['focusMin'])) $o['focus_minutes'] = $t['focusMin'];
     if (!empty($t['completedAt'])) $o['completed_at'] = date('c', intdiv((int)$t['completedAt'], 1000));
   } elseif ($t['notes'] !== '') $o['has_notes'] = true;
@@ -269,13 +301,13 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
       $dated = fn($t) => !empty($t['when']) && $t['when'] !== 'someday';
       $inbox = fn($t) => empty($t['projectId']) && empty($t['areaId']) && empty($t['when']) && empty($t['waitingOn']);
       $active = fn($t) => empty($t['projectId']) || (($ctx['project'][$t['projectId']]['status'] ?? 'open') === 'open');
-      $inToday = fn($t) => ($dated($t) && $t['when'] <= $today) || (!empty($t['deadline']) && $t['deadline'] <= $today);
+      $inToday = fn($t) => ($dated($t) && $t['when'] <= $today) || (due_of($t) && due_of($t) <= $today);
       $in7 = (new DateTimeImmutable($today))->modify('+6 days')->format('Y-m-d');
       $f = match ($list) {
         'inbox' => $inbox,
         'today' => fn($t) => $inToday($t) && $active($t),
-        'upcoming' => fn($t) => ($dated($t) && $t['when'] > $today) || (empty($t['when']) && !empty($t['deadline']) && $t['deadline'] > $today),
-        'next7' => fn($t) => $inToday($t) || ($dated($t) && $t['when'] <= $in7) || (empty($t['when']) && !empty($t['deadline']) && $t['deadline'] <= $in7),
+        'upcoming' => fn($t) => ($dated($t) && $t['when'] > $today) || (empty($t['when']) && due_of($t) && due_of($t) > $today),
+        'next7' => fn($t) => $inToday($t) || ($dated($t) && $t['when'] <= $in7) || (empty($t['when']) && due_of($t) && due_of($t) <= $in7),
         'anytime' => fn($t) => !$inbox($t) && ($t['when'] ?? null) !== 'someday' && !($dated($t) && $t['when'] > $today) && empty($t['waitingOn']) && $active($t),
         'someday' => fn($t) => ($t['when'] ?? null) === 'someday',
         'waiting' => fn($t) => !empty($t['waitingOn']),
@@ -297,7 +329,7 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
         $out[] = $t;
       }
       if ($list === 'logbook') usort($out, fn($x, $y) => ($y['completedAt'] ?? 0) <=> ($x['completedAt'] ?? 0));
-      if (in_array($list, ['upcoming', 'next7'], true)) usort($out, fn($x, $y) => strcmp(($dated($x) ? $x['when'] : $x['deadline']) ?? '', ($dated($y) ? $y['when'] : $y['deadline']) ?? ''));
+      if (in_array($list, ['upcoming', 'next7'], true)) usort($out, fn($x, $y) => strcmp(($dated($x) ? $x['when'] : due_of($x)) ?? '', ($dated($y) ? $y['when'] : due_of($y)) ?? ''));
       $limit = max(1, min(500, (int)($a['limit'] ?? 100)));
       return ['list' => $list, 'today' => $today, 'count' => count($out), 'tasks' => array_map(fn($t) => show_task($t, $ctx), array_slice($out, 0, $limit))];
     }
