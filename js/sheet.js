@@ -31,6 +31,13 @@ function focusPanel() {
   if (sel) $('#sheet ' + sel)?.focus();
 }
 
+// One checklist step: tick, title, its own due date, remove.
+function clRow(c) {
+  const late = c.due && !c.done && c.due <= T();
+  return `<div class="cl-row${c.done ? ' done' : ''}"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item">`
+    + `<label class="cl-due${c.due ? ' set' : ''}${late ? ' late' : ''}" title="${c.due ? 'Due ' + esc(fmtDate(c.due)) : 'Add a due date to this step'}">${c.due ? esc(fmtDate(c.due)) : I.upcoming}<input type="date" data-act="cl-due" data-cl="${c.id}" value="${c.due || ''}" aria-label="Due date for ${esc(c.title)}"></label>`
+    + `<button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`;
+}
 export function renderSheet() {
   const t = S.get(state.openTask);
   const d = $('#sheet');
@@ -137,7 +144,7 @@ export function renderSheet() {
         </div>
         <textarea class="sh-notes qa-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
         ${showCl ? `<div class="cl">
-          ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
+          ${t.checklist.map(clRow).join('')}
           <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
         </div>` : ''}
         ${attBlock(t)}
@@ -162,7 +169,7 @@ export function renderSheet() {
     ${notesBlock('notes', t.notes)}
     ${contactActions(t.notes)}
     ${showCl ? `<div class="cl">
-      ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
+      ${t.checklist.map(clRow).join('')}
       <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
     </div>` : ''}
 ${attBlock(t)}
@@ -237,6 +244,14 @@ export function fieldChanged(el) {
     }
 }
 
+registerActions('change', {
+  // a step's due date (empty = cleared)
+  'cl-due': el => {
+    const t = S.get(state.openTask); if (!t) return;
+    S.update(t.id, { checklist: t.checklist.map(c => c.id === el.dataset.cl ? { ...c, due: el.value || null } : c) });
+    renderSheet();
+  },
+});
 registerActions('click', {
   'wait-who': (el, ev) => {
     const t = S.get(state.openTask); if (!t) return;
@@ -262,6 +277,7 @@ registerActions('click', {
     const t = S.get(tid);
     S.update(tid, { checklist: t.checklist.map(c => c.id === el.dataset.cl ? { ...c, done: !c.done } : c) }); renderSheet();
   },
+  'cl-due': el => { try { el.showPicker(); } catch {} },   // Mac/PC: open the calendar, not the typing fields
   'cl-del': (el, ev) => {
     const tid = state.openTask;
     const t = S.get(tid);
