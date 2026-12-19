@@ -234,6 +234,14 @@ export async function unshare(projectId, email) {
 // ---------- daily server backups (api/backup.php) and Dropbox (api/dropbox.php) ----------
 export const dropbox = (body) => api('dropbox', body ? { body } : {});
 export const ai = (body) => api('ai', body ? { body } : {});  // your own AI key (api/ai.php)
+// Ramble's record button: the recording goes to the server, which asks Whisper for the words.
+export async function aiAudio(blob) {
+  const res = await fetch(`${API_URL}index.php?a=ai_audio`, {
+    method: 'POST', headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': (blob.type || 'audio/webm').split(';')[0] }, body: blob });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.error || `Server error ${res.status}`, res.status);
+  return data;
+}
 export const backups = () => api('backups');
 export const backupNow = () => api('backup_now', { body: {} });
 export async function backupText(name) {

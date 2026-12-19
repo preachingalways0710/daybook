@@ -3,8 +3,9 @@
 // You paste your own key in Settings › AI: Groq (free), Claude or OpenAI. The key stays on
 // your Daybook server (api/ai.php), never in the app, so people you share projects with
 // can't see it. Three helpers use it, and none of them changes anything without your OK:
-//   • Ramble (Inbox): type or dictate everything on your mind; the AI drafts to-dos, you
-//     tick the ones to keep, edit titles, then Add.
+//   • Ramble (Inbox): type, or tap Record and talk, everything on your mind; the AI drafts
+//     to-dos, you tick the ones to keep, edit titles, then Add. Recordings are turned into
+//     text by Whisper (Groq free, or OpenAI) on the server and are not kept.
 //   • Brief (Today): a short morning summary and a suggested top 3. Read-only.
 //   • Organize › Ask AI: suggestions (move to today, someday, a project…) asked one at a
 //     time in the usual Organize panel, each with Yes / Skip.
@@ -67,9 +68,11 @@ export function ramblePanel() {
   const e = C.esc;
   const head = `<div class="org-head"><span class="muted small">Ramble · AI</span><button class="icon-btn" data-act="ai-ramble" aria-label="Close Ramble">${C.I.x}</button></div>`;
   if (!ramble.items) return `<section class="org card ai-card">${head}
-    <p class="org-q">Type or dictate everything on your mind, in English or Portuguese. You’ll see the to-dos before anything is added.</p>
+    <p class="org-q">${canRecord() ? 'Tap Record and talk, or type,' : 'Type or dictate'} everything on your mind, in English or Portuguese. You’ll see the to-dos before anything is added.</p>
+    ${rec.on ? `<div class="ai-rec" role="status"><span class="ai-rec-dot"></span><b data-ai-rec-time>${fmtSecs(rec.secs)}</b> Listening… <button class="btn-small primary" data-act="ai-rec-stop">Stop</button><button class="btn-small ghost" data-act="ai-rec-cancel">Cancel</button></div>`
+      : canRecord() ? `<div class="row"><button class="btn ai-rec-btn" data-act="ai-rec"${busy ? ' disabled' : ''}>${MIC} ${busy === 'listen' ? 'Writing it down…' : 'Record'}</button></div>` : ''}
     <textarea class="ai-text" data-ai-ramble rows="6" placeholder="Need to call Pedro about Sunday, buy diesel, prayer letter due Friday…">${e(ramble.text)}</textarea>
-    <div class="row"><button class="btn-small primary" data-act="ai-ramble-go"${busy ? ' disabled' : ''}>${busy === 'ramble' ? 'Thinking…' : 'Make to-dos'}</button></div>
+    <div class="row"><button class="btn-small primary" data-act="ai-ramble-go"${busy || rec.on ? ' disabled' : ''}>${busy === 'ramble' ? 'Thinking…' : 'Make to-dos'}</button></div>
     ${err ? `<p class="small ai-err" role="alert">${e(err)}</p>` : ''}</section>`;
   const rows = ramble.items.map((t, i) => `<div class="ai-item"><input type="checkbox" data-ai-keep="${i}"${t.keep ? ' checked' : ''} aria-label="Keep"><div class="ai-item-b"><input class="ai-title" data-ai-title="${i}" value="${e(t.title)}" aria-label="To-do title">
       <span class="muted small">${[whenLabel(t.when), t.deadline ? 'due ' + C.fmtDate(t.deadline) : '', t.projectId ? (S.get(t.projectId)?.title || '') : '', ...(t.tags || []).map(x => '#' + x), t.notes ? '“' + t.notes.slice(0, 60) + '”' : ''].filter(Boolean).map(e).join(' · ') || 'Inbox'}</span></div></div>`).join('');
@@ -77,6 +80,53 @@ export function ramblePanel() {
   return `<section class="org card ai-card">${head}${ramble.items.length ? `<p class="org-q">Here’s what I heard. Untick anything you don’t want.</p>${rows}` : '<p class="org-q">I didn’t find any to-dos in that.</p>'}
     <div class="row">${n ? `<button class="btn-small primary" data-act="ai-ramble-add">Add ${n} to-do${n === 1 ? '' : 's'}</button>` : ''}<button class="btn-small" data-act="ai-ramble-back">Back</button><button class="btn-small ghost" data-act="ai-ramble">Cancel</button></div></section>`;
 }
+// ---------- Record (Ramble) ----------
+const MIC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-3px"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const MAX_SECS = 15 * 60;
+const rec = { on: false, secs: 0, mr: null, stream: null, chunks: [], timer: null, cancel: false };
+const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder) && st?.provider !== 'claude';
+const fmtSecs = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+async function recStart() {
+  err = '';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { err = 'Daybook can’t use the microphone. On iPhone: Settings › Safari › Microphone › Allow (or tap aA › Website Settings).'; C.render(); return; }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported?.(t));
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  Object.assign(rec, { on: true, secs: 0, mr, stream, chunks: [], cancel: false });
+  mr.ondataavailable = ev => { if (ev.data?.size) rec.chunks.push(ev.data); };
+  mr.onstop = () => recDone(new Blob(rec.chunks, { type: (mr.mimeType || type || 'audio/webm') }));
+  mr.start(1000);
+  rec.timer = setInterval(() => {
+    rec.secs++;
+    const t = document.querySelector('[data-ai-rec-time]'); if (t) t.textContent = fmtSecs(rec.secs);
+    if (rec.secs >= MAX_SECS) recStop();
+  }, 1000);
+  C.render();
+}
+function recStop(cancel = false) {
+  if (!rec.on) return;
+  rec.cancel = cancel;
+  clearInterval(rec.timer);
+  try { rec.mr.state !== 'inactive' && rec.mr.stop(); } catch { recDone(null); }
+  rec.stream?.getTracks().forEach(t => t.stop());
+}
+async function recDone(blob) {
+  const cancel = rec.cancel;
+  Object.assign(rec, { on: false, mr: null, stream: null, chunks: [], timer: null });
+  if (cancel || !blob || !blob.size) { C.render(); return; }
+  if (rec.secs < 1) { err = 'That was too short. Hold on a moment longer.'; C.render(); return; }
+  busy = 'listen'; C.render();
+  try {
+    const { text } = await Y.aiAudio(blob);
+    busy = '';
+    if (!text) { err = 'I couldn’t hear any words. Try again a little closer to the phone.'; C.render(); return; }
+    ramble.text = (ramble.text ? ramble.text.trim() + '\n' : '') + text;
+    C.render();
+    await rambleGo();
+  } catch (x) { busy = ''; err = x.message; C.render(); }
+}
+
 function whenLabel(w) {
   if (!w) return '';
   if (w === S.today()) return 'Today';
@@ -102,7 +152,7 @@ function dateLine() {
   return `Today is ${d.toLocaleDateString('en-US', { weekday: 'long' })} ${S.today()}.`;
 }
 async function rambleGo() {
-  ramble.text = document.querySelector('[data-ai-ramble]')?.value.trim() || ramble.text;
+  ramble.text = (document.querySelector('[data-ai-ramble]')?.value.trim() || ramble.text || '').trim();
   if (!ramble.text) return;
   const projects = S.list('project', p => p.status === 'open').map(p => p.title).filter(Boolean).slice(0, 80);
   const tags = S.list('tag').map(t => t.title).slice(0, 60);
@@ -215,7 +265,10 @@ export async function action(act, el) {
     }
     else if (act === 'ai-test') { busy = 'test'; err = ''; C.render(); const r = await Y.ai({ do: 'test' }); busy = ''; C.toast(`It works: ${r.text.slice(0, 80)}`); load(true); }
     else if (act === 'ai-off') { st = await Y.ai({ do: 'off' }); pick = null; C.toast('AI key removed'); C.render(); }
-    else if (act === 'ai-ramble') { ramble.open = !ramble.open; err = ''; C.render(); if (ramble.open && !ramble.items) setTimeout(() => document.querySelector('[data-ai-ramble]')?.focus(), 40); }
+    else if (act === 'ai-rec') await recStart();
+    else if (act === 'ai-rec-stop') recStop();
+    else if (act === 'ai-rec-cancel') recStop(true);
+    else if (act === 'ai-ramble') { if (rec.on) recStop(true); ramble.open = !ramble.open; err = ''; C.render(); if (ramble.open && !ramble.items && !matchMedia('(pointer: coarse)').matches) setTimeout(() => document.querySelector('[data-ai-ramble]')?.focus(), 40); }
     else if (act === 'ai-ramble-go') await rambleGo();
     else if (act === 'ai-ramble-back') { ramble.items = null; C.render(); }
     else if (act === 'ai-ramble-add') rambleAdd();

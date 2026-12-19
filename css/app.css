@@ -1871,3 +1871,7 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .win .sidebar, .win .jr-back, .win .jr-plus, .win #updateBanner { display: none !important; }
 .win .main { display: block !important; }
 .win .jr-phone .jr-edbar-date { display: inline-block; margin-right: auto; padding-left: 2px; }
+.ai-rec { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.ai-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red, #e5484d); animation: ai-pulse 1.2s ease-in-out infinite; }
+@keyframes ai-pulse { 50% { opacity: .3; } }
+.ai-rec-btn { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; }

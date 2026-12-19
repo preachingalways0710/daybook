@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.53.0';
+export const APP_VERSION = '1.54.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,7 +154,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['board', 'Board view', true, 'Projects'],
   ['timeblock', 'Time-blocking', true, 'Projects', 'Day view in Calendar'],
   ['emailIn', 'Email to Inbox', true, 'Projects', 'Forward emails as to-dos'],
-  ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble, morning brief, Ask AI in Organize'],
+  ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble (talk or type), morning brief, Ask AI in Organize'],
 ];
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
@@ -1597,7 +1597,7 @@ document.addEventListener('click', async e => {
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
-    case 'ai-prov': case 'ai-save': case 'ai-test': case 'ai-off': case 'ai-ramble': case 'ai-ramble-go': case 'ai-ramble-back': case 'ai-ramble-add': case 'ai-brief': case 'ai-brief-new': case 'ai-org': A.action(act, el); break;
+    case 'ai-prov': case 'ai-save': case 'ai-test': case 'ai-off': case 'ai-ramble': case 'ai-ramble-go': case 'ai-ramble-back': case 'ai-ramble-add': case 'ai-brief': case 'ai-brief-new': case 'ai-org': case 'ai-rec': case 'ai-rec-stop': case 'ai-rec-cancel': A.action(act, el); break;
     case 'check-update': checkForUpdate(true); break;
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
