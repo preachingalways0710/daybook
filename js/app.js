@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.51.0';
+export const APP_VERSION = '1.52.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -665,7 +665,9 @@ function goalPins(list) {
   const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
   const prev = Gl.previewDue() && VO.on(list, 'preview') ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
   if (!ys.length && !ws.length && !prompt && !prev) return '';
-  return `<section class="pins" aria-label="Goals">${ys.join('')}${ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('')}${prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : ''}</section>`;
+  const grp = (title, href, body) => `<div class="pins-g"><a class="pins-h" href="${href}">${title}</a>${body}</div>`;
+  return `<section class="pins" aria-label="Goals">${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
+    ? grp('This week', '#/goals', ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('') + (prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : '')) : ''}</section>`;
 }
 async function editGoals() {
   const gs = goalsNow();
