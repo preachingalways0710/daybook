@@ -1832,3 +1832,24 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .gl-week { margin: 4px 0 18px; }
 .gl-week .g-head { display: flex; align-items: center; }
 .gl-week .g-head .btn-small { margin-left: auto; }
+
+/* ---------- View options (••• on Today / Next 7 Days), v1.50 ---------- */
+.v-head .vo-btn { margin-left: 2px; }
+.v-head .vo-btn[aria-expanded="true"] { background: var(--hover); }
+.vo { margin: 4px 0 14px; padding: 12px 14px; }
+.vo-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+.vo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 2px 16px; }
+.vo-opt { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; color: var(--ink); cursor: pointer; }
+.vo-opt input { width: 16px; height: 16px; accent-color: var(--blue); flex: none; margin: 0; }
+.vo .muted.small { margin: 8px 0 0; }
+.pins .goals-empty-row { margin-top: 4px; }
+.pins .goals-empty { margin: 4px 0; }
+.v-head h1 + .vo-btn { margin-left: auto; }
+.v-head .org-btn { white-space: nowrap; }
+@media (max-width: 760px) { .v-head .org-btn { padding-left: 10px; padding-right: 10px; } .v-head .vo-btn { flex: none; } }
+/* phone: ••• sits at the top right, on the "Lists" line, like an iOS nav bar button */
+@media (max-width: 760px) {
+  #main .view:has(> .v-head .vo-btn) { position: relative; }
+  .v-head .vo-btn { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; }
+}
+@media (max-width: 380px) { .v-head { gap: 6px; } .v-head h1 { font-size: 24px; } .v-head .org-btn { padding: 6px 7px; font-size: 13px; } }
