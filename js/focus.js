@@ -86,7 +86,8 @@ function render() {
   if (tab) tab.innerHTML = tabLabel();
   const t = document.getElementById('fv-time');
   if (t && running) t.textContent = fmt(left());
-  document.title = running ? `${fmt(left())} ${st.phase === 'focus' ? 'Focus' : 'Break'} · Daybook` : 'Daybook';
+  if (running) document.title = `${fmt(left())} ${st.phase === 'focus' ? 'Focus' : 'Break'} · Daybook`;
+  else if (document.title.endsWith('· Daybook')) document.title = 'Daybook';
 }
 // The timer button at the bottom of the sidebar: a clock icon, plus the time left while running.
 const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>';

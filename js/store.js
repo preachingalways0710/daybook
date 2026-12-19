@@ -81,7 +81,12 @@ function reqP(req) {
 async function getMeta(key) { return reqP((await tx('meta')).get(key)); }
 async function setMeta(key, val) { return reqP((await tx('meta', 'readwrite')).put(val, key)); }
 
+// Other windows of Daybook on this device (an entry in its own window) see each change at once.
+const peers = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('daybook-store') : null;
+peers?.unref?.();   // Node (tests): don't keep the process alive
+let fromPeer = false;
 async function persist(rec) {
+  if (peers && !fromPeer) try { peers.postMessage(rec); } catch {}
   return reqP((await tx('records', 'readwrite')).put(rec));
 }
 
@@ -309,6 +314,13 @@ function mergeOne(remote, markDirty) {
   return changed;
 }
 export function mergeRemote(remote, markDirty = false) { if (mergeOne(remote, markDirty)) emit(); }
+if (peers) peers.onmessage = ev => {
+  const r = ev.data; if (!r || !r.id || !r.type) return;
+  fromPeer = true;
+  let changed = false;
+  try { changed = mergeOne(r, !!r._dirty); } finally { fromPeer = false; }
+  if (changed) emit();
+};
 export function mergeMany(list, markDirty = false) {
   let any = false;
   for (const r of list) if (mergeOne(r, markDirty)) any = true;
