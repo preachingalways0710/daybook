@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.54.0';
+export const APP_VERSION = '1.55.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2508,7 +2508,8 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
 VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render: () => renderMain() });
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
-A.initAI({ esc, I, toast, feat, fmtDate, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
+A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
+A.initHoldToRamble();
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.

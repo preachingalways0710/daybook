@@ -55,6 +55,7 @@ export function initMagicPlus({ onDrop }) {
   });
   document.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on && document.body.classList.contains('ai-holding')) { drag = null; return; }   // holding + records a Ramble (js/ai.js)
     if (!drag.on) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
       drag.on = true; haptic();
