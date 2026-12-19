@@ -8,6 +8,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **To-do** | What the UI calls a `task` record. |
 | **Area** | A standing part of life (Ministry, Home). Holds projects and loose to-dos. Shown as a coloured bar in the sidebar. |
 | **Project** | A to-do list with an end. May sit in an area (`areaId`) or be loose. |
+| **Pinned project** | A project with `pinned: true` (ordered by `pinnedAt`): also listed in the sidebar's top list under Goals, while it stays in its area. |
 | **Heading** | A divider inside a project; to-dos point to it with `headingId`. |
 | **Order** | A record's numeric sort key. Moving something gives it the midpoint of its new neighbours (`js/order.js`), so only that one record changes and syncs. |
 | **When** | The day a to-do is planned for (`when`: date, or `someday`). Not the deadline. |

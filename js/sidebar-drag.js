@@ -48,6 +48,14 @@ function areaRowAt(el) {
   if (!r.dataset.proj) return r;
   return r.dataset.area ? areaRow(r.dataset.area) : null;
 }
+// Where a moved area will land: a line above its bar, or below the last project under it.
+function markArea(t, after) {
+  document.querySelectorAll('.area-drop-above, .area-drop-below').forEach(x => x.classList.remove('area-drop-above', 'area-drop-below'));
+  if (!t) return;
+  let m = t;
+  if (after) while (m.nextElementSibling && m.nextElementSibling.matches('[data-proj]')) m = m.nextElementSibling;
+  m.classList.add(after ? 'area-drop-below' : 'area-drop-above');
+}
 const halfBelow = (el, y) => { const b = el.getBoundingClientRect(); return y > b.top + b.height / 2; };
 
 // ---------- phone: grip, or hold an area's bar, then drag ----------
@@ -62,11 +70,15 @@ function mark(t, after) {
 function start(row, y) {
   drag = { row, id: row.dataset.proj || row.dataset.dropArea, kind: row.dataset.proj ? 'project' : 'area', y0: y, t: null, after: false };
   row.classList.add('lifting');
+  if (!row.dataset.proj) {   // an area takes its projects along: dim them so it is clear what moves
+    for (let n = row.nextElementSibling; n && n.matches('[data-proj]'); n = n.nextElementSibling) n.classList.add('area-lifting');
+  }
 }
 function end(drop) {
   const d = drag; if (!d) return;
   drag = null; dropClick = Date.now();
-  d.row.classList.remove('lifting'); d.row.style.transform = ''; mark(null);
+  d.row.classList.remove('lifting'); d.row.style.transform = ''; mark(null); markArea(null);
+  document.querySelectorAll('.area-lifting').forEach(x => x.classList.remove('area-lifting'));
   const t = d.t;
   if (drop && t) {
     if (d.kind === 'area') moveArea(d.id, t.dataset.dropArea, d.after);
@@ -111,7 +123,8 @@ document.addEventListener('pointermove', e => {
     if (t === d.row) t = null;
   }
   if (t && d.kind === 'project' && !t.dataset.proj) after = true;   // onto an area's bar: first in that area
-  d.t = t; d.after = after; mark(t, after);
+  d.t = t; d.after = after;
+  if (d.kind === 'area') markArea(t, after); else mark(t, after);
 }, { passive: false });
 document.addEventListener('pointerup', () => { endPress(); end(true); });
 document.addEventListener('pointercancel', () => { endPress(); end(false); });
@@ -128,19 +141,14 @@ document.addEventListener('dragstart', e => {
   const row = e.target.closest && e.target.closest('#sidebar .nav-area-row'); if (!row) return;
   e.dataTransfer.setData('text/x-daybook-area', row.dataset.dropArea);
   e.dataTransfer.effectAllowed = 'move';
-  requestAnimationFrame(() => row.classList.add('dragging-area'));
+  requestAnimationFrame(() => { row.classList.add('dragging-area'); for (let n = row.nextElementSibling; n && n.matches('[data-proj]'); n = n.nextElementSibling) n.classList.add('area-lifting'); });
 });
-document.addEventListener('dragend', () => { clearAreaDrop(); document.querySelectorAll('.dragging-area').forEach(x => x.classList.remove('dragging-area')); });
+document.addEventListener('dragend', () => { clearAreaDrop(); document.querySelectorAll('.dragging-area, .area-lifting').forEach(x => x.classList.remove('dragging-area', 'area-lifting')); });
 document.addEventListener('dragover', e => {
   if (!e.dataTransfer.types.includes('text/x-daybook-area')) return;
   const t = areaRowAt(e.target); if (!t) return;
   e.preventDefault();
-  const after = areaDropAfter(e, t);
-  let m = t;   // "after" lands below the area's projects, so draw the line under the last one
-  if (after) while (m.nextElementSibling && m.nextElementSibling.matches('[data-proj]')) m = m.nextElementSibling;
-  const cls = after ? 'area-drop-below' : 'area-drop-above';
-  if (m.classList.contains(cls)) return;
-  clearAreaDrop(); m.classList.add(cls);
+  markArea(t, areaDropAfter(e, t));
 });
 document.addEventListener('drop', e => {
   if (!e.dataTransfer.types.includes('text/x-daybook-area')) return;
