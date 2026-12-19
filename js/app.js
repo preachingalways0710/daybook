@@ -23,7 +23,7 @@ import { runAction } from './actions.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.48.0';
+export const APP_VERSION = '1.49.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -139,8 +139,8 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['bestYear', 'Best Year Ever', true, 'Tabs', 'Michael Hyatt’s 5 steps: guided goals, SMARTER, reviews'],
   ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
-  ['todayGoals', 'Year goals', true, 'Today', 'Where you are in the year, at the top'],
-  ['goals', 'Weekly goals', true, 'Today', 'Three for the week'],
+  ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today and Next 7 Days'],
+  ['goals', 'Weekly goals on top', true, 'Today', 'Up to three for the week, set on the Goals page'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
   ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
   ['organize', 'Organize', true, 'Today', 'Suggestions on Today and Inbox'],
@@ -636,8 +636,7 @@ const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m 
 function todayTop(tasks) {
   let h = '';
   if (state.dayPanel) h += dayPanel();
-  if (feat('todayGoals')) h += Gl.todayStrip();
-  if (feat('goals')) h += goalsBlock();
+  h += goalPins();
   if (feat('estimates')) {
     const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
     if (mins) h += `<p class="planned">${I.hourglass}<b>${fmtMins(mins)} planned</b>${n < open.length ? ` <span class="muted">· ${open.length - n} without an estimate</span>` : ''}</p>`;
@@ -655,12 +654,11 @@ function todayTop(tasks) {
 // ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
-function goalsBlock() {
-  const gs = goalsNow();
-  const yg = true, prev = yg && Gl.previewDue() ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
-  if (!gs.length) return `<div class="goals-empty-row"><button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>${prev}</div>`;
-  return `<div class="goals"><div class="goals-head">${I.target}<span>This week</span>${prev}${yg ? `<a class="btn-small" href="#/goals">Goals</a>` : ''}<button class="btn-small" data-act="goals-edit">Edit</button></div>
-    ${gs.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span>${esc(g.title)}${yg ? Gl.goalTag(g.goalId) : ''}</span></button>`).join('')}</div>`;
+// Goals pinned at the top of Today and Next 7 Days: year goals in colored text, this week's goals with a check.
+function goalPins() {
+  const ys = feat('todayGoals') ? Gl.pinRows() : [], ws = feat('goals') ? goalsNow() : [];
+  if (!ys.length && !ws.length) return '';
+  return `<section class="pins" aria-label="Goals">${ys.join('')}${ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('')}</section>`;
 }
 async function editGoals() {
   const gs = goalsNow();
@@ -836,6 +834,7 @@ function renderMainNow() {
   if (r.name === 'today') h += A.briefPanel();
   if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
   if (r.name === 'today') h += todayTop(allTasksOf(v));
+  if (r.name === 'week') h += goalPins();
 
   if (v.project) {
     const pr = v.project;
@@ -855,7 +854,7 @@ function renderMainNow() {
   }
   if (v.note) h += `<p class="v-note">${esc(v.note)}</p>`;
 
-  if (tagIds.length) {
+  if (tagIds.length && r.name !== 'today' && r.name !== 'week') {
     h += `<div class="tagbar" role="group" aria-label="Filter by tag">
       <button class="tagf${!state.tags.size ? ' on' : ''}" data-act="tag" data-tag="">All</button>
       ${tagIds.map(id => `<button class="tagf${state.tags.has(id) ? ' on' : ''}" data-act="tag" data-tag="${id}">${esc(S.get(id).title)}</button>`).join('')}
