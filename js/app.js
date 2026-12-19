@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.55.1';
+export const APP_VERSION = '1.55.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -156,7 +156,8 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['emailIn', 'Email to Inbox', true, 'Projects', 'Forward emails as to-dos'],
   ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble (talk or type), morning brief, Ask AI in Organize'],
 ];
-const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (f ? f[2] : true); };
+// 'ai' is on by itself on every device once an AI key is saved (unless switched off on that device).
+const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (k === 'ai' && A.hasKey() ? true : f ? f[2] : true); };
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
 const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'mine', 'logbook'];
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);

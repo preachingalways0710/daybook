@@ -57,7 +57,7 @@ export function initMagicPlus({ onDrop }) {
     if (!drag || e.pointerId !== drag.id) return;
     if (!drag.on && document.body.classList.contains('ai-holding')) { drag = null; return; }   // holding + records a Ramble (js/ai.js)
     if (!drag.on) {
-      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) return;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < (e.pointerType === 'touch' ? 18 : 10)) return;   // a steady thumb is a hold (Ramble), not a drag
       drag.on = true; haptic();
       drag.ghost = drag.fab.cloneNode(true); drag.ghost.className = 'fab fab-ghost'; drag.ghost.removeAttribute('data-act');
       document.body.appendChild(drag.ghost);
