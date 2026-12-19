@@ -1,0 +1,8 @@
+# Daybook: notes for AI sessions
+
+- Plain ES modules, no build step, no package.json. Served by GitHub Pages from `main`; API in `api/` (PHP, Hostinger).
+- Read `docs/GLOSSARY.md` and `docs/adr/` before larger changes; use those words.
+- Every release: bump `APP_VERSION` in `js/app.js` and `VERSION` in `sw.js`; add any new js file to `SHELL` in `sw.js`.
+- List ordering: use `js/order.js`. Sidebar drag of projects/areas: `js/sidebar-drag.js`.
+- Tests: `node --test tests/*.test.mjs` (pure modules only).
+- Check phone (≤760px) and Mac, light and dark, after UI changes.
