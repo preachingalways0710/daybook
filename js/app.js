@@ -17,11 +17,13 @@ import * as Gl from './goals.js';
 import * as Ord from './order.js';
 import * as SD from './sidebar-drag.js';
 import * as Settings from './settings.js';
+import * as Sheet from './sheet.js';
+import { openSheet, renderSheet, setPanel } from './sheet.js';
 import { runAction } from './actions.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.46.0';
+export const APP_VERSION = '1.47.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1040,198 +1042,6 @@ function switchMode(mode) {
 
 function autoGrow(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight) el.style.height = el.scrollHeight + 'px'; else { el.style.height = ''; requestAnimationFrame(() => { if (el.isConnected && el.scrollHeight) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }); } }
 
-// ---------- task sheet ----------
-function openSheet(id, panel = null, compose = false) {
-  state.compose = compose;
-  state.openTask = id; state.sel = id; state.panel = panel;
-  renderSheet();
-  const d = $('#sheet');
-  if (!d.open) d.showModal();
-  if (panel) focusPanel();
-  else if (!S.get(id).title) $('#sheet [data-f="title"]').focus();
-  else $('#sheet .sh-title').blur();
-}
-function setPanel(p) {
-  state.panel = state.panel === p ? null : p;
-  renderSheet(); focusPanel();
-}
-function focusPanel() {
-  const sel = { when: '[data-f="when"]', deadline: '[data-f="deadline"]', wait: '[data-f="who"]', tags: '.tag-new', list: '[data-f="list"]', checklist: '[data-act="cl-new"]' }[state.panel];
-  if (sel) $('#sheet ' + sel)?.focus();
-}
-
-function renderSheet() {
-  const t = S.get(state.openTask);
-  const d = $('#sheet');
-  if (!t) { if (d.open) d.close(); return; }
-  const P = state.panel;
-  const opt = (v, l, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
-  const p = projectOf(t), a = !p && t.areaId ? S.get(t.areaId) : null;
-  const chip = (k, html, clear = true) => `<span class="sc"><button type="button" class="sc-main${P === k ? ' on' : ''}" data-act="panel" data-p="${k}">${html}</button>${clear ? `<button type="button" class="sc-x" data-act="clear" data-k="${k}" aria-label="Remove">${I.x}</button>` : ''}</span>`;
-  const chips = [];
-  if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}${t.remindTime && isDated(t) ? ` ${I.bell}${esc(fmtTime(t.remindTime))}` : ''}`));
-  if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
-  if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
-  if (t.estimate && feat('estimates')) chips.push(chip('estimate', `${I.hourglass}${fmtMins(t.estimate)}`));
-  if ((t.moves || 0) >= 3 && feat('moved') && t.status === 'open') chips.push(`<span class="sc"><span class="sc-main sc-moved">Moved ${t.moves}× · do it, schedule it for real, or drop it?</span></span>`);
-  if (t.quad && feat('matrix')) chips.push(chip('quad', `<span class="chip-quad q${t.quad}" style="background:none;padding:0">${Mx.ICON}</span>${esc(Mx.quadName(t.quad))}`));
-  if (t.goalId && S.get(t.goalId)) chips.push(chip('goal', `${I.target}${esc(S.get(t.goalId).title || 'Goal')}`));
-  { const b = blocker(t); if (b) chips.push(chip('blocked', `${I.lock}After “${esc(b.title || 'New To-Do')}”`)); }
-  if (t.waitingOn) chips.push(chip('wait', `${waitWho(t.waitingOn, 'Waiting on…')} · ${sinceText(t.waitingOn.since || T())}`));
-  if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
-  for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
-  const team = Team.shared(t.projectId);
-  if (team && t.assignee) chips.push(chip('assign', `${Team.avatar(t.assignee, esc)}${esc(Team.nameOf(t.assignee))}`));
-  for (const n of S.list('note', n => n.taskId === t.id)) chips.push(`<button type="button" class="sc-note" data-act="goto-note" data-id="${n.id}" title="Open note">${N.NOTE_ICON}${esc(N.noteTitle(n))}</button>`);
-
-  let panel = '';
-  if (P === 'when') panel = `<div class="seg">
-      <button type="button" data-act="when" data-v="today">${I.today}Today</button>
-      <button type="button" data-act="when" data-v="evening">${I.moon}This Evening</button>
-      <button type="button" data-act="when" data-v="tomorrow">Tomorrow</button>
-      <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
-      <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
-    </div>
-    <label class="pn-row remind-row">${I.bell}Reminder <input type="time" data-f="remind" value="${esc(t.remindTime || '')}" aria-label="Reminder time">${t.remindTime ? `<button type="button" class="btn-small" data-act="remind-clear">Remove</button>` : ''}</label>`;
-  if (P === 'repeat') {
-    const r = t.repeat || {}, base = isDated(t) ? t.when : T(), dow = D(base).getDay(), dom = D(base).getDate();
-    const pre = (label, val) => `<button type="button" class="${JSON.stringify(r) === JSON.stringify(val) ? 'on' : ''}" data-act="repeat" data-v='${esc(JSON.stringify(val))}'>${label}</button>`;
-    panel = `<div class="seg">${pre('Daily', { every: 1, unit: 'day' })}${pre('Weekdays', { every: 1, unit: 'weekday' })}${pre(`Weekly on ${DOW[dow]}`, { every: 1, unit: 'week', dow })}${pre('Every 2 weeks', { every: 2, unit: 'week', dow })}${pre(`Monthly on the ${dom}${['th', 'st', 'nd', 'rd'][(dom % 100 > 10 && dom % 100 < 14) || dom % 10 > 3 ? 0 : dom % 10]}`, { every: 1, unit: 'month', dom })}${pre('Yearly', { every: 1, unit: 'year' })}</div>
-      <div class="pn-row" style="margin-top:8px">Every <input type="number" min="1" max="99" data-f="rep-every" value="${r.every || 1}" style="width:64px"> <select data-f="rep-unit">${['day', 'week', 'month', 'year'].map(u => `<option value="${u}"${(r.unit === u || (!r.unit && u === 'week')) ? ' selected' : ''}>${u}s</option>`).join('')}</select>
-      <label class="chk"><input type="checkbox" data-f="rep-after"${r.after ? ' checked' : ''}> after I finish it</label></div>
-      <p class="muted small" style="margin:8px 0 0">The next one appears only when you finish this one, so missed days never pile up.</p>`;
-  }
-  if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
-      <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
-  if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
-  if (P === 'wait') panel = `${waitPool(t).length ? `<div class="tag-pick">${waitPool(t).map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${waitPool(t).length ? 'Or someone else…' : 'Waiting on who?'}" aria-label="Waiting on who">
-      <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
-  if (P === 'people') {   // the @ button: who it's assigned to (shared projects) and who you're waiting on
-    const pool = waitPool(t);
-    panel = `${team ? `<div class="pn-label">Assign to</div><div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}</div>` : ''}
-      <div class="pn-label">Waiting on</div>
-      ${pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}
-      <div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${pool.length ? 'Or someone else…' : 'Name, e.g. Pastor João'}" aria-label="Waiting on who" enterkeyhint="done"></div>`;
-  }
-  if (P === 'tags') panel = `<div class="tag-pick">${S.list('tag').map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
-      <input class="tag-new" data-act="tag-new" placeholder="New tag…" aria-label="New tag" enterkeyhint="done"></div>`;
-  if (P === 'list') {
-    let o = opt('', 'Inbox (no list)', !t.projectId && !t.areaId);
-    for (const ar of S.list('area')) o += opt('area:' + ar.id, `${ar.title} (area)`, !t.projectId && t.areaId === ar.id);
-    for (const pr of S.list('project', x => x.status === 'open' || x.id === t.projectId)) o += opt('project:' + pr.id, pr.title || 'New Project', t.projectId === pr.id);
-    const hs = t.projectId ? S.list('heading', h => h.projectId === t.projectId) : [];
-    panel = `<div class="pn-row"><select data-f="list" aria-label="Move to list">${o}</select>
-      ${hs.length ? `<select data-f="headingId" aria-label="Heading">${opt('', 'No heading', !t.headingId)}${hs.map(h => opt(h.id, h.title || 'Heading', h.id === t.headingId)).join('')}</select>` : ''}</div>`;
-  }
-  const showCl = t.checklist.length || P === 'checklist';
-  const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
-
-  d.classList.toggle('compose', !!state.compose);
-  const attTool = `<button type="button" class="tb" data-act="att-add" aria-label="Add attachment" title="Add a photo or file">${I.clip}</button>`;
-  if (P === 'estimate') panel = `<div class="seg">${[15, 30, 45, 60, 90, 120, 180].map(m => `<button type="button" data-act="estimate" data-v="${m}" class="${t.estimate === m ? 'on' : ''}">${fmtMins(m)}</button>`).join('')}
-      <label class="muted">min <input type="number" min="1" max="1440" data-f="estimate" value="${t.estimate || ''}" aria-label="Minutes" style="width:70px"></label></div>`;
-  if (P === 'blocked') {
-    const pool = S.list('task', x => x.id !== t.id && x.status === 'open' && x.blockedBy !== t.id && (t.projectId ? x.projectId === t.projectId : inToday(x))).slice(0, 40);
-    panel = `<p class="muted small">This to-do waits, out of Today and Upcoming, until the one you pick is done.</p><div class="more-list">${pool.length ? pool.map(x => `<button type="button" data-act="block-by" data-id="${x.id}" class="${t.blockedBy === x.id ? 'on' : ''}">${I.lock}${esc(x.title || 'New To-Do')}</button>`).join('') : '<p class="muted small">No other open to-dos in this project.</p>'}</div>`;
-  }
-  if (P === 'quad') panel = `<p class="muted small">Where does it go in the Eisenhower matrix?</p><div class="seg">${Mx.QUADS.map(q => `<button type="button" data-act="s-quad" data-v="${q.k}" class="${+t.quad === q.k ? 'on' : ''}" title="${q.sub}">${q.name}</button>`).join('')}</div>`;
-  if (P === 'goal') {
-    const gs = S.list('goal', g => g.kind === 'year' && (g.status === 'open' || !g.status) && +g.year >= +T().slice(0, 4));
-    panel = `<p class="muted small">Link this to-do to a yearly goal. It counts as one of the goal’s next steps.</p><div class="more-list">${gs.length ? gs.map(g => `<button type="button" data-act="s-goal" data-id="${g.id}" class="${t.goalId === g.id ? 'on' : ''}">${I.target}${esc(g.title || 'Goal')}</button>`).join('') + (t.goalId ? `<button type="button" data-act="s-goal" data-id="">${I.x}Unlink</button>` : '') : '<p class="muted small">No yearly goals yet. Add them under Goals.</p>'}</div>`;
-  }
-  if (P === 'more') panel = `<div class="more-list">
-      ${feat('blockedBy') ? `<button type="button" data-act="panel" data-p="blocked">${I.lock}Blocked by…</button>` : ''}
-      ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
-      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
-      ${feat('matrix') ? `<button type="button" data-act="panel" data-p="quad">${Mx.ICON}Matrix${t.quad ? ': ' + esc(Mx.quadName(t.quad)) : '…'}</button>` : ''}
-      <button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>
-      <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
-      <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
-      <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
-      ${team ? `<button type="button" data-act="panel" data-p="assign">${I.person}Assign</button>` : ''}
-      <button type="button" data-act="s-note">${I.note}Add a linked note</button>
-      <button type="button" data-act="s-to-note">${I.toNote}Turn into note</button>
-      <button type="button" data-act="s-dup">${I.plus}Duplicate</button>
-      ${t.status === 'open' ? `<button type="button" data-act="s-cancel">${I.cancel}Cancel to-do</button>` : ''}
-      <button type="button" data-act="s-delete" class="danger">${I.trash}Delete</button>
-    </div>`;
-  if (state.compose) {
-    const lst = p || a;
-    d.innerHTML = `<form method="dialog" class="sh qa">
-      <div class="qa-card">
-        <div class="sh-top">
-          <button class="cb" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-          <textarea class="sh-title" data-f="title" rows="1" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">${esc(t.title)}</textarea>
-          <button type="button" class="qa-x" data-act="qa-cancel" aria-label="Discard">${I.x}</button>
-        </div>
-        <textarea class="sh-notes qa-notes" data-f="notes" placeholder="Notes" aria-label="Notes">${esc(t.notes)}</textarea>
-        ${showCl ? `<div class="cl">
-          ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
-          <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
-        </div>` : ''}
-        ${attBlock(t)}
-        ${chips.filter(c => !c.includes('data-p="list"')).length ? `<div class="sh-chips">${chips.filter(c => !c.includes('data-p="list"')).join('')}</div>` : ''}
-        ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
-        <div class="qa-tools">${tool('when', I.upcoming, 'When', '')}${tool('people', I.at, 'Assign or waiting on', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}</div>
-      </div>
-      <div class="qa-foot">
-        <button type="button" class="qa-list" data-act="panel" data-p="list">${lst ? (p ? I.project(p.color) : I.area) : I.inbox}<span>${esc(lst ? lst.title || 'Untitled' : 'Inbox')}</span></button>
-        <button class="qa-save" value="close">Save</button>
-      </div>
-    </form>`;
-    autoGrow($('#sheet .qa-notes')); autoGrow($('#sheet .sh-title'));
-    hydrateAtt();
-    return;
-  }
-  d.innerHTML = `<form method="dialog" class="sh">
-    <div class="sh-top">
-      <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-      <textarea class="sh-title" data-f="title" rows="1" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">${esc(t.title)}</textarea>
-    </div>
-    ${notesBlock('notes', t.notes)}
-    ${contactActions(t.notes)}
-    ${showCl ? `<div class="cl">
-      ${t.checklist.map(c => `<div class="cl-row"><button type="button" class="cb small${c.done ? ' on' : ''}" data-act="cl-toggle" data-cl="${c.id}" aria-label="Check ${esc(c.title)}">${I.check}</button><input data-cl-title="${c.id}" value="${esc(c.title)}" aria-label="Checklist item"><button type="button" class="icon-btn" data-act="cl-del" data-cl="${c.id}" aria-label="Remove ${esc(c.title)}">${I.x}</button></div>`).join('')}
-      <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
-    </div>` : ''}
-${attBlock(t)}
-    ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
-    ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
-    ${team ? `<div class="comments">
-      ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body, mentionFmt(t.projectId))}</div></div></div>`).join('')}
-      <div class="cmt-wrap"><input class="cmt-new" data-act="comment-new" placeholder="${Team.mentionable(t.projectId).length ? 'Add a comment, @ to mention' : 'Add a comment'}" aria-label="Add a comment" enterkeyhint="send" autocomplete="off"><div class="mention-pop" hidden></div></div>
-    </div>` : ''}
-    ${isPhone() ? `<div class="sh-foot">
-      ${tool('more', I.more, 'More', '')}
-      <span class="flex"></span>
-      ${tool('when', I.upcoming, 'When', '')}${tool('people', I.at, 'Assign or waiting on', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}
-      <button class="btn-done" value="close">Done</button>
-    </div>` : `<div class="sh-foot">
-      <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
-      ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
-      <button type="button" class="tb" data-act="s-to-note" aria-label="Turn into note" title="Turn into note (⇧⌘E)">${I.toNote}</button>
-      <span class="flex"></span>
-      ${t.when ? '' : tool('when', I.upcoming, 'When', 'T / S')}
-      ${team && !t.assignee ? tool('assign', I.person, 'Assign', '') : ''}
-      ${tool('tags', I.tag, 'Tags', '#')}
-      ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
-      ${t.repeat ? '' : tool('repeat', I.repeat, 'Repeat', '⇧⌘R')}
-      ${t.estimate || !feat('estimates') ? '' : tool('estimate', I.hourglass, 'Time estimate', '')}
-      ${t.blockedBy || !feat('blockedBy') ? '' : tool('blocked', I.lock, 'Blocked by…', '')}
-      ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
-      ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
-      ${t.quad || !feat('matrix') ? '' : tool('quad', Mx.ICON.replace(/ style="[^"]*"/, ' stroke="currentColor"'), 'Matrix', '')}
-      ${t.goalId ? '' : tool('goal', I.target, 'Link to a goal', '')}
-      ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
-      <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
-      ${t.status === 'open' && feat('timer') ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
-      ${attTool}
-      <button class="btn-done" value="close">Done</button>
-    </div>`}
-  </form>`;
-  autoGrow($('#sheet .sh-title')); hydrateAtt();
-}
-
 // ---------- actions ----------
 function toggleTask(id) {
   const t = S.get(id);
@@ -1764,7 +1574,6 @@ document.addEventListener('click', async e => {
   const act = el.dataset.act;
   if (runAction('click', act, el, e)) return;
   const row = el.closest('.task');
-  const tid = state.openTask;
   if (act === 'close-project') e.preventDefault();
   switch (act) {
     case 'close-project': closeProject(el.dataset.id); break;
@@ -1800,12 +1609,6 @@ document.addEventListener('click', async e => {
       O.skip(q.key); orgPicked.clear(); renderMain(); break;
     }
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
-    case 'wait-who': {
-      const t = S.get(state.openTask); if (!t) break;
-      const e = el.dataset.email, on = t.waitingOn?.email === e;
-      S.update(t.id, { waitingOn: { since: T(), ...t.waitingOn, who: on ? '' : Team.plainName(e), email: on ? null : e } });
-      state.panel = null; renderSheet(); break;
-    }
     case 'my-name': break;
     case 'sync-signout': if (await ask({ title: 'Sign out of sync?', extra: '<p class="muted">Your tasks stay on this device. They stop syncing until you sign in again.</p>', ok: 'Sign out' })) { await Y.signOut(); render(); } break;
     case 'area-menu': areaMenu(); break;
@@ -1862,49 +1665,9 @@ document.addEventListener('click', async e => {
       break;
     }
     // sheet
-    case 's-toggle': toggleTask(tid); renderSheet(); break;
-    case 'when': {
-      const v = el.dataset.v;
-      S.update(tid, { when: v === 'today' || v === 'evening' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null, evening: v === 'evening' });
-      state.panel = null; renderSheet(); break;
-    }
-    case 's-tag': {
-      const t = S.get(tid); const id = el.dataset.tag;
-      S.update(tid, { tagIds: t.tagIds.includes(id) ? t.tagIds.filter(x => x !== id) : [...t.tagIds, id] });
-      renderSheet(); break;
-    }
-    case 'cl-toggle': {
-      const t = S.get(tid);
-      S.update(tid, { checklist: t.checklist.map(c => c.id === el.dataset.cl ? { ...c, done: !c.done } : c) }); renderSheet(); break;
-    }
-    case 'cl-del': {
-      const t = S.get(tid);
-      S.update(tid, { checklist: t.checklist.filter(c => c.id !== el.dataset.cl) }); renderSheet(); break;
-    }
-    case 'panel': setPanel(el.dataset.p); break;
-    case 'remind-clear': setReminder(tid, ''); renderSheet(); break;
-    case 'repeat': {
-      const r = JSON.parse(el.dataset.v), t = S.get(tid);
-      S.update(tid, { repeat: { ...r, after: !!t.repeat?.after }, ...(isDated(t) ? {} : { when: T() }) });
-      renderSheet(); break;
-    }
-    case 'block-by': S.update(tid, { blockedBy: S.get(tid).blockedBy === el.dataset.id ? null : el.dataset.id }); state.panel = null; renderSheet(); break;
-    case 'estimate': S.update(tid, { estimate: S.get(tid).estimate === +el.dataset.v ? null : +el.dataset.v }); state.panel = null; renderSheet(); break;
-    case 'clear': {
-      const k = el.dataset.k;
-      S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : k === 'quad' ? { quad: null } : k === 'goal' ? { goalId: null } : { waitingOn: null });
-      state.panel = null; renderSheet(); break;
-    }
-    case 's-cancel': S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); break;
     case 't-play': { const id = el.closest('.task')?.dataset.id; if (F.running()?.taskId === id) { F.stop(); toast('Focus stopped'); } else { F.start(id); toast('Focus started. It counts down in the Timer tab.'); } renderMain(); break; }
-    case 's-focus': F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); break;
-    case 'assign': S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); break;
-    case 's-delete': $('#sheet').close(); deleteTask(tid); break;
-    case 'qa-cancel': S.remove(tid); $('#sheet').close(); break;
     case 'att-add': $('#att-input').click(); break;
     case 'att-open': openAttachment(el.dataset.id); break;
-    case 'att-del': { const id = el.dataset.id; S.update(id, { deleted: true }); renderSheet(); toast('Attachment removed', () => { S.update(id, { deleted: false }); if (state.openTask) renderSheet(); }); break; }
-    case 's-dup': { state.sel = tid; state.multi.clear(); $('#sheet').close(); duplicateTasks(); break; }
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
     case 'routines-toggle': prefs.routinesOpen = !prefs.routinesOpen; savePrefs(); renderMain(); break;
     case 'toast-extra': { const x = toastExtra; toastExtra = null; undoFn = null; $('#toast').classList.remove('show'); x && x.fn(); break; }
@@ -1922,21 +1685,16 @@ document.addEventListener('click', async e => {
     case 'aa': { const m = $('.n-aa'); if (m) { m.hidden = !m.hidden; $('.n-info') && ($('.n-info').hidden = true); } break; }
     case 'note-info': { const m = $('.n-info'); if (m) { m.hidden = !m.hidden; $('.n-aa') && ($('.n-aa').hidden = true); } break; }
     case 'note-focus': toggleNoteFocus(); break;
-    case 'md-check-notes': case 'md-check-pnotes': {
+    case 'md-check-pnotes': {
       e.stopPropagation();
-      const rec = act === 'md-check-pnotes' ? S.get(state.route.id) : S.get(state.openTask);
-      if (rec) { S.update(rec.id, { notes: N.toggleCheck(rec.notes, +el.dataset.line) }); if (act === 'md-check-notes') renderSheet(); }
+      const rec = S.get(state.route.id);
+      if (rec) S.update(rec.id, { notes: N.toggleCheck(rec.notes, +el.dataset.line) });
       break;
     }
     case 'md-check': { e.stopPropagation(); const n = S.get(state.route.id); S.update(n.id, { body: N.toggleCheck(n.body, +el.dataset.line) }); break; }
     case 'note-pin': { const n = S.get(state.route.id); S.update(n.id, { pinned: !n.pinned }); break; }
     case 'note-delete': { const id = state.route.id; state.openNoteId = null; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
     case 'open-task': openSheet(el.dataset.id); break;
-    case 'goto-note': $('#sheet').close(); go('#/note/' + el.dataset.id); break;
-    case 's-note': { const t = S.get(tid); $('#sheet').close(); newNote({ title: t.title, taskId: t.id, projectId: t.projectId, areaId: t.projectId ? null : t.areaId }); setTimeout(() => editNote(), 40); break; }
-    case 's-to-note': turnIntoNote(tid); break;
-    case 's-quad': { const v = +el.dataset.v; S.update(tid, { quad: S.get(tid).quad === v ? null : v, quadOrder: Date.now() }); state.panel = null; renderSheet(); break; }
-    case 's-goal': S.update(tid, { goalId: el.dataset.id || null }); state.panel = null; renderSheet(); break;
   }
 });
 
@@ -2592,38 +2350,7 @@ document.addEventListener('change', async e => {
   const el = e.target;
   if (runAction('change', el.dataset.act, el, e)) return;
   const tid = state.openTask;
-  if (el.dataset.f) {
-    const f = el.dataset.f;
-    if (f === 'title' || f === 'notes') { S.update(tid, { [f]: el.value }); if (f === 'title') pullTags(tid); }
-    else if (f === 'rep-every' || f === 'rep-unit' || f === 'rep-after') {
-      const t = S.get(tid), r = { every: 1, unit: 'week', ...(t.repeat || {}) };
-      if (f === 'rep-every') r.every = Math.max(1, Math.min(99, +el.value || 1));
-      if (f === 'rep-unit') { r.unit = el.value; delete r.dow; delete r.dom; if (r.unit === 'week') r.dow = D(isDated(t) ? t.when : T()).getDay(); if (r.unit === 'month') r.dom = D(isDated(t) ? t.when : T()).getDate(); }
-      if (f === 'rep-after') r.after = el.checked;
-      S.update(tid, { repeat: r, ...(isDated(t) ? {} : { when: T() }) }); renderSheet();
-    }
-    else if (f === 'when') { S.update(tid, { when: el.value || null }); state.panel = null; renderSheet(); }
-    else if (f === 'remind') { setReminder(tid, el.value); renderSheet(); }
-    else if (f === 'deadline') { S.update(tid, { deadline: el.value || null }); state.panel = null; renderSheet(); }
-    else if (f === 'headingId') S.update(tid, { headingId: el.value || null });
-    else if (f === 'list') {
-      const [kind, id] = el.value.split(':');
-      S.moveTask(tid, kind, id);
-      renderSheet();
-    } else if (f === 'estimate') {
-      const m = Math.round(+el.value); S.update(tid, { estimate: m > 0 ? Math.min(m, 1440) : null }); state.panel = null; renderSheet();
-    } else if (f === 'who' || f === 'since') {
-      const t = S.get(tid);
-      let v = { [f]: el.value };
-      if (f === 'who') {   // "@Mike" or "Mike" becomes that person, so they can be told
-        const email = Team.personNamed(el.value, waitPool(t));
-        v = email ? { who: Team.plainName(email), email } : { who: el.value.replace(/^@/, '').trim(), email: null };
-      }
-      S.update(tid, { waitingOn: { who: '', since: T(), ...t.waitingOn, ...v } });
-      if (f === 'who') { state.panel = null; renderSheet(); }
-    }
-    return;
-  }
+  if (el.dataset.f) { Sheet.fieldChanged(el); return; }
   if (el.dataset.field) {
     const id = state.route.id; const f = el.dataset.field;
     if (f === 'ptitle' || f === 'atitle') S.update(id, { title: el.value.trim() });
@@ -2743,6 +2470,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
 SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
+Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
 Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
   PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION });
 Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),

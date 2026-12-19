@@ -17,6 +17,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |
 | **Organize** | The panel that suggests tidy-ups; never changes anything without a yes. |
 | **Action** | What a button, form or switch does, named by its `data-act` and registered in `js/actions.js`. |
+| **Sheet** | The to-do details card (`#sheet` dialog), built in `js/sheet.js`; on phones a new to-do opens it as the compose card. |
 | **Card** | One box on the Settings screen (Calendars, Notifications, Backup…), built in `js/settings.js`. |
 | **Grip** | The ⋮⋮ handle on phone sidebar rows used to drag them. |
 | **Dirty** | A record changed on this device and not yet uploaded. |
