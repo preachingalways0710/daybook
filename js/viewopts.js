@@ -5,7 +5,7 @@ import { registerActions } from './actions.js';
 let C, openFor = null;
 // [key, label, default, needs feature]
 const OPTS = {
-  today: [['yearGoals', 'Year goals (flags)', true], ['weekGoals', 'This week’s goals (circles)', true], ['weekPrompt', '“Set up goals for this week” prompt', false],
+  today: [['dayGoals', 'Today’s goals from the journal', true, 'journal'], ['yearGoals', 'Year goals (flags)', true], ['weekGoals', 'This week’s goals (circles)', true], ['weekPrompt', '“Set up goals for this week” prompt', false],
     ['preview', 'Weekly preview button', false], ['tagBar', 'Tag filter chips', false], ['tagLabels', 'Tags on to-dos', true], ['project', 'Project name on to-dos', true],
     ['planned', 'Time planned', true, 'estimates'], ['appts', 'Appointments', true, 'todayEvents']],
   week: [['yearGoals', 'Year goals (flags)', true], ['weekGoals', 'This week’s goals (circles)', true], ['tagBar', 'Tag filter chips', false], ['tagLabels', 'Tags on to-dos', true], ['project', 'Project name on to-dos', true]],

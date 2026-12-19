@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.52.0';
+export const APP_VERSION = '1.53.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -664,9 +664,11 @@ function goalPins(list) {
   const ys = feat('todayGoals') && VO.on(list, 'yearGoals') ? Gl.pinRows() : [], ws = feat('goals') && VO.on(list, 'weekGoals') ? goalsNow() : [];
   const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
   const prev = Gl.previewDue() && VO.on(list, 'preview') ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
-  if (!ys.length && !ws.length && !prompt && !prev) return '';
+  const dg = list === 'today' && feat('journal') && VO.on(list, 'dayGoals') ? Jr.dayGoals() : null, ds = dg ? dg.goals : [];
+  if (!ys.length && !ws.length && !ds.length && !prompt && !prev) return '';
   const grp = (title, href, body) => `<div class="pins-g"><a class="pins-h" href="${href}">${title}</a>${body}</div>`;
-  return `<section class="pins" aria-label="Goals">${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
+  const day = ds.length ? grp('Goals for today', '#/entry/' + dg.id, ds.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-jact="goal" data-id="${dg.id}" data-i="${g.i}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.text)}</span></button>`).join('')) : '';
+  return `<section class="pins" aria-label="Goals">${day}${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
     ? grp('This week', '#/goals', ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('') + (prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : '')) : ''}</section>`;
 }
 async function editGoals() {
@@ -1050,7 +1052,8 @@ function switchMode(mode) {
   if (mode === state.mode && !matchMedia(PHONE_MQ).matches) return;
   state.mode = mode;
   if (mode !== 'timer' && mode !== 'calendar' && mode !== 'journal' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
-  go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'journal' ? (matchMedia(PHONE_MQ).matches ? '#/journal' : state.lastJournal) : mode === 'notes' ? state.lastNotes : state.lastTasks);
+  if (mode === 'journal') { Jr.openToday(); return; }   // the Journal opens on today's entry (daily template)
+  go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
 function autoGrow(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight) el.style.height = el.scrollHeight + 'px'; else { el.style.height = ''; requestAnimationFrame(() => { if (el.isConnected && el.scrollHeight) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }); } }
@@ -2512,7 +2515,8 @@ Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n =
 // A reload in the same session keeps the current view.
 takeOpenHash();
 const fromAlert = /^#\/project\/[^/]+\/./.test(location.hash);
-if (!fromAlert && !location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
+if (Jr.WIN) document.documentElement.classList.add('win');
+if (!Jr.WIN && !fromAlert && !location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
 sessionStorage.setItem('daybook-session', '1');
 // Coming back to the app after 30+ minutes away also returns to Today (the home-screen app often resumes instead of relaunching).
 let hiddenAt = 0;

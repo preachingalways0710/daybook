@@ -1867,3 +1867,7 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 /* the drop line stays visible above the row being dragged */
 .area-drop-above::before, .area-drop-below::before { z-index: 10; height: 4px; }
 .nav-area-row.lifting { opacity: .85; }
+/* An entry in its own window (?win=1): just the page, nothing around it */
+.win .sidebar, .win .jr-back, .win .jr-plus, .win #updateBanner { display: none !important; }
+.win .main { display: block !important; }
+.win .jr-phone .jr-edbar-date { display: inline-block; margin-right: auto; padding-left: 2px; }

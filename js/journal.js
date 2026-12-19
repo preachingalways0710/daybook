@@ -16,6 +16,7 @@ let C = null;   // context from app.js: esc, linkify, I, toast, go, ask, fileBlo
 export const ROUTES = ['journal', 'entry'];
 export const ICON = '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-journal,#2d9cdb)" stroke-width="2" stroke-linejoin="round"><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18M9.5 8h6M9.5 11.5h6"/></svg>';
 const J = {
+  win: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M14 3h7v7M21 3l-8 8"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
   cal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   media: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/></svg>',
@@ -64,7 +65,9 @@ function stats() {
 
 // ---------- module state ----------
 const ui = { q: '', otd: null, tab: 'list', sel: null };
-const wide = () => !matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
+// ?win=1: this entry in its own small window (double-click a day on the Mac), to write beside another app.
+export const WIN = new URLSearchParams(location.search).has('win');
+const wide = () => !WIN && !matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
 const TABS = [['info', 'Journal', J.book], ['list', 'List'], ['calendar', 'Calendar'], ['media', 'Media'], ['map', 'Map']];
 
 // ---------- sidebar (Mac): like Day One's ----------
@@ -234,6 +237,7 @@ function editorView(id) {
       <button type="button" class="ntb jr-star-btn${e.starred ? ' on' : ''}" data-jact="star" aria-label="${e.starred ? 'Remove star' : 'Star this entry'}" title="${e.starred ? 'Starred' : 'Star'}">${J.star(e.starred)}</button>
       <label class="ntb" title="Add photos" aria-label="Add photos">${J.media}<input type="file" accept="image/*" multiple data-entry-photo data-note-photo hidden></label>
       <button type="button" class="ntb" data-jact="del" aria-label="Delete entry" title="Delete entry">${C.I.trash}</button>
+      ${wide() ? `<button type="button" class="ntb" data-jact="window" aria-label="Open in its own window" title="Open in its own window (or double-click the day)">${J.win}</button>` : ''}
       <button type="button" class="ntb jr-plus" data-jact="new" aria-label="New entry" title="New entry (N)">${C.I.plus}</button>
     </div>
     <div class="jr-page">
@@ -295,7 +299,7 @@ async function fetchWeather(id, lat, lng) {
   } catch {}
 }
 
-let ed = null, edId = null, focusNew = null, blank = null;
+let ed = null, edId = null, focusNew = null, blank = null, seen = null;
 const squash = s => String(s || '').replace(/[\s\-\[\]#*]/g, '');
 export function mount() {
   hydrate();
@@ -311,12 +315,15 @@ export function mount() {
     ctx: { esc: C.esc, linkify: C.linkify },
     onChange: ({ title, body }) => {
       const e = S.get(id); if (!e) return;
+      seen = title + '\u0000' + body;
       if (e.title !== title || e.body !== body) S.update(id, { title, body });
       const w = $('.jr-words'); if (w) w.textContent = wordsOf(S.get(id)) + ' words';
     },
     onImages: files => addPhotos(id, files),
   });
   edId = id;
+  { const e = S.get(id); seen = e ? e.title + '\u0000' + e.body : null; }
+  if (WIN) { const e = S.get(id); if (e) document.title = longDate(e.date); }
   if (focusNew === id) {
     focusNew = null;
     root.focus();
@@ -324,17 +331,52 @@ export function mount() {
   }
 }
 
-export function newEntry(date = S.today()) {
-  const t = template(), fill = s => s.replace(/\{date\}/g, longDate(date));
-  const e = S.create('entry', { date, time: date === S.today() ? nowTime() : '12:00', title: t ? fill(t.title) : '', body: t ? fill(t.body) : '' });
+export function newEntry(date = S.today(), { replace = false } = {}) {
+  let t = template();
+  if (t && squash(t.title + t.body) === squash(OLD_STARTER)) t = S.update(t.id, { body: STARTER });   // the first starter, never edited: use the new one
+  const fill = s => s.replace(/\{date\}/g, longDate(date));
+  const e = S.create('entry', { date, time: date === S.today() ? nowTime() : '12:00', title: t ? fill(t.title) : '', body: fill(t ? t.body : STARTER) });
   if (date === S.today() && locOn()) locate(e.id, true);
   focusNew = e.id; blank = { id: e.id, text: squash(e.title + e.body) };
-  C.go('#/entry/' + e.id);
+  if (replace) location.replace('#/entry/' + e.id); else C.go('#/entry/' + e.id);
   return e;
+}
+// Opening the Journal lands on today's entry, started from the daily template if there isn't one yet.
+export function openToday() {
+  const e = entries().find(x => x.date === S.today());
+  if (e) C.go('#/entry/' + e.id); else newEntry();
+}
+// Its own small window, like Day One's "open in new window" (double-click a day).
+export function openWindow(id) {
+  const w = window.open(location.pathname + '?win=1#/entry/' + id, 'daybook-entry-' + id, 'popup=yes,width=440,height=860');
+  if (!w) C.toast('Your browser blocked the window. Allow pop-ups for Daybook.');
+}
+
+// ---------- goals for the day: checkbox lines under a "goals" heading in today's entry, shown on Today ----------
+const GOAL_H = /goal|meta|to do today|things to do today/i;
+export function dayGoals(date = S.today()) {
+  const e = entries().find(x => x.date === date); if (!e) return null;
+  const lines = e.body.split('\n'), out = [];
+  let inGoals = false;
+  lines.forEach((l, i) => {
+    const h = l.match(/^#{1,6}\s+(.*)$/) || l.match(/^\*\*(.+)\*\*\s*$/);
+    if (h) { inGoals = GOAL_H.test(h[1]); return; }
+    const m = inGoals && l.match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/);
+    if (m && m[2].trim()) out.push({ i, text: m[2].trim(), done: m[1] !== ' ' });
+  });
+  return { id: e.id, goals: out };
+}
+function toggleGoal(id, i) {
+  const e = S.get(id); if (!e) return;
+  const lines = e.body.split('\n'); if (!lines[i]) return;
+  lines[i] = lines[i].replace(/\[( |x|X)\]/, (_, c) => c === ' ' ? '[x]' : '[ ]');
+  S.update(id, { body: lines.join('\n') });
 }
 
 // ---------- daily template ----------
-const STARTER = '## 5 things to do today\n- [ ] \n- [ ] \n- [ ] \n- [ ] \n- [ ] \n\n## This week\n- [ ] \n\n## Notes\n';
+const OLD_STARTER = '## 5 things to do today\n- [ ] \n- [ ] \n- [ ] \n- [ ] \n- [ ] \n\n## This week\n- [ ] \n\n## Notes\n';
+// Mike's Day One daily template: every new entry starts with it, no asking.
+const STARTER = '## What did I do yesterday?\n- \n\n## Passage\n\n\n## Reflection\n- \n\n## 5 goals for the day\n- [ ] \n- [ ] \n- [ ] \n- [ ] \n- [ ] \n\n## General thoughts\n';
 export const template = () => S.list('entry', e => e.template)[0] || null;
 
 // ---------- location (like Day One: where you were when you wrote it) ----------
@@ -539,6 +581,8 @@ export function initJournal(ctx) {
       case 'otd-prev': case 'otd-next': { const y = S.today().slice(0, 4), d = S.addDays(y + '-' + (ui.otd || S.today().slice(5)), b.dataset.jact === 'otd-prev' ? -1 : 1); ui.otd = d.slice(5); C.render(); break; }
       case 'otd-today': ui.otd = null; C.render(); break;
       case 'todos': makeTodos(edId); break;
+      case 'window': if (edId) openWindow(edId); break;
+      case 'goal': toggleGoal(id, +b.dataset.i); break;
       case 'here': if (edId) locate(edId, false); break;
       case 'star': { const e = S.get(edId); if (e) S.update(e.id, { starred: !e.starred }); break; }
       case 'photo-open': C.openAttachment(id); break;
@@ -570,6 +614,21 @@ export function initJournal(ctx) {
     const l = $('#jr-list'); if (l) { const tmp = document.createElement('div'); tmp.innerHTML = listView(ui.tab === 'starred'); l.replaceWith(tmp.querySelector('#jr-list')); hydrate(); }
   });
   window.addEventListener('hashchange', () => leave(false));
+  // Double-click a day (list row or calendar) on the Mac: that entry in its own resizable window.
+  document.addEventListener('dblclick', ev => {
+    if (!wide()) return;
+    const row = ev.target.closest('.jr-row[href^="#/entry/"]'), day = ev.target.closest('[data-jday]');
+    const id = row ? row.getAttribute('href').slice(8) : day ? entries().filter(e => e.date === day.dataset.jday).pop()?.id : null;
+    if (id) { ev.preventDefault(); getSelection()?.removeAllRanges(); openWindow(id); }
+  });
+  // The same entry changed in another window (or a goal was checked on Today) while you type here: show it.
+  S.subscribe(() => {
+    if (!edId || !ed) return;
+    const e = S.get(edId), root = document.querySelector(`[data-entry-ed="${edId}"]`);
+    if (!e || !root || e.title + '\u0000' + e.body === seen) return;
+    seen = e.title + '\u0000' + e.body;
+    if (root.contains(document.activeElement)) { root.innerHTML = E.editorHTML(e, { esc: C.esc, linkify: C.linkify }); E.normalize(root); }
+  });
   // N writes a new entry while you are in the Journal.
   window.addEventListener('keydown', ev => {
     if (!C.isJournal() || ev.metaKey || ev.ctrlKey || ev.altKey) return;
