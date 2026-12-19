@@ -249,7 +249,9 @@ Return {"todos":[{"title":"","notes":"","when":"today|tomorrow|someday|YYYY-MM-D
 }
 function rambleAdd() {
   const keep = (ramble.items || []).filter(t => t.keep && t.title.trim());
-  const made = keep.map(t => S.create('task', { title: t.title.trim(), notes: t.notes, when: t.when, deadline: t.deadline, projectId: t.projectId,
+  // New to-dos go to the top, in the order they were said.
+  const top = S.topOrder() - keep.length;
+  const made = keep.map((t, i) => S.create('task', { order: top + i, title: t.title.trim(), notes: t.notes, when: t.when, deadline: t.deadline, projectId: t.projectId,
     tagIds: t.tags.map(n => S.tagByName(n)?.id).filter(Boolean) }));
   ramble.open = false; ramble.items = null; ramble.text = '';
   C.toast(`Added ${made.length} to-do${made.length === 1 ? '' : 's'}`, () => made.forEach(t => S.remove(t.id)));

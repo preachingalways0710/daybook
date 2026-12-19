@@ -445,7 +445,7 @@ async function makeTodos(id) {
     if (secDest.has(i)) dest = secDest.get(i);
     if (!picked.has(i)) return;
     const when = dest === 'today' ? S.today() : dest === 'tomorrow' ? S.addDays(S.today(), 1) : null;
-    S.create('task', { title: l.text, when, captured: true });
+    S.create('task', { title: l.text, when, captured: true, order: S.topOrder() });
     made.add(l.text); n++;
   });
   if (n) { S.update(id, { madeTodos: [...made].slice(-200) }); C.toast(`Added ${n} to-do${n === 1 ? '' : 's'}`); }

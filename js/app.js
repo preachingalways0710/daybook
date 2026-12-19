@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.55.0';
+export const APP_VERSION = '1.55.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1855,7 +1855,7 @@ function moveSel(dir) {
 }
 function isPhone() { return matchMedia(PHONE_MQ).matches; }
 // New to-dos go to the top of their list (Inbox included), not the bottom.
-const topOrder = () => S.list('task', t => t.status === 'open').reduce((m, t) => Math.min(m, t.order || 0), Date.now()) - 1000;
+const topOrder = S.topOrder;
 function newTodo(extra = {}) {
   state.compose = isPhone();
   const v = viewData(state.route);
