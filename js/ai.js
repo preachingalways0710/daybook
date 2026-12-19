@@ -69,7 +69,7 @@ export function ramblePanel() {
   const head = `<div class="org-head"><span class="muted small">Ramble · AI</span><button class="icon-btn" data-act="ai-ramble" aria-label="Close Ramble">${C.I.x}</button></div>`;
   if (!ramble.items) return `<section class="org card ai-card">${head}
     <p class="org-q">${canRecord() ? 'Tap Record and talk, or type,' : 'Type or dictate'} everything on your mind, in English or Portuguese. You’ll see the to-dos before anything is added.</p>
-    ${rec.on ? `<div class="ai-rec" role="status"><span class="ai-rec-dot"></span><b data-ai-rec-time>${fmtSecs(rec.secs)}</b> Listening… <button class="btn-small primary" data-act="ai-rec-stop">Stop</button><button class="btn-small ghost" data-act="ai-rec-cancel">Cancel</button></div>`
+    ${rec.on && !rec.hold ? `<div class="ai-rec" role="status"><span class="ai-rec-dot"></span><b data-ai-rec-time>${fmtSecs(rec.secs)}</b> Listening… <button class="btn-small primary" data-act="ai-rec-stop">Stop</button><button class="btn-small ghost" data-act="ai-rec-cancel">Cancel</button></div>`
       : canRecord() ? `<div class="row"><button class="btn ai-rec-btn" data-act="ai-rec"${busy ? ' disabled' : ''}>${MIC} ${busy === 'listen' ? 'Writing it down…' : 'Record'}</button></div>` : ''}
     <textarea class="ai-text" data-ai-ramble rows="6" placeholder="Need to call Pedro about Sunday, buy diesel, prayer letter due Friday…">${e(ramble.text)}</textarea>
     <div class="row"><button class="btn-small primary" data-act="ai-ramble-go"${busy || rec.on ? ' disabled' : ''}>${busy === 'ramble' ? 'Thinking…' : 'Make to-dos'}</button></div>
@@ -83,14 +83,19 @@ export function ramblePanel() {
 // ---------- Record (Ramble) ----------
 const MIC = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="vertical-align:-3px"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const MAX_SECS = 15 * 60;
-const rec = { on: false, secs: 0, mr: null, stream: null, chunks: [], timer: null, cancel: false };
+const rec = { on: false, secs: 0, mr: null, stream: null, chunks: [], timer: null, cancel: false, hold: false };
 const canRecord = () => !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder) && st?.provider !== 'claude';
 const fmtSecs = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
-async function recStart() {
+async function recStart(hold = false) {
   err = '';
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-  catch { err = 'Daybook can’t use the microphone. On iPhone: Settings › Safari › Microphone › Allow (or tap aA › Website Settings).'; C.render(); return; }
+  catch {
+    err = 'Daybook can’t use the microphone. On iPhone: Settings › Safari › Microphone › Allow (or tap aA › Website Settings).';
+    if (hold) { holdUI(null); C.toast(err); } else C.render();
+    return false;
+  }
+  rec.hold = hold;
   const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(t => MediaRecorder.isTypeSupported?.(t));
   const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
   Object.assign(rec, { on: true, secs: 0, mr, stream, chunks: [], cancel: false });
@@ -99,10 +104,11 @@ async function recStart() {
   mr.start(1000);
   rec.timer = setInterval(() => {
     rec.secs++;
-    const t = document.querySelector('[data-ai-rec-time]'); if (t) t.textContent = fmtSecs(rec.secs);
+    document.querySelectorAll('[data-ai-rec-time]').forEach(t => { t.textContent = fmtSecs(rec.secs); });
     if (rec.secs >= MAX_SECS) recStop();
   }, 1000);
-  C.render();
+  if (!hold) C.render();
+  return true;
 }
 function recStop(cancel = false) {
   if (!rec.on) return;
@@ -110,12 +116,15 @@ function recStop(cancel = false) {
   clearInterval(rec.timer);
   try { rec.mr.state !== 'inactive' && rec.mr.stop(); } catch { recDone(null); }
   rec.stream?.getTracks().forEach(t => t.stop());
+  if (rec.hold) holdUI(null);
 }
 async function recDone(blob) {
-  const cancel = rec.cancel;
-  Object.assign(rec, { on: false, mr: null, stream: null, chunks: [], timer: null });
+  const cancel = rec.cancel, hold = rec.hold;
+  Object.assign(rec, { on: false, mr: null, stream: null, chunks: [], timer: null, hold: false });
   if (cancel || !blob || !blob.size) { C.render(); return; }
-  if (rec.secs < 1) { err = 'That was too short. Hold on a moment longer.'; C.render(); return; }
+  if (rec.secs < 1) { if (hold) C.toast('Hold the + a little longer to Ramble'); else { err = 'That was too short. Hold on a moment longer.'; C.render(); } return; }
+  // Hold-to-Ramble from the + button: show the result in the Inbox's Ramble panel.
+  if (hold) { ramble.open = true; ramble.items = null; err = ''; if (!/^#\/inbox\b/.test(location.hash)) C.go('#/inbox'); }
   busy = 'listen'; C.render();
   try {
     const { text } = await Y.aiAudio(blob);
@@ -125,6 +134,74 @@ async function recDone(blob) {
     C.render();
     await rambleGo();
   } catch (x) { busy = ''; err = x.message; C.render(); }
+}
+
+// ---------- Hold + to Ramble (like a WhatsApp voice message) ----------
+// Tap + : new to-do, as always. Hold + : record. Let go to send, slide left to cancel,
+// slide up to lock (then Send / Cancel buttons, hands free). Dragging + without holding
+// still places a to-do in the list (magic plus, js/polish.js), which yields while recording.
+const HOLD_MS = 380;
+let hold = null;   // { id, x, y, timer, rec: bool, locked: bool }
+export function initHoldToRamble() {
+  document.addEventListener('pointerdown', e => {
+    const fab = e.target.closest?.('#main .fab');
+    if (!fab || e.button > 0 || rec.on || busy || !ready() || !canRecord()) return;
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, rec: false, locked: false };
+    hold.timer = setTimeout(async () => {
+      if (!hold) return;
+      hold.rec = true;
+      document.body.classList.add('ai-holding');
+      swallowClick();
+      navigator.vibrate?.(15);
+      holdUI('hold');
+      const ok = await recStart(true);
+      if (!ok) { hold = null; document.body.classList.remove('ai-holding'); return; }
+      // Let go while the microphone prompt was up: keep recording, hands free.
+      if (!hold) { holdUI('locked'); }
+    }, HOLD_MS);
+  });
+  document.addEventListener('pointermove', e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
+    if (!hold.rec) { if (Math.hypot(dx, dy) > 10) { clearTimeout(hold.timer); hold = null; } return; }   // a drag: magic plus
+    e.preventDefault();
+    if (hold.locked) return;
+    const bar = document.querySelector('.ai-hold'); if (bar) bar.style.setProperty('--dx', Math.min(0, dx) + 'px');
+    if (dx < -110) { hold = null; recStop(true); C.toast('Recording canceled'); endHold(); }
+    else if (dy < -70) { hold.locked = true; holdUI('locked'); navigator.vibrate?.(10); }
+  }, { passive: false });
+  const up = e => {
+    if (!hold || e.pointerId !== hold.id) return;
+    const h = hold; hold = null;
+    clearTimeout(h.timer);
+    if (!h.rec) return;   // a tap: the click adds a to-do as usual
+    endHold();
+    if (h.locked) return;
+    if (e.type === 'pointercancel') { holdUI('locked'); return; }   // iOS took the touch: keep recording, show buttons
+    if (rec.on) recStop(); else holdUI('locked');
+  };
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
+  document.addEventListener('contextmenu', e => { if (e.target.closest?.('#main .fab') && ready()) e.preventDefault(); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-hold]'); if (!b) return;
+    if (b.dataset.hold === 'send') recStop(); else { recStop(true); C.toast('Recording canceled'); }
+  });
+}
+function endHold() { setTimeout(() => document.body.classList.remove('ai-holding'), 60); }
+function swallowClick() {
+  const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+  document.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener('click', stop, true), 1500);
+}
+function holdUI(mode) {
+  let bar = document.querySelector('.ai-hold');
+  if (!mode) { bar?.remove(); return; }
+  if (!bar) { bar = document.createElement('div'); bar.className = 'ai-hold'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
+  bar.dataset.mode = mode;
+  bar.innerHTML = mode === 'hold'
+    ? `<span class="ai-rec-dot"></span><b data-ai-rec-time>${fmtSecs(rec.secs)}</b><span class="ai-hold-hint">‹ Slide to cancel</span><span class="ai-hold-lock" aria-hidden="true">⌃<br><small>Lock</small></span>`
+    : `<span class="ai-rec-dot"></span><b data-ai-rec-time>${fmtSecs(rec.secs)}</b><span class="ai-hold-hint">Ramble · listening</span><button class="btn-small ghost" data-hold="cancel">Cancel</button><button class="btn-small primary" data-hold="send">Send</button>`;
 }
 
 function whenLabel(w) {

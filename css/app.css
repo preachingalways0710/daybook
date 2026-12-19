@@ -1875,3 +1875,12 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .ai-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red, #e5484d); animation: ai-pulse 1.2s ease-in-out infinite; }
 @keyframes ai-pulse { 50% { opacity: .3; } }
 .ai-rec-btn { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+/* Hold + to Ramble (js/ai.js) */
+.fab { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); box-shadow: 0 8px 24px rgba(229,72,77,.4); }
+.ai-hold { position: fixed; z-index: 70; left: 12px; right: 12px; bottom: calc(92px + var(--safe-bottom, 0px)); max-width: 520px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 16px; background: var(--card, #fff); color: var(--ink); box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: var(--fs-md, 16px); }
+.ai-hold b { font-variant-numeric: tabular-nums; }
+.ai-hold-hint { flex: 1; color: var(--ink3, #888); transform: translateX(var(--dx, 0)); transition: transform .05s; }
+.ai-hold-lock { text-align: center; line-height: 1; color: var(--ink3, #888); font-size: 18px; }
+.ai-hold-lock small { font-size: 10px; }
+:root[data-theme="dark"] .ai-hold { box-shadow: 0 10px 30px rgba(0,0,0,.5); }
