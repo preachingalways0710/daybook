@@ -620,7 +620,7 @@ function toggleCheck(id, day = null) {
 }
 function addStep(goalId, title, w) {
   const when = w === 'today' ? S.today() : w === 'tomorrow' ? S.addDays(S.today(), 1) : null;
-  S.create('task', { title, goalId, when });
+  S.create('task', { title, goalId, when, order: S.topOrder() });
   C.toast(when ? `Added to ${w === 'today' ? 'Today' : 'Tomorrow'}` : 'Added to Inbox');
 }
 function setBig(week, i, patch) {

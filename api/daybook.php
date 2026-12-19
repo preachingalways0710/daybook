@@ -56,10 +56,16 @@ function write(PDO $db, array $u, array $rec): void {
   if ($res['skipped']) throw new RuntimeException('Daybook did not accept that change (no access to that project?)');
 }
 
+// New to-dos go to the top of whatever list they land in (Mike, Dec 19), like the app's topOrder().
+function top_order(PDO $db, array $u, int $t): int {
+  $min = $t;
+  foreach (load($db, $u, ['task']) as $r) if (($r['status'] ?? 'open') === 'open' && isset($r['order']) && is_numeric($r['order'])) $min = min($min, (int)floor((float)$r['order']));
+  return $min - 1000;
+}
 function create_rec(PDO $db, array $u, string $type, array $fields): array {
   $t = now_ms();
   $rec = array_merge(DEFAULTS[$type], $fields, ['id' => uuid4(), 'type' => $type, 'createdAt' => $t, 'updatedAt' => $t, 'deviceId' => DEVICE, 'deleted' => false]);
-  if (!$rec['order']) $rec['order'] = $t;
+  if (!$rec['order']) $rec['order'] = $type === 'task' ? top_order($db, $u, $t) : $t;
   $rec['clock'] = (object)array_fill_keys(array_keys(DEFAULTS[$type]), $t);
   write($db, $u, $rec);
   return $rec;

@@ -264,7 +264,7 @@ function reschedule(kind, id, day, quiet) {
   }
 }
 function addOn(day) {
-  const t = S.create('task', { when: day });
+  const t = S.create('task', { when: day, order: S.topOrder() });
   ctx.openSheet(t.id);
 }
 function open(kind, id) {

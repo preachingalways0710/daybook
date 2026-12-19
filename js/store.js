@@ -376,6 +376,8 @@ export function iso(d) {
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
+// An order that puts a new to-do above every open one (new to-dos go to the top).
+export const topOrder = () => list('task', t => t.status === 'open').reduce((m, t) => Math.min(m, t.order || 0), Date.now()) - 1000;
 export function today() { return iso(new Date()); }
 export function addDays(isoStr, n) { const d = new Date(isoStr + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 
