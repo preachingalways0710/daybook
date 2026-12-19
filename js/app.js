@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.50.0';
+export const APP_VERSION = '1.51.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -59,6 +59,7 @@ const I = {
   calPlain: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M7.5 14h.01M12 14h.01M16.5 14h.01M7.5 17.5h.01M12 17.5h.01" stroke-width="2.4" stroke-linecap="round"/></svg>',
   chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20l1.2-4.2A8.5 8.5 0 1 1 20.5 11.5Z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
+  pushpin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>',
   at: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
   person: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>',
@@ -370,6 +371,9 @@ function renderSidebar() {
   h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
+  // pinned projects: also listed up here, while they stay in their area below
+  for (const p of projects.filter(p => p.pinned).sort((a, b) => (a.pinnedAt || 0) - (b.pinnedAt || 0)))
+    h += navItem('project/' + p.id, p.title || 'New Project', pie(p), projCount(p)).replace('<a class="nav-item', '<a class="nav-item nav-pinned').replace(/(<span class="lbl">[^<]*<\/span>)/, `$1<span class="pin-mark" title="Pinned">${I.pushpin}</span>`);
   if (show('logbook')) h += '<div class="gap"></div>' + navItem('logbook', 'Logbook', I.logbook);
   const unseen = unseenMap();
   const projItem = p => navItem('project/' + p.id, p.title || 'New Project', `<span class="pie-btn" data-act="close-project" data-id="${p.id}" title="Complete, cancel or archive">${pie(p)}</span>`, projCount(p)).replace('<a class="nav-item', `<a draggable="true" data-proj="${p.id}" data-area="${p.areaId && S.get(p.areaId) ? p.areaId : ''}" class="nav-item`).replace(/<\/a>$/, `${GRIP}</a>`).replace(/(<span class="lbl">[^<]*<\/span>)/, unseen[p.id] ? `$1<span class="unseen" title="${unseen[p.id]} new from others">${unseen[p.id]}</span>` : '$1');
@@ -1521,12 +1525,13 @@ async function projectMenu() {
   const p = S.get(state.route.id);
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
     { value: 'heading', label: 'Add heading' }, { value: 'note', label: 'New note in this project' }, { value: 'deadline', label: p.deadline ? 'Change deadline' : 'Add deadline' },
-    { value: 'area', label: 'Move to area' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, ...(feat('routines') ? [{ value: 'routine', label: p.routine ? 'Stop treating as a routine' : 'Treat as a routine (folds on Today)' }] : []), { value: 'duplicate', label: 'Duplicate project' }, { value: 'print', label: 'Print or share as a checklist' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
+    { value: 'area', label: 'Move to area' }, { value: 'pin', label: p.pinned ? 'Unpin from the top' : 'Pin to the top' }, { value: 'share', label: 'Share…' }, ...(Team.shared(p.id) ? [{ value: 'activity', label: 'Activity' }] : []), { value: 'color', label: 'Change color' }, ...(feat('routines') ? [{ value: 'routine', label: p.routine ? 'Stop treating as a routine' : 'Treat as a routine (folds on Today)' }] : []), { value: 'duplicate', label: 'Duplicate project' }, { value: 'print', label: 'Print or share as a checklist' }, { value: 'close', label: 'Complete, cancel or archive…' }, { value: 'delete', label: 'Delete project' }] }] });
   if (!r) return;
   if (r.value === 'heading') { const hd = S.create('heading', { title: '', projectId: p.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); }
   if (r.value === 'deadline') { const d = await ask({ title: 'Deadline', fields: [{ type: 'date', name: 'd', value: p.deadline }], ok: 'Save', extra: p.deadline ? '<p class="muted">Clear the date to remove it.</p>' : '' }); if (d) S.update(p.id, { deadline: d.d || null }); }
   if (r.value === 'area') { const a = await ask({ title: 'Move to area', fields: [{ type: 'choice', stack: true, options: [{ value: 'none', label: 'No area' }, ...S.list('area').map(a => ({ value: a.id, label: a.title || 'New Area', primary: a.id === p.areaId }))] }] }); if (a) S.update(p.id, { areaId: a.value === 'none' ? null : a.value }); }
   if (r.value === 'note') newNote({ projectId: p.id, areaId: null });
+  if (r.value === 'pin') togglePin(p);
   if (r.value === 'duplicate') duplicateProject(p);
   if (r.value === 'routine') { S.update(p.id, { routine: !p.routine }); toast(p.routine ? 'No longer a routine' : 'Routine: on Today its to-dos fold into one line'); }
   if (r.value === 'print') printChecklist(p);
@@ -2208,10 +2213,17 @@ function duplicateProject(p) {
   setTimeout(() => { const i = $('[data-field="ptitle"]'); if (i) { i.focus(); i.select(); } }, 60);
 }
 
+// Pinned projects also show in the top list of the sidebar (under Goals); they stay in their area.
+function togglePin(p) {
+  const pin = !p.pinned;
+  S.update(p.id, pin ? { pinned: true, pinnedAt: Date.now() } : { pinned: false });
+  toast(pin ? `Pinned “${p.title || 'New Project'}” to the top` : 'Unpinned');
+}
 async function sidebarProjectMenu(p) {
   const r = await ask({ title: p.title || 'New Project', fields: [{ type: 'choice', stack: true, options: [
-    { value: 'area', label: 'Move to area…', primary: true }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
+    { value: 'area', label: 'Move to area…', primary: true }, { value: 'pin', label: p.pinned ? 'Unpin from the top' : 'Pin to the top' }, { value: 'duplicate', label: 'Duplicate project' }, { value: 'share', label: 'Share…' }, { value: 'close', label: 'Complete, cancel or archive…' }] }] });
   if (!r) return;
+  if (r.value === 'pin') togglePin(p);
   if (r.value === 'duplicate') duplicateProject(p);
   if (r.value === 'print') printChecklist(p);
   if (r.value === 'share') shareProject(p);

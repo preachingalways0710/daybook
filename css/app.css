@@ -1853,3 +1853,12 @@ input.gl-line { border-bottom: 1px solid var(--line); }
   .v-head .vo-btn { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; }
 }
 @media (max-width: 380px) { .v-head { gap: 6px; } .v-head h1 { font-size: 24px; } .v-head .org-btn { padding: 6px 7px; font-size: 13px; } }
+/* while an area is moved, its projects (which move with it) are dimmed */
+.area-lifting { opacity: .35; }
+.area-drop-above::before, .area-drop-below::before { box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 25%, transparent); }
+/* pinned projects in the top list */
+.nav-pinned .pin-mark { display: inline-grid; place-items: center; margin-left: 6px; color: var(--ink3); }
+.nav-pinned .pin-mark svg { width: 13px; height: 13px; }
+/* the drop line stays visible above the row being dragged */
+.area-drop-above::before, .area-drop-below::before { z-index: 10; height: 4px; }
+.nav-area-row.lifting { opacity: .85; }
