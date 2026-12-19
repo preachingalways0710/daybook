@@ -245,6 +245,13 @@ export function canRedo() { return redoStack.length > 0; }
 export function undo() { const s = undoStack.pop(); if (!s) return false; step = null; redoStack.push(replay(s)); return true; }
 export function redo() { const s = redoStack.pop(); if (!s) return false; step = null; undoStack.push(replay(s)); return true; }
 
+// Where a to-do lives: in one project, or one area, or neither (Inbox / loose), never two at once.
+// Any move takes it out of its heading. Returns the patch; moveTask applies it.
+export function taskHome(kind, id) {
+  return { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null };
+}
+export function moveTask(taskId, kind, id) { update(taskId, taskHome(kind, id)); }
+
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
 
 export function list(type, filter) {
