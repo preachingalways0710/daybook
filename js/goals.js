@@ -190,6 +190,20 @@ export function todayStrip() {
   return `<section class="group gt"><h2 class="g-head"><a href="#/goals">${gy} Goals</a>${yearBar}</h2>${list.map(row).join('')}${more > 0 ? `<a class="gt-more" href="#/goals">${more} more</a>` : ''}</section>`;
 }
 
+// One quiet line per open year goal, for the pinned goals at the top of Today / Next 7 Days.
+export function pinRows() {
+  const t0 = S.today(), y = +t0.slice(0, 4);
+  let gy = y, gs = yearGoals(y).filter(g => g.status === 'open' || !g.status);
+  if (!gs.length && new Date().getMonth() === 11) { gy = y + 1; gs = yearGoals(gy).filter(g => g.status === 'open' || !g.status); }
+  const q = qOf(t0), focus = gs.filter(g => +g.q === q && gy === y);
+  return [...focus, ...gs.filter(g => !focus.includes(g))].slice(0, 5).map(g => {
+    const [p] = progress(g), st = pace(g)[1], m = nextMilestone(g), late = m && m.date <= t0;
+    const meta = st === 'behind' || st === 'late' ? `<span class="pin-warn">${PACE[st]}</span>` : late ? `<span class="pin-warn">${C.esc(m.title)}</span>` : p ? `${Math.round(p * 100)}%` : g.due ? `by ${fmt(g.due)}` : '';
+    const hb = g.gtype === 'habit' ? `<button class="gl-hcheck small${doneToday(g) ? ' on' : ''}" data-gact="check" data-id="${g.id}" aria-label="Done today">${G.check}</button>` : '';
+    return `<div class="pin pin-y"><a class="pin-main" href="#/goals/g:${g.id}"><span class="pin-t">${C.esc(g.title || 'Goal')}</span>${meta ? `<span class="pin-m">${meta}</span>` : ''}</a>${hb}</div>`;
+  });
+}
+
 // ---------- views ----------
 export function view(r) {
   const id = r.id || '';
@@ -209,7 +223,7 @@ function overview() {
   const live = gs.filter(g => g.status !== 'done' && g.status !== 'dropped');
   let h = `${back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Goals</h1>
     <span class="gl-year"><button class="icon-btn" data-gact="year" data-v="${y - 1}" aria-label="${y - 1}">${G.prev}</button><b>${y}</b><button class="icon-btn" data-gact="year" data-v="${y + 1}" aria-label="${y + 1}">${G.next}</button></span>
-    <button class="btn-small" data-gact="new">+ New Goal</button></header>`;
+    <button class="btn-small" data-gact="new">+ New Goal</button></header>` + thisWeek(y);
   if (!gs.length && !BY()) return h + `<div class="gl-intro"><p><b>Set your goals for ${y}.</b> Give each one a deadline and a few milestones. They show on Today and in Calendar, so you always know where you stand.</p>
       <button class="btn primary" data-gact="new">Add your first goal</button></div>`;
   if (!gs.length) {
@@ -232,6 +246,13 @@ function overview() {
     h += `<section class="gl-group"><h2 class="g-head">${title}</h2>${warn ? `<p class="gl-warn">${warn}</p>` : ''}${list.length ? list.map(goalRow).join('') : `<p class="muted small gl-none">No goals in focus this quarter yet.${BY() ? ' Pick a few in the Quarterly Preview.' : ''}</p>`}</section>`;
   }
   return h;
+}
+
+// This week's goals (up to 3), set here and pinned on Today.
+function thisWeek(y) {
+  if (!C.feat('goals') || y !== +S.today().slice(0, 4) && new Date().getMonth() !== 11) return '';
+  const ws = weekGoals(mondayOf(S.today()));
+  return `<section class="gl-week"><h2 class="g-head">This week<button class="btn-small" data-act="goals-edit">${ws.length ? 'Edit' : 'Set goals'}</button></h2>${ws.length ? ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${C.I.check}</span><span class="pin-t">${C.esc(g.title)}</span></button>`).join('') : '<p class="muted small">Up to three things that would make this week a good one. They show at the top of Today.</p>'}</section>`;
 }
 
 function goalRow(g) {
@@ -565,11 +586,24 @@ function wizFinish() {
 }
 
 // ---------- actions ----------
-function quickGoal(y = curYear(), q = 0) {
+function quickGoal(y = curYear(), q = 0, extra = {}, open = true) {
   const g = S.create('goal', { kind: 'year', week: '', title: '', year: +y, gtype: 'achieve', domain: '', q: +q || 0, due: '', target: 0, current: 0, unit: '', milestones: [],
-    start: S.today(), freq: 'daily', trigger: '', streak: 0, checks: [], why: ['', '', ''], reward: '', share: '', ifthen: '', notes: '', smarter: {}, projectId: null, status: 'open', doneAt: null, done: false });
+    start: S.today(), freq: 'daily', trigger: '', streak: 0, checks: [], why: ['', '', ''], reward: '', share: '', ifthen: '', notes: '', smarter: {}, projectId: null, status: 'open', doneAt: null, done: false, ...extra });
+  if (!open) return C.render();
   C.go('#/goals/g:' + g.id);
   setTimeout(() => $('.gl-h1')?.focus(), 60);
+}
+// Just write a goal (and a deadline if you like). The guided steps stay one tap away when Best Year Ever is on.
+async function simpleGoal(y = curYear(), q = 0) {
+  const fields = [{ name: 'title', placeholder: 'Your goal' }, { name: 'due', type: 'date', value: '' }];
+  if (BY()) fields.push({ name: 'how', type: 'choice', options: [{ value: 'add', label: 'Add goal', primary: true }, { value: 'guided', label: 'Guided steps instead' }] });
+  const r = await C.ask({ title: `New goal for ${y}`, ok: 'Add goal', fields, extra: '<p class="muted small">Deadline is optional.</p>' });
+  if (!r) return;
+  if (r.value === 'guided') return wizStart(y, q);
+  const title = (r.title || '').trim(); if (!title) return;
+  const due = r.due || '';
+  quickGoal(y, q || (due && +due.slice(0, 4) === +y ? qOf(due) : 0), { title, due }, false);
+  C.toast('Goal added. It’s pinned at the top of Today.');
 }
 function toggleCheck(id, day = null) {
   const g = S.get(id); if (!g) return;
@@ -624,7 +658,8 @@ export function initGoals(ctx) {
     const id = b.dataset.id, g = id && S.get(id), cur = () => S.get(location.hash.match(/g:([^/?]+)/)?.[1] || '');
     switch (b.dataset.gact) {
       case 'year': viewYear = +b.dataset.v; C.render(); break;
-      case 'new': if (BY()) wizStart(b.dataset.y || curYear(), b.dataset.q || 0); else quickGoal(b.dataset.y || curYear(), b.dataset.q || 0); break;
+      case 'new': simpleGoal(b.dataset.y || curYear(), b.dataset.q || 0); break;
+      case 'guided': wizStart(b.dataset.y || curYear(), b.dataset.q || 0); break;
       case 'replace': if (g) { S.update(id, { status: 'dropped' }); wizStart(b.dataset.y, b.dataset.q); } break;
       case 'ms-toggle': { const ms = (g?.milestones || []).map(m => m.id === b.dataset.m ? { ...m, done: !m.done } : m); if (g) { S.update(id, { milestones: ms }); const m = ms.find(x => x.id === b.dataset.m); if (m?.done) C.toast(`Milestone reached: ${m.title}. Celebrate it!`); } break; }
       case 'ms-del': if (g) S.update(id, { milestones: (g.milestones || []).filter(m => m.id !== b.dataset.m) }); break;

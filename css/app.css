@@ -1815,3 +1815,20 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 :root[data-theme="dark"] .cl-due.late { background: #3a1d20; }
 .cl-row.done .cl-due { opacity: .5; }
 .cl-due input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
+
+/* ---------- Goals pinned at the top of Today / Next 7 Days (v1.49) ---------- */
+:root { --pin-y: #7b5bd6; }
+:root[data-theme="dark"] { --pin-y: #a68cf5; }
+.pins { margin: 6px 0 14px; display: flex; flex-direction: column; }
+.pin { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 3px 0; text-align: left; font-size: var(--fs-base, 15px); color: var(--ink); background: none; }
+.pin-main { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.pin-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-y .pin-t { color: var(--pin-y); font-weight: 500; }
+.pin-m { flex: none; font-size: var(--fs-xs, 12px); color: var(--ink3); }
+.pin-warn { color: var(--red, #e5484d); }
+.pin-w .cb.small { margin: 0; flex: none; }
+.pin-w.done .pin-t { color: var(--ink3); text-decoration: line-through; }
+.pin .gl-hcheck { flex: none; }
+.gl-week { margin: 4px 0 18px; }
+.gl-week .g-head { display: flex; align-items: center; }
+.gl-week .g-head .btn-small { margin-left: auto; }
