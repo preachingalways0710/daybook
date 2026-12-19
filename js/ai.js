@@ -21,14 +21,21 @@ export const PROVIDERS = {
   openai: { name: 'OpenAI', note: 'Paid by use (ChatGPT’s maker). GPT-4.1 mini.', keys: 'https://platform.openai.com/api-keys', prefix: 'sk-' },
 };
 
-let st = null, loading = false, pick = null, busy = '', err = '';
+// Status (never the key itself) is cached on the device so the + hold and the Ramble button
+// work right away on every device, also offline. A saved key turns the add-on on for every
+// device of that person unless it was switched off there (see feat() in app.js).
+const ST_KEY = 'daybook.ai.st';
+let st = (() => { try { return JSON.parse(localStorage.getItem(ST_KEY)); } catch { return null; } })(), fresh = false;
+let loading = false, pick = null, busy = '', err = '';
+export const hasKey = () => !!st?.hasKey;
 export const ready = () => !!(C?.feat('ai') && Y.configured() && Y.user() && st?.hasKey);
 export async function load(force) {
   if (!Y.configured() || !Y.user() || (loading && !force)) return;
   loading = true;
-  try { st = await Y.ai(); } catch (e) { st = st || { provider: 'groq', hasKey: false }; }
+  const was = JSON.stringify(st);
+  try { st = await Y.ai(); fresh = true; localStorage.setItem(ST_KEY, JSON.stringify(st)); } catch (e) { st = st || { provider: 'groq', hasKey: false }; }
   loading = false;
-  C.render();
+  if (force || JSON.stringify(st) !== was) C.render();
 }
 
 async function run(system, prompt, json = true) {
@@ -44,6 +51,7 @@ export function settingsCard() {
   const e = C.esc;
   if (!Y.configured() || !Y.user()) return `<section class="card"><h2>AI</h2><p class="muted">Turn on sync first: your AI key is kept on your Daybook server.</p></section>`;
   if (!st) { load(); return `<section class="card"><h2>AI</h2><p class="muted small">Loading…</p></section>`; }
+  if (!fresh) load();
   const p = pick || st.provider || 'groq', P = PROVIDERS[p];
   const same = p === st.provider && st.hasKey;
   return `<section class="card ai-set">
@@ -143,12 +151,23 @@ async function recDone(blob) {
 const HOLD_MS = 380;
 let hold = null;   // { id, x, y, timer, rec: bool, locked: bool }
 export function initHoldToRamble() {
+  // Check the server once signed in, and again when the app comes back to the front.
+  const refresh = () => { if (Y.user()) load(); };
+  setTimeout(refresh, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !fresh) refresh(); });
   document.addEventListener('pointerdown', e => {
     const fab = e.target.closest?.('#main .fab');
-    if (!fab || e.button > 0 || rec.on || busy || !ready() || !canRecord()) return;
-    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, rec: false, locked: false };
+    if (!fab || e.button > 0 || rec.on || busy) return;
+    hold = { id: e.pointerId, x: e.clientX, y: e.clientY, rec: false, locked: false, tol: e.pointerType === 'touch' ? 18 : 10 };
     hold.timer = setTimeout(async () => {
       if (!hold) return;
+      // Held, but Ramble can't record here: say why instead of doing nothing.
+      const why = !Y.configured() || !Y.user() ? 'Sign in to sync first to use Ramble.'
+        : !st?.hasKey ? 'To Ramble, add your free Groq key in Settings › AI.'
+        : !C.feat('ai') ? 'Turn on AI assistant in Settings › Features to Ramble.'
+        : st.provider === 'claude' ? 'Claude can’t listen to recordings. Use a Groq key in Settings › AI to Ramble by voice.'
+        : !canRecord() ? 'This browser can’t record audio. Use Ramble on the Inbox and the keyboard’s mic.' : '';
+      if (why) { hold.blocked = true; document.body.classList.add('ai-holding'); swallowClick(); C.toast(why); if (!fresh) load(); return; }
       hold.rec = true;
       document.body.classList.add('ai-holding');
       swallowClick();
@@ -163,7 +182,8 @@ export function initHoldToRamble() {
   document.addEventListener('pointermove', e => {
     if (!hold || e.pointerId !== hold.id) return;
     const dx = e.clientX - hold.x, dy = e.clientY - hold.y;
-    if (!hold.rec) { if (Math.hypot(dx, dy) > 10) { clearTimeout(hold.timer); hold = null; } return; }   // a drag: magic plus
+    if (hold.blocked) return;
+    if (!hold.rec) { if (Math.hypot(dx, dy) > hold.tol) { clearTimeout(hold.timer); hold = null; } return; }   // a drag: magic plus
     e.preventDefault();
     if (hold.locked) return;
     const bar = document.querySelector('.ai-hold'); if (bar) bar.style.setProperty('--dx', Math.min(0, dx) + 'px');
@@ -174,6 +194,7 @@ export function initHoldToRamble() {
     if (!hold || e.pointerId !== hold.id) return;
     const h = hold; hold = null;
     clearTimeout(h.timer);
+    if (h.blocked) { endHold(); return; }
     if (!h.rec) return;   // a tap: the click adds a to-do as usual
     endHold();
     if (h.locked) return;
