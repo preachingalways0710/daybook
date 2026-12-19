@@ -4,7 +4,6 @@ import * as E from './noteeditor.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
-import { API_URL } from './config.js';
 import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
@@ -17,10 +16,12 @@ import * as Mx from './matrix.js';
 import * as Gl from './goals.js';
 import * as Ord from './order.js';
 import * as SD from './sidebar-drag.js';
+import * as Settings from './settings.js';
+import { runAction } from './actions.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.45.2';
+export const APP_VERSION = '1.46.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -440,149 +441,6 @@ function syncText() {
   if (st.state === 'ok') return 'Synced ' + ago(st.at);
   return 'Not synced yet';
 }
-function syncDot() {
-  if (!Y.configured() || !Y.user()) return '';
-  const st = Y.getStatus().state;
-  return `<a href="#/settings" class="sync-dot ${st}" title="${esc(syncText())}" aria-label="${esc(syncText())}"></a>`;
-}
-// ---------- Calendars: Google / Apple / .ics subscriptions shown in Calendar ----------
-function calendarsCard() {
-  if (!Y.configured() || !Y.user()) return '';
-  Feeds.refreshFeeds();
-  const rows = Feeds.feeds().map(f => {
-    const err = Feeds.feedError(f.id), n = Feeds.feedCount(f.id);
-    const bad = googleShareId(f.url) !== null && !/\/ical\//.test(f.url);
-    const st = bad ? 'This is Google’s share link, not the calendar address' : f._dirty ? 'Saving…' : err ? err : n === null ? 'Loading…' : `${n} event${n === 1 ? '' : 's'}`;
-    return `<div class="tok-row"><span class="feed-name"><button type="button" class="feed-dot" data-act="feed-color" data-id="${f.id}" style="background:${esc(f.color)}" aria-label="Color for ${esc(f.title)}"></button><span><b>${esc(f.title || 'Calendar')}</b><br><span class="muted small${err || bad ? ' feed-err' : ''}">${esc(st)}</span></span></span>
-      ${err || bad ? `<button class="btn-small" data-act="feed-fix" data-id="${f.id}">Fix</button>` : ''}<button class="btn-small" data-act="feed-del" data-id="${f.id}">Remove</button></div>`;
-  }).join('');
-  return `<section class="card">
-    <h2>Calendars</h2>
-    <p>Show your Google or Apple calendar in Calendar, next to your to-dos. Events are read-only and refresh every 15 minutes.</p>
-    ${rows}
-    <div class="row"><button class="btn" data-act="feed-add">Add a calendar</button></div>
-  </section>`;
-}
-// Google's "shareable link" (…?cid=…) or embed link is not a calendar address. Returns the calendar's
-// id in Google's base64 form, used for the direct link to that calendar's settings page.
-function googleShareId(url) {
-  try {
-    const u = new URL(url.replace(/^webcals?:/i, 'https:'));
-    if (!/(^|\.)google\.com$/i.test(u.hostname) || /\.ics$/i.test(u.pathname)) return null;
-    if (u.searchParams.get('cid')) return u.searchParams.get('cid');
-    const src = u.searchParams.get('src'); if (src) return btoa(src).replace(/=+$/, '');
-    const m = u.pathname.match(/\/settings\/calendar\/([^/]+)/); if (m) return m[1];
-    return '';
-  } catch { return null; }
-}
-const GOOGLE_SETTINGS = 'https://calendar.google.com/calendar/u/0/r/settings';
-const feedHelp = gid => `<div class="small muted feed-help">
-  ${gid !== undefined ? `<p class="feed-warn">That is Google’s share link. Daybook needs the calendar’s private address instead:</p>` : ''}
-  <p><b>Google:</b> <a href="${gid ? `${GOOGLE_SETTINGS}/calendar/${encodeURIComponent(gid)}` : GOOGLE_SETTINGS}" target="_blank" rel="noopener">Open ${gid ? 'this calendar’s' : 'Google Calendar'} settings</a>${gid ? '' : ' › click your calendar on the left'} › scroll to <i>Integrate calendar</i> › copy <i>Secret address in iCal format</i> (ends in .ics) › paste it here. Best on a computer: Google’s phone app doesn’t show it.</p>
-  <p><b>Apple (iCloud):</b> in the Calendar app, tap <b>ⓘ</b> next to the calendar › turn on <i>Public Calendar</i> › Share Link › Copy.</p>
-  <p>Anyone with the address can see that calendar, so keep it private. Daybook keeps it in your account only.</p></div>`;
-// Asks for a calendar address until it gets one Daybook can read (or the person cancels).
-async function askFeedUrl({ title, name, url = '', gid }) {
-  let showName = name !== undefined;
-  for (;;) {
-    const r = await ask({ title, ok: 'Add', fields: [...(showName ? [{ name: 'name', placeholder: 'Name (optional, taken from the calendar)', value: name }] : []), { name: 'url', placeholder: 'Calendar address (https:// or webcal://)', value: url }], extra: feedHelp(gid) });
-    if (!r) return null;
-    if (showName) name = r.name;
-    const u = (r.url || '').trim();
-    const g = googleShareId(u);
-    if (g !== null && !/\/ical\//.test(u)) { gid = g; url = ''; showName = false; title = 'Copy the secret address'; continue; }
-    if (!/^(https?|webcals?):\/\//i.test(u)) { toast('Paste the calendar address, starting with https:// or webcal://'); url = u; continue; }
-    return { name, url: u.replace(/^webcal(s?):/i, 'https:') };
-  }
-}
-async function addFeed() {
-  const r = await askFeedUrl({ title: 'Add a calendar', name: '' });
-  if (!r) return;
-  const used = Feeds.feeds().map(f => f.color);
-  const typed = (r.name || '').trim();
-  const guess = /google\.com/i.test(r.url) ? 'Google Calendar' : /icloud\.com/i.test(r.url) ? 'iCloud Calendar' : 'Calendar';
-  const f = S.create('feed', { title: typed || guess, autoTitle: !typed, url: r.url, color: PROJECT_COLORS.find(c => !used.includes(c)) || PROJECT_COLORS[0], order: Date.now() });
-  toast('Added. Events appear after the next sync');
-  Y.syncNow(); renderMain();
-  setTimeout(() => Feeds.refreshFeeds(), 2500);
-  return f;
-}
-async function fixFeed(f) {
-  const g = googleShareId(f.url);
-  const r = await askFeedUrl({ title: g !== null ? 'Copy the secret address' : `Address for “${f.title}”`, url: g !== null ? '' : f.url, gid: g !== null ? g : undefined });
-  if (!r) return;
-  S.update(f.id, { url: r.url }); toast('Saved. Events appear after the next sync');
-  Y.syncNow(); renderMain(); setTimeout(() => Feeds.refreshFeeds(), 2500);
-}
-
-function syncCard() {
-  if (!Y.configured()) return `<section class="card"><h2>Sync</h2><p>Sync between your devices is being set up. Until then, tasks live only on this device.</p></section>`;
-  const u = Y.user();
-  if (!u) return `<section class="card"><h2>Sync</h2>
-      ${Y.pendingInvite() ? '<p class="invite-note">You have been invited to a shared project. Create an account (or sign in) to join it.</p>' : '<p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>'}
-      <form class="sync-form" data-act="sync-auth">
-        <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
-        <input name="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
-        <div class="row"><button class="btn primary" name="mode" value="in">Sign in</button><button class="btn" name="mode" value="up">Create account</button></div>
-      </form></section>`;
-  const st = Y.getStatus();
-  return `<section class="card"><h2>Sync</h2>
-    <p>Signed in as <b>${esc(u.email)}</b>.</p>
-    <label class="name-row">Your name <input data-act="my-name" value="${esc(Y.nameFor(u.email))}" placeholder="First name, e.g. Mike" maxlength="60" autocomplete="given-name" enterkeyhint="done"></label>
-    <p class="muted small">People you share with see this name and can @mention you by your first name.</p>
-    <p class="sync-status ${st.state}">${esc(syncText())}</p>
-    <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
-    <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
-}
-// ---------- Notifications (Web Push): shared-list alerts ----------
-const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-let pushState = null, pushLoading = false;   // { sub: PushSubscription|null }
-const pushPrefs = () => Object.assign({ added: true, completed: true, moved: true, mentions: true }, JSON.parse(localStorage.getItem('daybook.pushPrefs') || '{}'));
-async function loadPush() {
-  if (pushLoading) return; pushLoading = true;
-  try { const reg = await navigator.serviceWorker.ready; pushState = { sub: await reg.pushManager.getSubscription() }; }
-  catch { pushState = { sub: null }; }
-  pushLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
-}
-function notifyCard() {
-  if (!Y.configured() || !Y.user()) return '';
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  const ios = /iPhone|iPad/.test(navigator.userAgent);
-  let body;
-  if (!pushOk()) body = ios && !standalone
-    ? '<p>On iPhone and iPad, notifications work in the Home Screen app: open Daybook from its icon (Share › Add to Home Screen first), then turn them on here.</p>'
-    : '<p class="muted">This browser can’t show notifications.</p>';
-  else if (!pushState) { loadPush(); body = '<p class="muted small">Checking…</p>'; }
-  else if (!pushState.sub) body = `<p>Get a notification on this device when someone adds, completes or moves a to-do in a shared project.</p>
-      ${Notification.permission === 'denied' ? '<p class="muted small">Notifications are blocked for Daybook. Turn them on in your device’s Settings › Notifications, then try again.</p>' : ''}
-      <div class="row"><button class="btn primary" data-act="push-on">Turn on notifications</button></div>`;
-  else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
-      ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me, assigns me a to-do, is waiting on me or nudges me']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
-      <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
-  return `<section class="card"><h2>Notifications</h2>${body}</section>`;
-}
-function b64uToBytes(s) { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
-async function pushOn(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Turning on…'; }
-  try {
-    if (await Notification.requestPermission() !== 'granted') { toast('Notifications were not allowed'); return; }
-    const reg = await navigator.serviceWorker.ready;
-    const { key } = await Y.pushApi('push_key');
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
-    const j = sub.toJSON();
-    await Y.pushApi('push_sub', { endpoint: j.endpoint, keys: j.keys, prefs: pushPrefs(), label: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPad' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'Browser' });
-    pushState = { sub }; toast('Notifications are on');
-  } catch (err) { toast('Couldn’t turn on notifications: ' + err.message); }
-  finally { if (state.route.name === 'settings') renderMain(); }
-}
-async function pushOff() {
-  const sub = pushState?.sub; if (!sub) return;
-  try { await Y.pushApi('push_unsub', { endpoint: sub.endpoint }); } catch {}
-  await sub.unsubscribe().catch(() => {});
-  pushState = { sub: null }; renderMain(); toast('Notifications are off on this device');
-}
-
 // ---------- Organize: a few quick questions (see js/organize.js) ----------
 let orgList = [], orgPicked = new Set();
 function organizePanel() {
@@ -598,155 +456,6 @@ function organizePanel() {
   }
   return `<section class="org card">${head}<p class="org-t"><b>${esc(q.task.title || 'New To-Do')}</b></p><p class="org-q">${esc(q.q)}</p>
     <div class="row">${q.options.map(([l], i) => `<button class="btn-small${i === 0 ? ' primary' : ''}" data-act="org-ans" data-i="${i}">${esc(l)}</button>`).join('')}<button class="btn-small ghost" data-act="org-skip">Skip</button></div></section>`;
-}
-
-// ---------- Connect an assistant (Claude connector, Duet, Apple Shortcut) ----------
-const MCP_URL = API_URL.replace(/api\/?$/, 'mcp');
-let tokenCache = null, tokenLoading = false;
-function assistantCard() {
-  if (!Y.configured() || !Y.user()) { tokenCache = null; return ''; }
-  if (!tokenCache) loadTokens();
-  const rows = (tokenCache || []).map(t => `<div class="tok-row"><span><b>${esc(t.label)}</b>${t.current ? ' (this device)' : ''}<br><span class="muted small">Last used ${esc(t.lastUsed ? t.lastUsed.slice(0, 10) : 'never')}</span></span>
-      ${t.current ? '' : `<button class="btn-small" data-act="tok-revoke" data-id="${esc(t.id)}" data-label="${esc(t.label)}">Disconnect</button>`}</div>`).join('');
-  return `<section class="card">
-    <h2>Connect an assistant</h2>
-    <p>Let Claude (and Duet) read, add, complete and reschedule your to-dos and notes. In Claude, add a custom connector with this address, then sign in with your Daybook email and password:</p>
-    <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
-    <p>For an Apple Shortcut or another app, make a personal token:</p>
-    <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
-    <p class="muted small">In Claude, the <b>+</b> menu › Daybook has two ready prompts: <b>Morning brief</b> (what's due, late and waiting, plus a top 3) and <b>Ramble to to-dos</b> (type or dictate everything on your mind, in English or Portuguese, and Claude turns it into to-dos after you say yes).</p>
-    <h3 class="small">Siri and Reminders</h3>
-    <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into your Inbox. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
-    <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button></div>
-    <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
-    <h3 class="small">Devices, assistants and tokens</h3>
-    ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
-  </section>`;
-}
-// ---------- Email to Inbox: forward an email to a mailbox, it becomes a to-do ----------
-let mailCache = null, mailLoading = false;
-function mailCard() {
-  if (!feat('emailIn') || !Y.configured() || !Y.user()) { if (!Y.user()) mailCache = null; return ''; }
-  if (!mailCache) { loadMail(); return ''; }
-  const M = mailCache, me = esc(Y.user().email);
-  if (M.address && !M.editing) return `<section class="card">
-    <h2>Email to Inbox</h2>
-    <p>Send or forward an email to <b>${esc(M.address)}</b> from <b>${me}</b>. The subject becomes a to-do in your Inbox and the message goes in its notes, usually within a minute.</p>
-    <div class="row"><button type="button" class="btn" data-act="copy" data-text="${esc(M.address)}">Copy address</button>${M.owner ? '<button type="button" class="btn" data-act="mail-edit">Change</button>' : ''}</div>
-    ${M.msg ? `<p class="mail-status good" role="status">${esc(M.msg)}</p>` : ''}
-    <p class="muted small">Only emails from a Daybook account's own address are accepted. Anything else is deleted.</p>
-  </section>`;
-  if (!M.owner) return '';
-  return `<section class="card">
-    <h2>Email to Inbox</h2>
-    <p>Forward emails to a mailbox of your own and they land in your Inbox as to-dos.</p>
-    <ol class="small">
-      <li>In Hostinger, open <b>hPanel › Emails</b> for brazilministry.com and create a mailbox, for example <b>daybook@brazilministry.com</b>, with its own password.</li>
-      <li>Enter that address and password here. Daybook checks it every minute.</li>
-    </ol>
-    <form data-act="mail-save">
-      <div class="row"><input name="address" type="email" required placeholder="Mailbox address" value="${esc(M.address || 'daybook@brazilministry.com')}" aria-label="Mailbox address"></div>
-      <div class="row"><input name="password" type="password" autocomplete="new-password" placeholder="${M.address ? 'Password (leave empty to keep it)' : 'Mailbox password'}" aria-label="Mailbox password"></div>
-      <div class="row"><button class="btn">Save</button>${M.editing ? '<button type="button" class="btn" data-act="mail-cancel">Cancel</button>' : ''}</div>
-      <p class="mail-status" role="status"></p>
-    </form>
-    <p class="muted small">The password is kept on your server only, so it can read that mailbox.</p>
-  </section>`;
-}
-async function loadMail(body, btn) {
-  if (mailLoading && !body) return; mailLoading = true;
-  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
-  try { mailCache = await Y.pushApi('mailin', body); if (body) { mailCache.msg = mailCache.address ? 'Saved. Email to Inbox is on.' : 'Email to Inbox is off.'; toast(mailCache.msg); } }
-  catch (err) {
-    if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
-    mailLoading = false;
-    if (body) {   // keep the message on the card, a toast is too easy to miss
-      toast(err.message);
-      const st = btn?.closest('section')?.querySelector('.mail-status');
-      if (st) { st.textContent = err.message.match(/fetch|network/i) ? 'No connection to the server. Try again when you are online.' : err.message; st.className = 'mail-status bad'; }
-    }
-    return;   // offline: don't re-render, or Settings would retry in a loop
-  }
-  mailLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
-}
-// ---------- People: who may create an account (owner only) ----------
-let peopleCache = null, peopleLoading = false, notOwner = false;
-function peopleCard() {
-  if (!Y.configured() || !Y.user()) { peopleCache = null; notOwner = false; return ''; }
-  if (notOwner) return '';
-  if (!peopleCache) { loadPeople(); return ''; }
-  const P = peopleCache;
-  return `<section class="card">
-    <h2>People</h2>
-    <p>Add someone's email so they can create their own Daybook account, without sharing a project first. They see only what you share with them.</p>
-    <form class="row" data-act="people-add"><input name="email" type="email" placeholder="Their email" aria-label="Email to allow"><button class="btn">Allow</button></form>
-    ${P.allowed.map(a => `<div class="tok-row"><span><b>${esc(a.email)}</b><br><span class="muted small">${a.joined ? 'Has an account' : 'Can sign up'}</span></span><button class="btn-small" data-act="people-remove" data-email="${esc(a.email)}">Remove</button></div>`).join('')}
-    <label class="chk"><input type="checkbox" data-act="people-open"${P.open ? ' checked' : ''}> Allow anyone to sign up</label>
-    <p class="muted small">Leave this off. Anyone who finds the link could make an account on your server (they still can't see your to-dos).</p>
-  </section>`;
-}
-async function loadPeople(body) {
-  if (peopleLoading && !body) return; peopleLoading = true;
-  try { peopleCache = await Y.peopleAdmin(body); }
-  catch (err) {
-    if (/owner/i.test(err.message)) notOwner = true;
-    else if (body) toast(err.message);
-    else { peopleLoading = false; return; }   // offline: don't re-render, or Settings would retry in a loop
-  }
-  peopleLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
-}
-
-async function loadTokens() {
-  if (tokenLoading) return; tokenLoading = true;
-  try { tokenCache = await Y.tokens(); } catch { tokenCache = []; }
-  tokenLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
-}
-async function newToken() {
-  const r = await ask({ title: 'New token', extra: '<p class="muted">Name it after what will use it.</p>', fields: [{ name: 'name', placeholder: 'e.g. iPhone Shortcut' }], ok: 'Create' });
-  if (!r) return;
-  try {
-    const tok = await Y.newToken(r.name || 'Shortcut');
-    await ask({ title: 'Your token', info: true, ok: 'Done',
-      extra: `<p>Copy it now. Daybook shows it only once. Anyone with it can change your to-dos, so keep it private.</p>
-        <p><code class="tok">${esc(tok)}</code></p><p><button type="button" class="btn" data-act="copy" data-text="${esc(tok)}">Copy token</button></p>` });
-    tokenCache = null; renderMain();
-  } catch (err) { toast(err.message); }
-}
-
-// Siri / Reminders: make a token, then show the two Shortcuts step by step with everything filled in.
-const CAPTURE_URL = API_URL + 'index.php?a=capture';
-async function siriSetup(btn) {
-  if (btn) { btn.disabled = true; btn.textContent = 'Making a token…'; }
-  let tok;
-  try { tok = await Y.newToken('Siri Shortcut'); }
-  catch (err) { toast(err.message); return; }
-  finally { if (btn) { btn.disabled = false; btn.textContent = 'Set up Siri'; } }
-  tokenCache = null;
-  const copy = (label, text) => `<div class="row"><input readonly value="${esc(text)}" aria-label="${esc(label)}"><button type="button" class="btn" data-act="copy" data-text="${esc(text)}">Copy</button></div>`;
-  await ask({ title: 'Set up Siri', info: true, ok: 'Done', extra: `<div class="siri-steps">
-    <p class="muted small">Do this on your iPhone, in the Shortcuts app. Keep this page open to copy from. Daybook shows the token only now; you can make a new one any time.</p>
-    <h3>1. “Add to Daybook”</h3>
-    <ol>
-      <li>Shortcuts › <b>+</b>. Name it <b>Add to Daybook</b>.</li>
-      <li>Add <b>Dictate Text</b> (or <b>Ask for Input</b> to type).</li>
-      <li>Add <b>Get Contents of URL</b> with this address:${copy('Address', CAPTURE_URL)}</li>
-      <li>Tap <b>›</b> to show more. Method <b>POST</b>. Under Headers add <b>Authorization</b> with this value:${copy('Authorization', 'Bearer ' + tok)}</li>
-      <li>Request Body <b>JSON</b>: add a Text field <b>title</b> and pick <i>Dictated Text</i> as its value.</li>
-      <li>Say “Hey Siri, Add to Daybook”, then the to-do.</li>
-    </ol>
-    <h3>2. Reminders into Daybook (optional)</h3>
-    <ol>
-      <li>New shortcut <b>Reminders to Daybook</b>. Add <b>Find Reminders</b> where <i>Is Not Completed</i>.</li>
-      <li>Add <b>Repeat with Each</b>. Inside it, copy the same <b>Get Contents of URL</b> action, with <b>title</b> = <i>Repeat Item › Title</i> and <b>notes</b> = <i>Repeat Item › Notes</i>.</li>
-      <li>Still inside, add <b>Remove Reminders</b> with <i>Repeat Item</i>.</li>
-      <li>Automation tab › <b>+</b> › <b>App</b> › Reminders › <i>Is Closed</i> › <b>Run Immediately</b> › this shortcut.</li>
-    </ol>
-    <p class="muted small">Now “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox the next time you close Reminders.</p>
-  </div>` });
-  if (state.route.name === 'settings') renderMain();
 }
 
 async function syncAuth(form, mode) {
@@ -1082,7 +791,7 @@ function renderMainNow() {
   const r = state.route;
   const main = $('#main');
   if (r.name === 'home') { main.innerHTML = ''; return; }
-  if (r.name === 'settings') { main.innerHTML = settingsView(); return; }
+  if (r.name === 'settings') { main.innerHTML = Settings.settingsView(); return; }
   if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
@@ -1327,160 +1036,6 @@ function switchMode(mode) {
   state.mode = mode;
   if (mode !== 'timer' && mode !== 'calendar' && mode !== 'journal' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
   go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'journal' ? (matchMedia(PHONE_MQ).matches ? '#/journal' : state.lastJournal) : mode === 'notes' ? state.lastNotes : state.lastTasks);
-}
-
-function settingsView() {
-  const tags = S.list('tag');
-  return `<div class="view settings">
-    <a class="back" href="#/">${I.back}Lists</a>
-    <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
-    <section class="card">
-      <h2>Appearance</h2>
-      <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <label class="pn-row badge-row">App icon badge <select data-act="badge-mode" aria-label="App icon badge">${BADGE_MODES.map(([v, l]) => `<option value="${v}"${(prefs.badge || 'today') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-      <p class="muted small">The red number on Daybook's icon in the Dock or on your Home Screen. On iPhone it shows once notifications are on for Daybook.</p>
-      <h3 class="small ap-h">Colors</h3>
-      <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
-      <h3 class="small ap-h">Text size</h3>
-      <div class="seg">${TEXT_SIZES.map(([v, l]) => `<button type="button" data-act="text-size" data-v="${v}" class="${(prefs.textSize || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <p class="muted small">Auto follows your iPhone's Text Size setting.</p>
-      <label class="chk"><input type="checkbox" data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}> Haptic taps on iPhone when you complete, swipe or drag</label>
-      <div class="row"><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
-      <h3 class="small ap-h">Sidebar icons</h3>
-      <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
-    </section>
-    <section class="card">
-      <h2>Features</h2>
-      <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
-      ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
-    </section>
-    ${syncCard()}
-    ${notifyCard()}
-    ${calendarsCard()}
-    ${mailCard()}
-    ${peopleCard()}
-    ${A.settingsCard()}
-    ${assistantCard()}
-    ${backupCard()}
-    <section class="card">
-      <h2>Focus timer</h2>
-      <p>Start it from a to-do (the timer button, or press F). Focus time is added to the to-do.</p>
-      <div class="row focus-prefs">${[['focus', 'Focus'], ['short', 'Break'], ['long', 'Long break'], ['every', 'Long break every']].map(([k, l]) => `<label>${l} <input type="number" min="1" max="${k === 'every' ? 12 : 120}" data-act="focus-pref" data-k="${k}" value="${F.getPrefs()[k]}"> ${k === 'every' ? 'focuses' : 'min'}</label>`).join('')}</div>
-    </section>
-    <section class="card">
-      <h2>Tags</h2>
-      ${tags.length ? tags.map(t => `<div class="tag-row"><input data-tagname="${t.id}" value="${esc(t.title)}" aria-label="Tag name"><button class="icon-btn" data-act="del-tag" data-tag="${t.id}" aria-label="Delete tag ${esc(t.title)}">${I.x}</button></div>`).join('') : '<p class="muted">No tags yet. Type #name when adding a to-do.</p>'}
-      <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>
-    </section>
-    <section class="card">
-      <h2>Sidebar</h2>
-      <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
-      ${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}
-    </section>
-    <section class="card kbd-only">
-      <h2>Keyboard shortcuts</h2>
-      <p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>
-    </section>
-    <section class="card">
-      <h2>Install on your devices</h2>
-      <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
-      ${installEvt ? '<p><button class="btn" data-act="install-app">Install Daybook as an app</button></p>' : ''}
-      ${standaloneNow() ? '<p><b>This window is the installed app.</b></p>' : ''}
-      <p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i>. Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>
-      <p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>
-      <p class="muted">Once installed it opens like an app and works without internet.</p>
-    </section>
-    <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
-  </div>`;
-}
-
-// ---------- backups: on this device (export/import), daily on the server, and to Dropbox ----------
-let backupCache = null, backupLoading = false, dbx = null, dbxLoading = false, dbxList = null;
-function backupCard() {
-  const on = Y.configured() && Y.user();
-  if (on && !backupCache && !backupLoading) loadBackups();
-  if (on && !dbx && !dbxLoading) loadDropbox();
-  if (!on) { backupCache = null; dbx = null; dbxList = null; }
-  const list = backupCache?.backups || [];
-  const server = on ? `<h3 class="small">Daily server backups</h3>
-      <p>Every night your server keeps a full copy of your Daybook (the last 14 days). Download one and use Import to restore it.</p>
-      ${backupCache ? (list.length ? list.slice(0, 5).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made tonight, or now:</p>') : '<p class="muted small">Loading…</p>'}
-      <div class="row"><button class="btn" data-act="backup-now">Server backup now</button></div>` : '<p class="muted small">Turn on sync to get automatic daily backups on your server and in Dropbox.</p>';
-  return `<section class="card">
-      <h2>Backup</h2>
-      ${on ? dropboxPart() : ''}
-      <h3 class="small">On this device</h3>
-      <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed). Dropbox and server backups (.json.gz) import too.</p>
-      <div class="row"><button class="btn" data-act="export">Export backup</button>
-      <label class="btn">Import backup<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
-      ${server}
-    </section>`;
-}
-function dropboxPart() {
-  const d = dbx;
-  let body;
-  if (!d) body = '<p class="muted small">Loading…</p>';
-  else if (!d.app) body = d.owner ? `<p>Daybook can copy a backup to your Dropbox every night, into <b>Apps › Daybook</b> (like PrayerMate). One-time setup:</p>
-      <ol class="small"><li>Open <a href="https://www.dropbox.com/developers/apps/create" target="_blank" rel="noopener">dropbox.com/developers/apps</a> › Create app › Scoped access › <b>App folder</b>, name it <b>Daybook</b> (or any free name).</li>
-      <li>On the Permissions tab tick <b>files.content.write</b> and <b>files.content.read</b>, then Submit.</li>
-      <li>On the Settings tab, under Redirect URIs, add <code class="sel">${esc(d.redirect)}</code></li>
-      <li>Copy the <b>App key</b> from the Settings tab and paste it here:</li></ol>
-      <div class="row"><input type="text" data-dbx-key placeholder="App key" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn" data-act="dbx-key">Save</button></div>`
-    : '<p class="muted small">Dropbox backups aren’t set up on the server yet. Ask the owner to set them up in Settings.</p>';
-  else if (!d.connected) body = `<p>Back up to your Dropbox every night, into <b>Apps › Daybook</b>. Each day’s copy is kept for 30 days, and the first of each month for a year. Attachments are copied too.</p>
-      ${d.error ? `<p class="small" style="color:var(--red,#d33)">${esc(d.error)}</p>` : ''}
-      <div class="row"><button class="btn primary" data-act="dbx-connect">Connect Dropbox</button></div>`;
-  else {
-    const last = d.last ? new Date(d.last * 1000) : null;
-    const when = last ? `${esc(fmtDate(last.toISOString().slice(0, 10)))}, ${last.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'not yet';
-    body = `<p>Connected${d.account ? ` to <b>${esc(d.account)}</b>` : ''}. Every night a copy goes to <b>Dropbox › Apps › Daybook</b>.</p>
-      <p class="small">Last backup: <b>${when}</b>${d.pending ? ` <span class="muted">(still copying ${d.pending} attachment${d.pending === 1 ? '' : 's'})</span>` : ''}</p>
-      ${d.error ? `<p class="small" style="color:var(--red,#d33)">Last try failed: ${esc(d.error)}</p>` : ''}
-      <div class="row"><button class="btn" data-act="dbx-now">Back up now</button><button class="btn" data-act="dbx-list">Restore…</button><button class="btn-small" data-act="dbx-off">Disconnect</button></div>
-      ${dbxList ? (dbxList.length ? `<p class="muted small">Restoring puts back anything missing from that day. Nothing you have now is removed or changed.</p>` + dbxList.slice(0, 40).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="dbx-restore" data-name="${esc(b.name)}">Restore</button></div>`).join('') : '<p class="muted small">No backups in Dropbox yet.</p>') : ''}`;
-  }
-  return `<h3 class="small">Dropbox</h3>${body}`;
-}
-async function loadDropbox() {
-  dbxLoading = true;
-  try { dbx = await Y.dropbox(); } catch { dbx = { app: false, owner: false }; }
-  dbxLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
-}
-async function dropboxAction(act, el) {
-  const busy = (t) => { el.disabled = true; el.textContent = t; };
-  try {
-    if (act === 'dbx-key') { const k = $('[data-dbx-key]')?.value.trim(); if (!k) return; dbx = await Y.dropbox({ do: 'app', key: k }); toast('Dropbox app saved'); }
-    else if (act === 'dbx-connect') {
-      const w = window.open('', '_blank');   // open now, while it still counts as a tap
-      const { url } = await Y.dropbox({ do: 'start' });
-      if (w) w.location = url; else location.href = url;
-      return;
-    }
-    else if (act === 'dbx-now') { busy('Backing up…'); const r = await Y.dropbox({ do: 'now' }); toast(`Backed up to Dropbox (${r.records} items)`); dbx = null; }
-    else if (act === 'dbx-list') { busy('Loading…'); dbxList = (await Y.dropbox({ do: 'list' })).backups; }
-    else if (act === 'dbx-off') {
-      if (!(await ask({ title: 'Disconnect Dropbox?', extra: '<p class="muted">Nightly Dropbox backups stop. The backups already in Dropbox stay there.</p>', ok: 'Disconnect', danger: true }))) return;
-      dbx = await Y.dropbox({ do: 'disconnect' }); dbxList = null;
-    }
-    else if (act === 'dbx-restore') {
-      const day = fmtDate(el.dataset.name.slice(8, 18));
-      if (!(await ask({ title: `Restore the backup from ${day}?`, extra: '<p class="muted">Anything missing that was in this backup comes back. Nothing you have now is removed or changed.</p>', ok: 'Restore' }))) return;
-      busy('Restoring…');
-      const r = await Y.dropbox({ do: 'restore', name: el.dataset.name });
-      await S.importAll(r.backup);
-      toast(`Backup from ${day} restored` + (r.filesRestored ? `, with ${r.filesRestored} attachment${r.filesRestored === 1 ? '' : 's'}` : ''));
-    }
-  } catch (err) { toast(err.message); }
-  renderMain();
-}
-window.addEventListener('message', e => { if (e.data === 'daybook-dropbox') { dbx = null; if (state.route.name === 'settings') renderMain(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && state.route.name === 'settings' && dbx && !dbx.connected) { dbx = null; renderMain(); } });
-async function loadBackups() {
-  backupLoading = true;
-  try { backupCache = await Y.backups(); } catch { backupCache = { backups: [] }; }
-  backupLoading = false;
-  if (state.route.name === 'settings' && !typingInMain()) renderMain();
 }
 
 function autoGrow(el) { if (!el) return; el.style.height = 'auto'; if (el.scrollHeight) el.style.height = el.scrollHeight + 'px'; else { el.style.height = ''; requestAnimationFrame(() => { if (el.isConnected && el.scrollHeight) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; } }); } }
@@ -1762,7 +1317,7 @@ function setReminder(tid, hhmm) {
   if (!hhmm) { S.update(tid, { remindTime: null, remindAt: null }); return; }
   S.update(tid, { remindTime: hhmm, remindBy: Team.me() || null, ...(isDated(t) ? {} : { when: T(), evening: false }) });
   if (!S.get(tid).remindAt) S.update(tid, { remindAt: remindAtFor(S.get(tid).when, hhmm) });
-  if (Y.user() && pushOk() && !(pushState && pushState.sub)) toast('Turn on notifications in Settings to get reminders on this device');
+  if (Y.user() && Settings.pushMissing()) toast('Turn on notifications in Settings to get reminders on this device');
 }
 // A repeating to-do completed elsewhere (another device, Claude) gets its next copy here.
 // ---------- light / dark ----------
@@ -2207,6 +1762,7 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act;
+  if (runAction('click', act, el, e)) return;
   const row = el.closest('.task');
   const tid = state.openTask;
   if (act === 'close-project') e.preventDefault();
@@ -2214,11 +1770,7 @@ document.addEventListener('click', async e => {
     case 'close-project': closeProject(el.dataset.id); break;
     case 'project-menu': projectMenu(); break;
     case 'ai-prov': case 'ai-save': case 'ai-test': case 'ai-off': case 'ai-ramble': case 'ai-ramble-go': case 'ai-ramble-back': case 'ai-ramble-add': case 'ai-brief': case 'ai-brief-new': case 'ai-org': A.action(act, el); break;
-    case 'mail-edit': mailCache.editing = true; renderMain(); break;
-    case 'mail-cancel': mailCache.editing = false; renderMain(); break;
-    case 'people-remove': loadPeople({ do: 'remove', email: el.dataset.email }); break;
     case 'check-update': checkForUpdate(true); break;
-    case 'install-app': if (installEvt) { const ev = installEvt; ev.prompt(); ev.userChoice.then(c => { if (c.outcome === 'accepted') { installEvt = null; renderMain(); } }).catch(() => {}); } break;
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
@@ -2248,17 +1800,6 @@ document.addEventListener('click', async e => {
       O.skip(q.key); orgPicked.clear(); renderMain(); break;
     }
     case 'copy': navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied'), () => toast('Select it and copy')); break;
-    case 'tok-new': newToken(); break;
-    case 'siri-setup': siriSetup(el); break;
-    case 'feed-add': addFeed(); break;
-    case 'feed-fix': { const f = S.get(el.dataset.id); if (f) fixFeed(f); break; }
-    case 'feed-del': { const f = S.get(el.dataset.id); if (f && await ask({ title: `Remove “${f.title}”?`, extra: '<p class="muted">Its events leave your Calendar. The calendar itself is not touched.</p>', ok: 'Remove', danger: true })) { S.remove(f.id); renderMain(); } break; }
-    case 'feed-color': { const f = S.get(el.dataset.id); const c = f && await pickColor('Calendar color', PROJECT_COLORS, f.color); if (c) { S.update(f.id, { color: c }); renderMain(); } break; }
-    case 'tok-revoke':
-      if (await ask({ title: `Disconnect "${el.dataset.label}"?`, extra: '<p class="muted">It can no longer read or change your Daybook. You can connect it again later.</p>', ok: 'Disconnect', danger: true })) {
-        try { await Y.revokeToken(el.dataset.id); tokenCache = null; renderMain(); } catch (err) { toast(err.message); }
-      }
-      break;
     case 'wait-who': {
       const t = S.get(state.openTask); if (!t) break;
       const e = el.dataset.email, on = t.waitingOn?.email === e;
@@ -2313,12 +1854,8 @@ document.addEventListener('click', async e => {
       if (!(await ask({ title: `Delete area "${a.title || 'New Area'}"?`, extra: '<p class="muted">Its projects and to-dos are kept and move out of the area.</p>', ok: 'Delete', danger: true }))) break;
       S.remove(a.id); go(matchMedia(PHONE_MQ).matches ? '#/' : '#/today'); break;
     }
-    case 'backup-now': { el.disabled = true; el.textContent = 'Backing up…'; try { await Y.backupNow(); toast('Backed up on your server'); backupCache = null; } catch (err) { toast(err.message); } renderMain(); break; }
-    case 'dbx-key': case 'dbx-connect': case 'dbx-now': case 'dbx-list': case 'dbx-off': case 'dbx-restore': dropboxAction(act, el); break;
-    case 'backup-get': { try { download(el.dataset.name.replace('.gz', ''), await Y.backupText(el.dataset.name)); } catch (err) { toast(err.message); } break; }
     case 'text-size': prefs.textSize = el.dataset.v; savePrefs(); applyTextSize(); renderMain(); break;
     case 'welcome': showWelcome(true); break;
-    case 'export': download(`daybook-backup-${T()}.json`, JSON.stringify(S.exportAll(), null, 1)); break;
     case 'del-tag': {
       const tg = S.get(el.dataset.tag);
       if (await ask({ title: `Delete tag "${tg.title}"?`, extra: '<p class="muted">It is removed from every to-do. The to-dos stay.</p>', ok: 'Delete', danger: true })) S.remove(tg.id);
@@ -2373,9 +1910,6 @@ document.addEventListener('click', async e => {
     case 'toast-extra': { const x = toastExtra; toastExtra = null; undoFn = null; $('#toast').classList.remove('show'); x && x.fn(); break; }
     case 'shortcuts': showShortcuts(); break;
     case 'theme': setTheme(el.dataset.v); break;
-    case 'push-on': pushOn(el); break;
-    case 'push-off': pushOff(); break;
-    case 'push-test': { el.disabled = true; el.textContent = 'Sending…'; try { const r = await Y.pushApi('push_test', {}); toast(r.sent ? 'Test sent. It should appear in a moment.' : 'Nothing was sent. Try turning notifications off and on.'); } catch (err) { toast(err.message); } el.disabled = false; el.textContent = 'Send a test'; break; }
     case 'icons': prefs.icons = el.dataset.v; savePrefs(); applyIcons(); renderSidebar(); renderMain(); break;
     case 'palette': prefs.palette = el.dataset.v; savePrefs(); applyPalette(); renderSidebar(); renderMain(); break;
     case 'theme-cycle': { const nx = isDarkNow() ? 'light' : 'dark'; setTheme(nx); toast(nx === 'dark' ? 'Dark mode' : 'Light mode'); break; }
@@ -2423,6 +1957,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.ma
 document.addEventListener('submit', e => {
   const f = e.target.closest('[data-act]');
   if (!f) return;
+  if (runAction('submit', f.dataset.act, f, e)) return;
   if (f.dataset.act === 'quick') {
     e.preventDefault();
     const input = f.q; const text = input.value.trim();
@@ -2432,14 +1967,6 @@ document.addEventListener('submit', e => {
   if (f.dataset.act === 'sync-auth') {
     e.preventDefault();
     syncAuth(f, e.submitter?.value || 'in');
-  }
-  if (f.dataset.act === 'mail-save') {
-    e.preventDefault();
-    loadMail({ do: 'save', address: f.address.value.trim(), password: f.password.value }, f.querySelector('button.btn'));
-  }
-  if (f.dataset.act === 'people-add') {
-    e.preventDefault();
-    const email = f.email.value.trim(); if (email) loadPeople({ do: 'allow', email }).then(() => toast(`${email} can sign up now`));
   }
   if (f.dataset.act === 'add-tag') {
     e.preventDefault();
@@ -3063,6 +2590,7 @@ document.addEventListener('drop', e => {
 
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (runAction('change', el.dataset.act, el, e)) return;
   const tid = state.openTask;
   if (el.dataset.f) {
     const f = el.dataset.f;
@@ -3120,13 +2648,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.act === 'badge-mode') { prefs.badge = el.value; savePrefs(); badgeNow = -1; updateBadge(); toast('Badge updated'); return; }
   if (el.dataset.act === 'feature') { prefs.features = { ...(prefs.features || {}), [el.dataset.k]: el.checked }; savePrefs(); renderSidebar(); return; }
   if (el.dataset.act === 'focus-pref') { const v = Math.max(1, Math.min(+el.max, Math.round(+el.value) || F.DEFAULTS[el.dataset.k])); el.value = v; F.setPrefs({ [el.dataset.k]: v }); return; }
-  if (el.dataset.act === 'push-pref') {
-    const pp = { ...pushPrefs(), [el.dataset.k]: el.checked }; localStorage.setItem('daybook.pushPrefs', JSON.stringify(pp));
-    if (pushState?.sub) Y.pushApi('push_prefs', { endpoint: pushState.sub.endpoint, prefs: pp }).catch(err => toast(err.message));
-    return;
-  }
   if (el.dataset.act === 'my-name') { el.disabled = true; Y.setName(el.value).then(n => toast(n ? `Saved. Others now see you as ${n}` : 'Name removed'), err => toast(err.message)).finally(() => { el.disabled = false; }); return; }
-  if (el.dataset.act === 'people-open') { loadPeople({ do: 'open', open: el.checked }); return; }
   if (el.dataset.orgPick) { el.checked ? orgPicked.add(el.dataset.orgPick) : orgPicked.delete(el.dataset.orgPick); return; }
   if (el.dataset.act === 'haptics') { localStorage.setItem('daybook.haptics', el.checked ? 'on' : 'off'); if (el.checked) haptic(); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
@@ -3221,6 +2743,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
 SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
+Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
+  PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION });
 Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),
   remindDaily: hhmm => {   // one repeating "Pray" to-do with a daily reminder, reused if it exists
     let t = S.list('task', t => !t.deleted && t.status === 'open' && t.title === 'Pray 🙏' && t.repeat)[0];
@@ -3270,11 +2794,6 @@ else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pending
 // Home-screen apps (iPhone, Mac Dock) can keep an old copy open for days.
 // When the app opens or comes back to the front, ask the server which version
 // is live; if it is newer, show a banner that reloads into it.
-// Chrome/Edge: keep the install offer so Settings can show an Install button.
-let installEvt = null;
-const standaloneNow = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (state.route.name === 'settings') renderMain(); });
-window.addEventListener('appinstalled', () => { installEvt = null; toast('Daybook is installed. Find it in your Dock or Launchpad.'); });
 let swReg = null;
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
 async function liveVersion() {
