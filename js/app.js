@@ -20,10 +20,11 @@ import * as Settings from './settings.js';
 import * as Sheet from './sheet.js';
 import { openSheet, renderSheet, setPanel } from './sheet.js';
 import { runAction } from './actions.js';
+import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.49.0';
+export const APP_VERSION = '1.50.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -636,12 +637,12 @@ const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m 
 function todayTop(tasks) {
   let h = '';
   if (state.dayPanel) h += dayPanel();
-  h += goalPins();
-  if (feat('estimates')) {
+  h += goalPins('today');
+  if (feat('estimates') && VO.on('today', 'planned')) {
     const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
     if (mins) h += `<p class="planned">${I.hourglass}<b>${fmtMins(mins)} planned</b>${n < open.length ? ` <span class="muted">· ${open.length - n} without an estimate</span>` : ''}</p>`;
   }
-  if (feat('todayEvents')) {
+  if (feat('todayEvents') && VO.on('today', 'appts')) {
     const evs = Cal.eventsOn(T());
     if (evs.length) h += `<section class="group appts"><h2 class="g-head">Appointments</h2>${evs.map(e => {
       const len = e.at && e.endAt ? Math.round((e.endAt - e.at) / 60000) : 0;
@@ -655,10 +656,12 @@ function todayTop(tasks) {
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
 // Goals pinned at the top of Today and Next 7 Days: year goals in colored text, this week's goals with a check.
-function goalPins() {
-  const ys = feat('todayGoals') ? Gl.pinRows() : [], ws = feat('goals') ? goalsNow() : [];
-  if (!ys.length && !ws.length) return '';
-  return `<section class="pins" aria-label="Goals">${ys.join('')}${ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('')}</section>`;
+function goalPins(list) {
+  const ys = feat('todayGoals') && VO.on(list, 'yearGoals') ? Gl.pinRows() : [], ws = feat('goals') && VO.on(list, 'weekGoals') ? goalsNow() : [];
+  const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
+  const prev = Gl.previewDue() && VO.on(list, 'preview') ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
+  if (!ys.length && !ws.length && !prompt && !prev) return '';
+  return `<section class="pins" aria-label="Goals">${ys.join('')}${ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('')}${prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : ''}</section>`;
 }
 async function editGoals() {
   const gs = goalsNow();
@@ -750,13 +753,14 @@ function taskRow(t, ctx) {
   const done = t.status !== 'open';
   const p = projectOf(t);
   const meta = [];
-  if (ctx !== 'project' && p) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
+  const vo = VO.has(ctx) ? k => VO.on(ctx, k) : () => true;
+  if (ctx !== 'project' && p && vo('project')) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
   { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   { const sd = !done && S.stepDue(t), st = sd && t.checklist.find(c => !c.done && c.due === sd); if (sd) meta.push(`<span class="chip chip-dl chip-step${sd <= T() ? ' late' : ''}" title="Step due: ${esc(st.title)}">${I.list}${esc(fmtDate(sd))}</span>`); }
-  for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
+  if (vo('tagLabels')) for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.goalId && ctx !== 'goal') { const g = S.get(t.goalId); if (g) meta.push(`<span class="chip chip-goal" title="Goal">${I.target}${esc(g.title || 'Goal')}</span>`); }
   if (t.quad && feat('matrix') && ctx !== 'matrix' && !done) meta.push(`<span class="chip chip-quad q${t.quad}" title="Matrix">${esc(Mx.quadName(t.quad))}</span>`);
   if (t.repeat) meta.push(`<span class="m-icon" title="${esc(repeatText(t.repeat))}">${I.repeat}</span>`);
@@ -809,6 +813,7 @@ function renderMainNow() {
   const allTasks = v.groups.flatMap(g => g.tasks);
   const tagIds = [...new Set(allTasks.flatMap(t => t.tagIds))].filter(id => S.get(id));
   for (const id of [...state.tags]) if (!tagIds.includes(id)) state.tags.delete(id);
+  if (VO.has(r.name) && !VO.on(r.name, 'tagBar')) state.tags.clear();   // no hidden filter when the chips are hidden
   const pass = t => [...state.tags].every(id => t.tagIds.includes(id));
 
   let h = `<div class="view">
@@ -828,13 +833,15 @@ function renderMainNow() {
     if (r.name === 'inbox') h += A.rambleButton();
     if (r.name === 'today') h += A.briefButton();
     if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
+    h += VO.button(r.name);
   }
   h += `</header>`;
+  h += VO.panel(r.name);
   if (r.name === 'inbox') h += A.ramblePanel();
   if (r.name === 'today') h += A.briefPanel();
   if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
   if (r.name === 'today') h += todayTop(allTasksOf(v));
-  if (r.name === 'week') h += goalPins();
+  if (r.name === 'week') h += goalPins('week');
 
   if (v.project) {
     const pr = v.project;
@@ -854,7 +861,7 @@ function renderMainNow() {
   }
   if (v.note) h += `<p class="v-note">${esc(v.note)}</p>`;
 
-  if (tagIds.length && r.name !== 'today' && r.name !== 'week') {
+  if (tagIds.length && (!VO.has(r.name) || VO.on(r.name, 'tagBar'))) {
     h += `<div class="tagbar" role="group" aria-label="Filter by tag">
       <button class="tagf${!state.tags.size ? ' on' : ''}" data-act="tag" data-tag="">All</button>
       ${tagIds.map(id => `<button class="tagf${state.tags.has(id) ? ' on' : ''}" data-act="tag" data-tag="${id}">${esc(S.get(id).title)}</button>`).join('')}
@@ -2482,6 +2489,7 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
     setReminder(t.id, hhmm);
   } });
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
+VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render: () => renderMain() });
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
 A.initAI({ esc, I, toast, feat, fmtDate, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
