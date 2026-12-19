@@ -9,3 +9,18 @@ test('a to-do moved to an area leaves its project and heading', () =>
   assert.deepEqual(taskHome('area', 'a1'), { projectId: null, areaId: 'a1', headingId: null }));
 test('no home means Inbox / loose', () =>
   assert.deepEqual(taskHome(null), { projectId: null, areaId: null, headingId: null }));
+
+import { stepDue, dueOf } from '../js/store.js';
+const task = (deadline, steps) => ({ deadline, checklist: steps.map(([due, done], i) => ({ id: 'c' + i, title: 's' + i, done: !!done, due })) });
+test('stepDue is the earliest open step date', () => {
+  assert.equal(stepDue(task(null, [['2026-12-20'], ['2026-12-18', true], ['2026-12-19'], [null]])), '2026-12-19');
+  assert.equal(stepDue(task(null, [])), null);
+  assert.equal(stepDue({}), null);
+});
+test('dueOf takes the earlier of deadline and step due', () => {
+  assert.equal(dueOf(task('2026-12-25', [['2026-12-20']])), '2026-12-20');
+  assert.equal(dueOf(task('2026-12-15', [['2026-12-20']])), '2026-12-15');
+  assert.equal(dueOf(task(null, [['2026-12-20']])), '2026-12-20');
+  assert.equal(dueOf(task('2026-12-25', [])), '2026-12-25');
+  assert.equal(dueOf(task(null, [])), null);
+});

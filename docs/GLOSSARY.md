@@ -12,6 +12,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Order** | A record's numeric sort key. Moving something gives it the midpoint of its new neighbours (`js/order.js`), so only that one record changes and syncs. |
 | **When** | The day a to-do is planned for (`when`: date, or `someday`). Not the deadline. |
 | **Deadline** | The day a to-do is due (`deadline`). |
+| **Step due** | A checklist step's own due date (`checklist[].due`). The earliest open one counts like a deadline for Today/Upcoming (`S.dueOf`). |
 | **This Evening** | A Today to-do marked `evening`. |
 | **Inbox / Today / Upcoming / Anytime / Someday / Logbook** | Things-style smart lists computed from records, not stored. |
 | **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |

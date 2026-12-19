@@ -15,7 +15,7 @@ Common fields on every record:
 | `order` | sort key |
 
 ## Task
-`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done}], waitingOn ({who, since} | null), status ('open'|'done'|'canceled'), completedAt`
+`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done,due}] (due: optional 'YYYY-MM-DD'; the earliest open step's due date makes the to-do show up in Today/Upcoming like a deadline), waitingOn ({who, since} | null), status ('open'|'done'|'canceled'), completedAt`
 
 ## Project
 `title, notes, areaId, when, deadline, tagIds, status, completedAt, color`

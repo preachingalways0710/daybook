@@ -23,7 +23,7 @@ import { runAction } from './actions.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.47.0';
+export const APP_VERSION = '1.48.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -220,7 +220,7 @@ const openTasks = f => S.list('task', t => isOpen(t) && (!f || f(t)));
 const isDated = t => t.when && t.when !== 'someday';
 // "Blocked by": waits for another open to-do; hidden from Today and Upcoming until that one is done.
 const blocker = t => { if (!t.blockedBy || !feat('blockedBy')) return null; const b = S.get(t.blockedBy); return b && !b.deleted && b.status === 'open' && b.id !== t.id ? b : null; };
-const inToday = t => !blocker(t) && ((isDated(t) && t.when <= T()) || (t.deadline && t.deadline <= T()));
+const inToday = t => !blocker(t) && ((isDated(t) && t.when <= T()) || (S.dueOf(t) && S.dueOf(t) <= T()));
 const inInbox = t => !t.projectId && !t.areaId && !t.when && !t.waitingOn;
 function projectOf(t) { return t.projectId ? S.get(t.projectId) : null; }
 function projectActive(t) { const p = projectOf(t); return !p || p.status === 'open'; }
@@ -260,9 +260,9 @@ function viewData(r) {
       return { ...LISTS.today, groups: [{ ...(feat('todayEvents') && Cal.eventsOn(t0).length ? { title: 'To-dos' } : {}), tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
     }
     case 'upcoming': {
-      const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && t.deadline && t.deadline > t0)));
+      const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && S.dueOf(t) && S.dueOf(t) > t0)));
       const by = new Map();
-      for (const t of tasks) { const k = isDated(t) ? t.when : t.deadline; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+      for (const t of tasks) { const k = isDated(t) ? t.when : S.dueOf(t); if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
       const groups = [...by.keys()].sort().map(k => ({ title: fmtDate(k), sub: k, tasks: by.get(k) }));
       return { ...LISTS.upcoming, groups, defaults: { when: S.addDays(t0, 1) }, empty: 'Nothing scheduled yet. Give a task a date and it shows up here.' };
     }
@@ -270,7 +270,7 @@ function viewData(r) {
       const groups = [];
       for (let i = 0; i < 7; i++) {
         const day = S.addDays(t0, i);
-        const tasks = openTasks(t => i === 0 ? inToday(t) : ((isDated(t) && t.when === day) || (!t.when && t.deadline === day)));
+        const tasks = openTasks(t => i === 0 ? inToday(t) : ((isDated(t) && t.when === day) || (!t.when && S.dueOf(t) === day)));
         groups.push({ title: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DOW_LONG[D(day).getDay()], sub: `${MON[D(day).getMonth()]} ${D(day).getDate()}`, tasks, day, always: true });
       }
       return { ...LISTS.week, groups, defaults: { when: t0 } };
@@ -408,7 +408,7 @@ function badgeCount(unseen) {
   const mode = prefs.badge || 'today', t0 = T();
   if (mode === 'off') return 0;
   if (mode === 'activity') return Object.values(unseen || unseenMap()).reduce((s, n) => s + n, 0);
-  if (mode === 'due') return S.list('task', t => t.status === 'open' && projectActive(t) && ((t.deadline && t.deadline <= t0) || (isDated(t) && t.when < t0))).length;
+  if (mode === 'due') return S.list('task', t => t.status === 'open' && projectActive(t) && ((S.dueOf(t) && S.dueOf(t) <= t0) || (isDated(t) && t.when < t0))).length;
   return S.list('task', t => t.status === 'open' && inToday(t) && projectActive(t)).length;
 }
 function updateBadge(unseen) {
@@ -757,6 +757,7 @@ function taskRow(t, ctx) {
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
+  { const sd = !done && S.stepDue(t), st = sd && t.checklist.find(c => !c.done && c.due === sd); if (sd) meta.push(`<span class="chip chip-dl chip-step${sd <= T() ? ' late' : ''}" title="Step due: ${esc(st.title)}">${I.list}${esc(fmtDate(sd))}</span>`); }
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
   if (t.goalId && ctx !== 'goal') { const g = S.get(t.goalId); if (g) meta.push(`<span class="chip chip-goal" title="Goal">${I.target}${esc(g.title || 'Goal')}</span>`); }
   if (t.quad && feat('matrix') && ctx !== 'matrix' && !done) meta.push(`<span class="chip chip-quad q${t.quad}" title="Matrix">${esc(Mx.quadName(t.quad))}</span>`);
@@ -1096,6 +1097,8 @@ function nextIdFor(t, date) {
   let h = 0; for (const c of t.id + date) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return t.id.slice(0, 24) + h.toString(16).padStart(8, '0') + t.id.slice(-4);
 }
+// A step's due date moves with its to-do: same number of days from the to-do's date.
+function stepShift(due, from, to) { return due && from && to ? S.addDays(due, daysBetween(from, to)) : null; }
 function spawnRepeat(t) {
   if (!t || !t.repeat || t.status === 'open' || (t.nextId && S.get(t.nextId))) return null;
   const today = T(), r = t.repeat;
@@ -1107,7 +1110,7 @@ function spawnRepeat(t) {
   const id = nextIdFor(t, when || deadline);
   if (S.get(id)) { S.update(t.id, { nextId: id }); return null; }
   const n = S.create('task', { id, title: t.title, notes: t.notes, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
-    checklist: t.checklist.map(c => ({ ...c, done: false })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order, ...(t.remindTime ? { remindTime: t.remindTime, remindBy: t.remindBy } : {}) });
+    checklist: t.checklist.map(c => ({ ...c, done: false, due: stepShift(c.due, isDated(t) ? t.when : t.deadline, when || deadline) })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order, ...(t.remindTime ? { remindTime: t.remindTime, remindBy: t.remindBy } : {}) });
   S.update(t.id, { nextId: n.id });
   return n;
 }

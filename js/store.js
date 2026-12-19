@@ -245,6 +245,18 @@ export function canRedo() { return redoStack.length > 0; }
 export function undo() { const s = undoStack.pop(); if (!s) return false; step = null; redoStack.push(replay(s)); return true; }
 export function redo() { const s = redoStack.pop(); if (!s) return false; step = null; undoStack.push(replay(s)); return true; }
 
+// The earliest due date among a to-do's open checklist steps (checklist[].due), or null.
+export function stepDue(t) {
+  let d = null;
+  for (const c of t.checklist || []) if (!c.done && c.due && (!d || c.due < d)) d = c.due;
+  return d;
+}
+// When a to-do is due: the earlier of its own deadline and its first open step's due date.
+export function dueOf(t) {
+  const s = stepDue(t);
+  return t.deadline && s ? (t.deadline < s ? t.deadline : s) : t.deadline || s;
+}
+
 // Where a to-do lives: in one project, or one area, or neither (Inbox / loose), never two at once.
 // Any move takes it out of its heading. Returns the patch; moveTask applies it.
 export function taskHome(kind, id) {
