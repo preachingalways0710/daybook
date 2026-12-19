@@ -12,7 +12,7 @@ Starting point: `js/app.js` 3,476 lines with 61 page-wide event listeners and a 
 
 ## Worth exploring (not done, needs mike's OK)
 
-4. **Started v1.46.0** (`js/actions.js`; Settings' 24 actions moved; the rest of the switch is core to-do/sidebar actions that move when the task sheet gets its own module). **The click switch** (`// ---------- events` in app.js, ~150 `data-act` cases): each feature module could register its own actions (`registerActions({ 'area-collapse': fn })`). Biggest remaining win for locality; touches most of app.js, so do it in a few steps.
+4. **Started v1.46.0, continued v1.47.0** (`js/actions.js`; Settings' 24 actions moved in v1.46.0; the to-do details card and its 25 actions moved to `js/sheet.js` in v1.47.0; ~65 list/sidebar/notes actions remain in app.js). **The click switch** (`// ---------- events` in app.js, ~150 `data-act` cases): each feature module could register its own actions (`registerActions({ 'area-collapse': fn })`). Biggest remaining win for locality; touches most of app.js, so do it in a few steps.
 5. **Done v1.46.0** (`js/settings.js`, ~500 lines out of app.js). **Settings pages** (calendars, notifications, email-in, people, backups, ~600 lines) could move to `js/settings.js`. Locality only, little depth gained.
 6. **Done v1.45.2.** **"Move a to-do somewhere"** builds the same `{ projectId, areaId, headingId: null }` patch in 5 places (incl. `ai.js`): a `moveTask(id, { project | area | inbox })` in the store would make the rule one place.
 
