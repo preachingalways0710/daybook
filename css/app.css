@@ -1793,3 +1793,13 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 /* The version sits on its own line under the name, so a narrow sidebar never cuts it off. */
 .brand-name { white-space: normal; overflow: visible; line-height: 1.15; }
 .brand-name .ver { display: block; margin: 1px 0 0; white-space: nowrap; }
+/* drag areas up and down: a line where the area will land */
+#sidebar .nav-area-row { position: relative; -webkit-touch-callout: none; }
+#sidebar .nav-area-row .nav-area { -webkit-touch-callout: none; -webkit-user-drag: none; }
+.nav-area-row.dragging-area { opacity: .45; }
+#sidebar [data-proj].area-drop-below { position: relative; }
+.area-drop-above::before, .area-drop-below::before { content: ''; position: absolute; left: 4px; right: 4px; height: 3px; border-radius: 2px; background: var(--blue); pointer-events: none; }
+.nav-area-row.area-drop-above::before { top: -9px; }
+.nav-area-row.area-drop-below::before { bottom: -6px; }
+[data-proj].area-drop-below::before { bottom: -3px; }
+@media (hover: hover) { .nav-area-row[draggable=true] { cursor: grab; } }
