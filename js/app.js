@@ -20,7 +20,7 @@ import * as SD from './sidebar-drag.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.45.1';
+export const APP_VERSION = '1.45.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2612,7 +2612,7 @@ async function bulkMoveIds(ids) {
   const r = await ask({ title: ids.length > 1 ? `Move ${ids.length} to-dos to` : 'Move to', fields: [{ type: 'choice', stack: true, options: opts }] });
   if (!r) return;
   const [kind, id] = r.value.split(':');
-  ids.forEach(t => S.update(t, { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null }));
+  ids.forEach(t => S.moveTask(t, kind, id));
   toast(ids.length > 1 ? `Moved ${ids.length} to-dos` : 'Moved');
 }
 function duplicateTasks() {
@@ -2956,7 +2956,7 @@ function taskTarget(e) {
   return t;
 }
 const TASK_LIST_DROPS = {
-  inbox: () => ({ projectId: null, areaId: null, headingId: null, when: null }),
+  inbox: () => ({ ...S.taskHome(null), when: null }),
   today: () => ({ when: T() }),
   upcoming: () => ({ when: S.addDays(T(), 1) }),
   week: () => ({ when: T() }),
@@ -2985,9 +2985,9 @@ document.addEventListener('drop', e => {
     if (state.route.name === 'project') patch.headingId = target.headingId || null;
     S.update(id, patch);
   } else if (t.dataset.proj) {
-    S.update(id, { projectId: t.dataset.proj, areaId: null, headingId: null }); toast(`Moved to ${S.get(t.dataset.proj).title}`);
+    S.moveTask(id, 'project', t.dataset.proj); toast(`Moved to ${S.get(t.dataset.proj).title}`);
   } else if (t.dataset.dropArea) {
-    S.update(id, { areaId: t.dataset.dropArea, projectId: null, headingId: null }); toast(`Moved to ${S.get(t.dataset.dropArea).title}`);
+    S.moveTask(id, 'area', t.dataset.dropArea); toast(`Moved to ${S.get(t.dataset.dropArea).title}`);
   } else if (t.dataset.dropList) {
     S.update(id, TASK_LIST_DROPS[t.dataset.dropList]()); toast(`Moved to ${LISTS[t.dataset.dropList].title}`);
   } else {
@@ -3080,7 +3080,7 @@ document.addEventListener('change', async e => {
     else if (f === 'headingId') S.update(tid, { headingId: el.value || null });
     else if (f === 'list') {
       const [kind, id] = el.value.split(':');
-      S.update(tid, { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null });
+      S.moveTask(tid, kind, id);
       renderSheet();
     } else if (f === 'estimate') {
       const m = Math.round(+el.value); S.update(tid, { estimate: m > 0 ? Math.min(m, 1440) : null }); state.panel = null; renderSheet();

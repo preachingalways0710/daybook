@@ -191,7 +191,7 @@ Return {"suggestions":[{"n":<to-do number>,"action":"today|tomorrow|someday|date
       else if (s.action === 'tomorrow') { patch = { when: S.addDays(today, 1) }; label = 'Yes, tomorrow'; }
       else if (s.action === 'someday') { patch = { when: 'someday' }; label = 'Yes, someday'; }
       else if (s.action === 'date' && isDate(s.date)) { patch = { when: s.date }; label = `Yes, ${C.fmtDate(s.date)}`; }
-      else if (s.action === 'project') { const pid = findProject(s.project); if (pid && pid !== t.projectId) { patch = { projectId: pid, areaId: null, headingId: null }; label = `Move to ${S.get(pid).title}`; } }
+      else if (s.action === 'project') { const pid = findProject(s.project); if (pid && pid !== t.projectId) { patch = S.taskHome('project', pid); label = `Move to ${S.get(pid).title}`; } }
       if (!patch) return null;
       return { key: `ai:${t.id}:${s.action}:${Date.now()}`, task: t, q: String(s.why || 'Make this change?').slice(0, 200), options: [[label, patch], ['No', null]] };
     }).filter(Boolean);

@@ -14,7 +14,7 @@ Starting point: `js/app.js` 3,476 lines with 61 page-wide event listeners and a 
 
 4. **The click switch** (`// ---------- events` in app.js, ~150 `data-act` cases): each feature module could register its own actions (`registerActions({ 'area-collapse': fn })`). Biggest remaining win for locality; touches most of app.js, so do it in a few steps.
 5. **Settings pages** (calendars, notifications, email-in, people, backups, ~600 lines) could move to `js/settings.js`. Locality only, little depth gained.
-6. **"Move a to-do somewhere"** builds the same `{ projectId, areaId, headingId: null }` patch in 5 places (incl. `ai.js`): a `moveTask(id, { project | area | inbox })` in the store would make the rule one place.
+6. **Done v1.45.2.** **"Move a to-do somewhere"** builds the same `{ projectId, areaId, headingId: null }` patch in 5 places (incl. `ai.js`): a `moveTask(id, { project | area | inbox })` in the store would make the rule one place.
 
 ## Speculative
 
