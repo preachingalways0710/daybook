@@ -191,16 +191,20 @@ export function todayStrip() {
 }
 
 // One quiet line per open year goal, for the pinned goals at the top of Today / Next 7 Days.
+// The year shown on Today: this year, or next year in December when only next year's goals exist.
+export function pinYear() {
+  const y = +S.today().slice(0, 4), open = g => g.status === 'open' || !g.status;
+  return !yearGoals(y).some(open) && new Date().getMonth() === 11 ? y + 1 : y;
+}
 export function pinRows() {
-  const t0 = S.today(), y = +t0.slice(0, 4);
-  let gy = y, gs = yearGoals(y).filter(g => g.status === 'open' || !g.status);
-  if (!gs.length && new Date().getMonth() === 11) { gy = y + 1; gs = yearGoals(gy).filter(g => g.status === 'open' || !g.status); }
+  const t0 = S.today(), y = +t0.slice(0, 4), gy = pinYear();
+  const gs = yearGoals(gy).filter(g => g.status === 'open' || !g.status);
   const q = qOf(t0), focus = gs.filter(g => +g.q === q && gy === y);
   return [...focus, ...gs.filter(g => !focus.includes(g))].slice(0, 5).map(g => {
     const [p] = progress(g), st = pace(g)[1], m = nextMilestone(g), late = m && m.date <= t0;
     const meta = st === 'behind' || st === 'late' ? `<span class="pin-warn">${PACE[st]}</span>` : late ? `<span class="pin-warn">${C.esc(m.title)}</span>` : p ? `${Math.round(p * 100)}%` : g.due ? `by ${fmt(g.due)}` : '';
     const hb = g.gtype === 'habit' ? `<button class="gl-hcheck small${doneToday(g) ? ' on' : ''}" data-gact="check" data-id="${g.id}" aria-label="Done today">${G.check}</button>` : '';
-    return `<div class="pin pin-y"><a class="pin-main" href="#/goals/g:${g.id}"><span class="pin-t">${C.esc(g.title || 'Goal')}</span>${meta ? `<span class="pin-m">${meta}</span>` : ''}</a>${hb}</div>`;
+    return `<div class="pin pin-y"><a class="pin-main" href="#/goals/g:${g.id}"><span class="pin-mk" aria-hidden="true">${G.achieve}</span><span class="pin-t">${C.esc(g.title || 'Goal')}</span>${meta ? `<span class="pin-m">${meta}</span>` : ''}</a>${hb}</div>`;
   });
 }
 
