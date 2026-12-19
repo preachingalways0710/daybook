@@ -1,0 +1,21 @@
+# Glossary
+
+Words used in Daybook's code, docs and conversations, so everyone (people and AI sessions) means the same thing.
+
+| Term | Meaning |
+|---|---|
+| **Record** | Any stored item: task, project, area, heading, tag, note, folder, and add-on types (goal, journal entry, prayer list…). One IndexedDB store, synced as a whole record. See `docs/data-model.md`. |
+| **To-do** | What the UI calls a `task` record. |
+| **Area** | A standing part of life (Ministry, Home). Holds projects and loose to-dos. Shown as a coloured bar in the sidebar. |
+| **Project** | A to-do list with an end. May sit in an area (`areaId`) or be loose. |
+| **Heading** | A divider inside a project; to-dos point to it with `headingId`. |
+| **Order** | A record's numeric sort key. Moving something gives it the midpoint of its new neighbours (`js/order.js`), so only that one record changes and syncs. |
+| **When** | The day a to-do is planned for (`when`: date, or `someday`). Not the deadline. |
+| **Deadline** | The day a to-do is due (`deadline`). |
+| **This Evening** | A Today to-do marked `evening`. |
+| **Inbox / Today / Upcoming / Anytime / Someday / Logbook** | Things-style smart lists computed from records, not stored. |
+| **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |
+| **Organize** | The panel that suggests tidy-ups; never changes anything without a yes. |
+| **Grip** | The ⋮⋮ handle on phone sidebar rows used to drag them. |
+| **Dirty** | A record changed on this device and not yet uploaded. |
+| **Shell** | The files the service worker caches so the app opens offline (`sw.js` SHELL list). |
