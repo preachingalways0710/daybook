@@ -24,3 +24,12 @@ test('dueOf takes the earlier of deadline and step due', () => {
   assert.equal(dueOf(task('2026-12-25', [])), '2026-12-25');
   assert.equal(dueOf(task(null, [])), null);
 });
+
+import { bodyHTML } from '../js/noteeditor.js';
+const ctx = { esc: s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'), linkify: (s, f) => f(s) };
+test('a note file line becomes a file block that keeps its Markdown', () => {
+  const h = bodyHTML('[A "b".pdf](att:12345678-abcd)', ctx);
+  assert.match(h, /data-md="\[A &quot;b&quot;\.pdf\]\(att:12345678-abcd\)"/);
+  assert.match(h, /data-id="12345678-abcd"/);
+});
+test('a note photo line points to its attachment', () => assert.match(bodyHTML('![](att:12345678-abcd)', ctx), /<img data-att-img="12345678-abcd"/));

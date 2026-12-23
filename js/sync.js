@@ -10,7 +10,7 @@ import * as S from './store.js';
 import { API_URL } from './config.js';
 
 const SESSION_KEY = 'daybook-session';
-const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'entry', 'attachment', 'note', 'feed', 'goal', 'prayerlist', 'prayer'];
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'entry', 'note', 'attachment', 'feed', 'goal', 'prayerlist', 'prayer'];
 
 export const configured = () => !!API_URL;
 
@@ -93,11 +93,23 @@ export async function signOut() {
 }
 
 // ---------- sync ----------
+// The server refuses a record over 1 MB (MAX_RECORD_BYTES in api/lib.php). Such a record stays on this
+// device, still marked as not uploaded, and status.tooBig names it so the app can say so.
+const MAX_RECORD = 990000, MAX_BATCH = 4e6;
+const bytes = r => new Blob([JSON.stringify(r)]).size;
 async function push() {
-  const dirty = S.dirtyRecords()
+  const tooBig = S.list('note', n => n.body.length > MAX_RECORD / 4 && bytes(S.forUpload(n)) > MAX_RECORD);
+  const skip = new Set(tooBig.map(n => n.id));
+  setStatus({ tooBig: tooBig.map(n => n.title || 'New Note') });
+  const dirty = S.dirtyRecords().filter(r => !skip.has(r.id))
     .sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type));
-  for (let i = 0; i < dirty.length; i += 400) {
-    const batch = dirty.slice(i, i + 400).map(S.forUpload);
+  for (let i = 0; i < dirty.length;) {
+    const batch = [];
+    for (let size = 0; i < dirty.length && batch.length < 400; i++) {
+      const r = S.forUpload(dirty[i]); size += bytes(r);
+      if (batch.length && size > MAX_BATCH) break;
+      batch.push(r);
+    }
     await api('push', { body: { records: batch } });
     S.markClean(batch);
   }

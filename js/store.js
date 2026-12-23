@@ -136,7 +136,8 @@ const DEFAULTS = {
   comment: { taskId: null, projectId: null, body: '', author: '', order: 0 },
   activity: { taskId: null, projectId: null, text: '', by: '', order: 0 },
   // A photo or file on a to-do. The file itself is kept on the device (IndexedDB) and on the server's disk (api file_put), not in the record. projectId follows the to-do so shared projects get it.
-  attachment: { taskId: null, entryId: null, prayerId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
+  // On a note (noteId), taskId holds the note's id too: app versions before 1.57 delete attachments whose taskId leads nowhere.
+  attachment: { taskId: null, entryId: null, prayerId: null, noteId: null, projectId: null, name: '', mime: '', size: 0, stored: false, order: 0 },
   // A calendar subscription (Google / Apple / .ics address), shown in Calendar. Private to its owner.
   feed: { title: '', url: '', color: '#8e8e93', order: 0 },
   // kind: week (Weekly Big 3) | year (a yearly goal) | review (a weekly/quarterly/year preview); see goals.js
@@ -352,8 +353,28 @@ export function exportAll() {
 
 export async function importAll(data) {
   if (!data || data.app !== 'daybook' || !Array.isArray(data.records)) throw new Error('Not a Daybook backup file');
+  for (const [id, url] of Object.entries(data.files || {})) await setMeta('file:' + id, await (await fetch(url)).blob());   // attachment files, as data: URLs
   mergeMany(data.records, true);   // imported items count as local changes, so they upload
   if (data.removeSamples) removeSamples();
+}
+
+// Notes brought in from another app carry importId, importName and importAt (their updatedAt on arrival),
+// so one import can be taken out again without touching anything else.
+export function imports() {
+  const by = new Map();
+  for (const n of list('note', n => n.importId)) {
+    const g = by.get(n.importId) || { id: n.importId, name: n.importName || 'Import', notes: 0, edited: 0 };
+    g.notes++; if (n.updatedAt !== n.importAt) g.edited++;
+    by.set(n.importId, g);
+  }
+  return [...by.values()];
+}
+export function removeImport(importId) {
+  const gone = new Set(list('note', n => n.importId === importId).map(n => n.id));
+  for (const id of gone) remove(id);
+  for (const a of list('attachment', a => gone.has(a.noteId))) remove(a.id);
+  for (const f of list('folder', f => f.importId === importId)) if (!list('note', n => n.folderId === f.id).length) remove(f.id);
+  return gone.size;
 }
 
 // The first-run sample data (see seed() below). Imported records use

@@ -427,6 +427,7 @@ function backupCard() {
       <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed). Dropbox and server backups (.json.gz) import too.</p>
       <div class="row"><button class="btn" data-act="export">Export backup</button>
       <label class="btn">Import backup<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
+      ${S.imports().map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${g.notes} note${g.notes === 1 ? '' : 's'} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}
       ${server}`);
 }
 function dropboxPart() {
@@ -527,6 +528,12 @@ registerActions('click', {
   'people-remove': el => loadPeople({ do: 'remove', email: el.dataset.email }),
   'backup-now': async el => { el.disabled = true; el.textContent = 'Backing up…'; try { await Y.backupNow(); toast('Backed up on your server'); backupCache = null; } catch (err) { toast(err.message); } renderMain(); },
   'backup-get': async el => { try { download(el.dataset.name.replace('.gz', ''), await Y.backupText(el.dataset.name)); } catch (err) { toast(err.message); } },
+  'import-undo': async el => {
+    const g = S.imports().find(g => g.id === el.dataset.id); if (!g) return;
+    const edited = g.edited ? ` ${g.edited} of them changed since the import, and those changes go too.` : '';
+    if (!(await ask({ title: `Take out “${g.name}”?`, extra: `<p class="muted">This removes its ${g.notes} note${g.notes === 1 ? '' : 's'}, with their photos and files, from Daybook on all your devices.${edited} The app they came from is not touched.</p>`, ok: 'Take out', danger: true }))) return;
+    toast(`${S.removeImport(g.id)} notes taken out`); renderMain();
+  },
   'export': () => download(`daybook-backup-${T()}.json`, JSON.stringify(S.exportAll(), null, 1)),
   ...Object.fromEntries(['dbx-key', 'dbx-connect', 'dbx-now', 'dbx-list', 'dbx-off', 'dbx-restore'].map(a => [a, el => dropboxAction(a, el)])),
 });

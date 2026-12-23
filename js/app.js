@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.56.0';
+export const APP_VERSION = '1.57.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -446,7 +446,7 @@ function syncText() {
   if (st.state === 'syncing') return 'Syncing…';
   if (st.state === 'offline') return 'Offline. Changes will sync when you are back online.';
   if (st.state === 'error') return 'Sync problem: ' + st.error;
-  if (st.state === 'ok') return 'Synced ' + ago(st.at);
+  if (st.state === 'ok') return 'Synced ' + ago(st.at) + (st.tooBig?.length ? `. Too big to sync (over 1 MB), only on this device: ${st.tooBig.join(', ')}` : '');
   return 'Not synced yet';
 }
 // ---------- Organize: a few quick questions (see js/organize.js) ----------
@@ -808,7 +808,7 @@ function renderMainNow() {
   if (r.name === 'settings') { main.innerHTML = Settings.settingsView(); return; }
   if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
-  if (NOTE_ROUTES.includes(r.name)) { main.innerHTML = notesMain(r); mountEditor(); return; }
+  if (NOTE_ROUTES.includes(r.name)) { const k = (r.name === 'notes' ? r.id : state.notesKey) || 'all'; if (k !== noteLimitFor) { noteLimit = N.PAGE; noteLimitFor = k; } main.innerHTML = notesMain(r); mountEditor(); noteListDrawn(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
@@ -952,7 +952,19 @@ function refreshNoteList() {
   const box = $('#n-list'); if (!box) return;
   const key = state.route.name === 'notes' ? (state.route.id || 'all') : (state.notesKey || 'all'), q = state.noteQuery.trim();
   const sel = state.route.name === 'note' ? state.route.id : state.noteSel;
-  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel, showFolder: !!q || !key.startsWith('folder:'), q, key });
+  const top = box.scrollTop;
+  box.innerHTML = N.listRows(q ? N.search(q) : N.notesIn(key), { esc, sel, showFolder: !!q || !key.startsWith('folder:'), q, key, limit: noteLimit });
+  box.scrollTop = top;
+  noteListDrawn();
+}
+// Long note lists are drawn a page at a time: the marker at the end of the list asks for the next page.
+let noteLimit = N.PAGE, noteLimitFor = null;   // how many rows, and for which folder
+const moreNotes = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) growNoteList(); }, { rootMargin: '600px' });
+function growNoteList() { noteLimit += N.PAGE; refreshNoteList(); }
+function noteListDrawn() {
+  moreNotes.disconnect();
+  const end = $('[data-n-more]'); if (end) moreNotes.observe(end);
+  hydrateAtt();
 }
 // The open note's editor (Apple Notes style, see noteeditor.js).
 let noteEd = null, warnedBig = false;
@@ -966,11 +978,12 @@ function mountEditor() {
     ctx: { esc, linkify },
     onChange: ({ title, body }) => {
       const n = S.get(id); if (!n || (n.title === title && n.body === body)) return;
-      if (body.length > 900000 && !warnedBig) { warnedBig = true; toast('This note is too big to sync. Move some photos to another note.'); }
+      if (body.length > 900000 && !warnedBig) { warnedBig = true; toast('This note is too big to sync. Move part of it to another note.'); }
       S.update(id, { title, body });
       refreshNoteList();
     },
     onImages: files => addPhotos(root, files),
+    onFile: openAttachment,
   });
   if (state.focusEditor === id) { state.focusEditor = null; focusEditor(root); }
 }
@@ -984,10 +997,18 @@ function focusEditor(root = $('[data-note-ed]')) {
 }
 async function addPhotos(root, files) {
   try {
-    const srcs = await Promise.all([...files].map(E.imageData));
-    root.focus(); E.insertImages(root, srcs);
+    const noteId = root.dataset.noteEd, srcs = [];
+    for (const f of [...files]) {
+      const p = await prepFile(f); if (!p) continue;
+      const a = S.create('attachment', { noteId, taskId: noteId, ...p.fields });
+      await S.setMeta('file:' + a.id, p.blob);
+      srcs.push(a.mime.startsWith('image/') ? 'att:' + a.id : { id: a.id, name: a.name.replace(/[[\]\n]/g, ' ') });
+    }
+    if (!srcs.length) return;
+    root.focus(); E.insertImages(root, srcs, esc); hydrateAtt();
     root.dispatchEvent(new Event('input'));
-  } catch { toast('Could not add that photo'); }
+    uploadSoon();
+  } catch { toast('Could not add that file'); }
 }
 function newNote(fields = {}) {
   const key = state.route.name === 'notes' ? state.route.id : state.route.name === 'note' ? state.notesKey : state.route.name === 'project' ? 'project:' + state.route.id : state.route.name === 'area' ? 'area:' + state.route.id : null;
@@ -1032,8 +1053,9 @@ async function folderMenu() {
 }
 function deleteNote(id) {
   const n = S.get(id); if (!n) return;
-  S.update(id, { deleted: true });
-  toast('Note deleted', () => S.update(id, { deleted: false }));
+  const ids = [id, ...S.list('attachment', a => a.noteId === id).map(a => a.id)];   // its photos and files go with it
+  ids.forEach(x => S.update(x, { deleted: true }));
+  toast('Note deleted', () => ids.forEach(x => S.update(x, { deleted: false })));
 }
 // Notes made from to-dos land in a Notes "Inbox" folder to sort later; you stay where you are.
 function notesInbox() {
@@ -1320,7 +1342,7 @@ async function fileBlob(id) {
   return b;
 }
 async function hydrateAtt() {
-  for (const img of document.querySelectorAll('#sheet img[data-att-img]:not([src])')) {
+  for (const img of document.querySelectorAll('#sheet img[data-att-img]:not([src]), .notes3 img[data-att-img]:not([src])')) {
     const id = img.dataset.attImg;
     if (!attUrls.has(id)) { const b = await fileBlob(id); if (!b) continue; attUrls.set(id, URL.createObjectURL(b)); }
     img.src = attUrls.get(id);
@@ -1332,21 +1354,27 @@ async function shrinkImage(file) {
     const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
     const k = Math.min(1, 2000 / Math.max(img.width, img.height));
     const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);   // JPEG has no transparency
+    g.drawImage(img, 0, 0, c.width, c.height);
     return await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
   } finally { URL.revokeObjectURL(url); }
 }
 async function addAttachments(taskId, files) {
   const t = S.get(taskId); if (!t) return;
   for (const f of files) {
-    let blob = f, mime = f.type || 'application/octet-stream', name = f.name || 'file';
-    if (/^image\/(jpeg|png|webp|heic|heif)/.test(mime)) { const b = await shrinkImage(f).catch(() => null); if (b) { blob = b; mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; } }
-    if (blob.size > MAX_FILE) { toast(`${name} is too big (${fmtSize(blob.size)}). The limit is 25 MB.`); continue; }
-    const a = S.create('attachment', { taskId, projectId: t.projectId || null, name, mime, size: blob.size, stored: false });
-    await S.setMeta('file:' + a.id, blob);
+    const p = await prepFile(f); if (!p) continue;
+    const a = S.create('attachment', { taskId, projectId: t.projectId || null, ...p.fields });
+    await S.setMeta('file:' + a.id, p.blob);
   }
   if (state.openTask === taskId) renderSheet();
   uploadSoon();
+}
+// A chosen file, ready to attach: photos are shrunk to JPEG, anything over the limit is refused.
+async function prepFile(f) {
+  let blob = f, mime = f.type || 'application/octet-stream', name = f.name || 'file';
+  if (/^image\/(jpeg|png|webp|heic|heif)/.test(mime)) { const b = await shrinkImage(f).catch(() => null); if (b) { blob = b; mime = 'image/jpeg'; name = name.replace(/\.\w+$/, '') + '.jpg'; } }
+  if (blob.size > MAX_FILE) { toast(`${name} is too big (${fmtSize(blob.size)}). The limit is 25 MB.`); return null; }
+  return { blob, fields: { name, mime, size: blob.size, stored: false } };
 }
 $('#att-input').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (state.openTask && files.length) addAttachments(state.openTask, files); });
 async function openAttachment(id) {
@@ -1377,6 +1405,7 @@ async function uploadPending() {
 // Attachments follow their to-do: same project (so sharing works), and gone when it is deleted.
 function sweepAttachments() {
   for (const a of S.list('attachment')) {
+    if (a.noteId) continue;   // a note's files are removed with it (deleteNote)
     if (a.entryId) { if (!S.get(a.entryId)) S.update(a.id, { deleted: true }); continue; }   // journal photos follow their entry
     if (a.prayerId) { const p = S.get(a.prayerId); if (!p || p.deleted) S.update(a.id, { deleted: true }); continue; }   // prayer photos follow their person
     const t = S.get(a.taskId);
@@ -1809,7 +1838,9 @@ function notesKey(e) {
   if (k === 'n') { e.preventDefault(); newNote(); return true; }
   if (k === '/' || ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'f')) { const s = $('[data-note-search]'); if (s && s.offsetParent) { e.preventDefault(); s.focus(); s.select(); return true; } if (r === 'note') { e.preventDefault(); go(state.lastNotesList || '#/notes'); setTimeout(() => $('[data-note-search]')?.focus(), 30); return true; } }
   if (e.metaKey || e.ctrlKey || e.altKey) return false;
-  const ids = noteRowIds(), cur = r === 'note' ? state.route.id : state.noteSel, i = ids.indexOf(cur);
+  const cur = r === 'note' ? state.route.id : state.noteSel;
+  let ids = noteRowIds(), i = ids.indexOf(cur);
+  if (i >= ids.length - 2 && $('[data-n-more]')) { growNoteList(); ids = noteRowIds(); }
   const openId = id => { if (narrow && r === 'notes') selectNote(id); else location.replace('#/note/' + id); };
   if (k === 'ArrowDown' || k === 'j') { e.preventDefault(); const id = ids[i < 0 ? 0 : Math.min(ids.length - 1, i + 1)]; if (id) openId(id); return true; }
   if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); const id = ids[i < 0 ? ids.length - 1 : Math.max(0, i - 1)]; if (id) openId(id); return true; }
@@ -2412,7 +2443,7 @@ document.addEventListener('change', async e => {
     try {
       const f = el.files[0];
       const text = /\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
-      await S.importAll(JSON.parse(text)); toast('Backup imported');
+      await S.importAll(JSON.parse(text)); toast('Imported'); renderMain();
     }
     catch (err) { toast('Could not import: ' + err.message); }
     el.value = '';
@@ -2428,7 +2459,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   if (e.target.matches('textarea')) autoGrow(e.target);
   if (e.target.matches('[data-ai-ramble], [data-ai-title]')) A.input(e.target);
-  if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; refreshNoteList(); }
+  if (e.target.matches('[data-note-search]')) { state.noteQuery = e.target.value; state.noteSel = null; noteLimit = N.PAGE; refreshNoteList(); $('#n-list').scrollTop = 0; }
 });
 // Notes toolbar: keep the caret in the note while clicking buttons, then apply the style.
 document.addEventListener('mousedown', e => { if (e.target.closest('.n-tools button')) e.preventDefault(); });
