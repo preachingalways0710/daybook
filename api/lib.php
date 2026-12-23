@@ -116,12 +116,13 @@ function bearer(): string {
 function token_user(PDO $db, string $token): ?array {
   if ($token === '') return null;
   $th = hash('sha256', $token);
-  $u = one($db, 'SELECT u.id, u.email, s.token_hash, s.label, s.created_at FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
+  $u = one($db, 'SELECT u.id, u.email, s.token_hash, s.label FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
   if (!$u) return null;
   $db->prepare('UPDATE #__sessions SET last_used = NOW() WHERE token_hash = ?')->execute([$th]);
-  // The Reminders Shortcut keeps one key: once a newer one is in use, the older ones stop working.
-  if ($u['label'] === REMINDERS_KEY) $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND label = ? AND created_at < ?')->execute([$u['id'], REMINDERS_KEY, $u['created_at']]);
-  unset($u['label'], $u['created_at']);
+  // The Reminders Shortcut cleans up its own keys: once one is in use, the others that were never used,
+  // or not for 3 days, stop working. (iPhone and Mac may briefly hold different keys, so in-use ones stay.)
+  if ($u['label'] === REMINDERS_KEY) $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND label = ? AND token_hash <> ? AND (last_used IS NULL OR last_used < NOW() - INTERVAL 3 DAY)')->execute([$u['id'], REMINDERS_KEY, $th]);
+  unset($u['label']);
   return $u;
 }
 
