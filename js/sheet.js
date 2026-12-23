@@ -11,8 +11,8 @@ import { kidsNamed } from './kidnames.js';
 import { registerActions } from './actions.js';
 
 // Helpers that live in app.js (handed over once at start-up).
-let $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText;
-export function initSheet(c) { ({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText } = c); }
+let $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText;
+export function initSheet(c) { ({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText } = c); }
 
 export function openSheet(id, panel = null, compose = false) {
   state.compose = compose;
@@ -184,7 +184,7 @@ ${attBlock(t)}
       ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body, mentionFmt(t.projectId))}</div></div></div>`).join('')}
       <div class="cmt-wrap"><input class="cmt-new" data-act="comment-new" placeholder="${Team.mentionable(t.projectId).length ? 'Add a comment, @ to mention' : 'Add a comment'}" aria-label="Add a comment" enterkeyhint="send" autocomplete="off"><div class="mention-pop" hidden></div></div>
     </div>` : ''}
-    ${isPhone() ? `<div class="sh-foot">
+    ${isPhone() || isTablet() ? `<div class="sh-foot">
       ${tool('more', I.more, 'More', '')}
       <span class="flex"></span>
       ${tool('when', I.upcoming, 'When', '')}${tool('people', I.at, 'Assign or waiting on', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}

@@ -8,6 +8,7 @@
 // addEventSource() and are drawn read-only next to the to-dos.
 
 import * as S from './store.js';
+import { isTablet } from './tablet.js';
 
 let ctx; // helpers from app.js: esc, I, openSheet, toggleTask, toast, go
 export function initCalendar(c) { ctx = c; }
@@ -34,7 +35,7 @@ function dayView() {
   const top = m => (m - FIRST * 60) / SLOT * ROW;
   let h = `<div class="tblk">`;
   h += `<aside class="tb-list"><h3 class="tb-h">To place</h3>${todo.length ? todo.map(x => `<button class="tb-item${cal.place === x.id ? ' on' : ''}" draggable="true" data-cal="tb-pick" data-id="${x.id}">${esc(x.title || 'New To-Do')}<span class="muted small">${x.estimate ? fmt(x.estimate) : '30m'}</span></button>`).join('') : '<p class="muted small">Everything for this day has a time.</p>'}
-    <p class="muted small tb-tip">${cal.place ? 'Now tap a time on the right.' : 'Tap a to-do, then tap a time. On a Mac you can also drag it.'}</p></aside>`;
+    <p class="muted small tb-tip">${cal.place ? 'Now tap a time on the right.' : 'Tap a to-do, then tap a time. ' + (isTablet() ? 'You can also hold it and drag.' : 'On a Mac you can also drag it.')}</p></aside>`;
   h += `<div class="tb-grid" style="--rows:${(LAST - FIRST) * 60 / SLOT};--row:${ROW}px">`;
   if (allDay.length) h += `<div class="tb-allday">${allDay.map(e => `<span class="tb-ad" style="--ev:${esc(e.color || '#8e8e93')}">${esc(e.title)}</span>`).join('')}</div>`;
   h += `<div class="tb-body">`;
@@ -228,7 +229,7 @@ export function renderCalendar() {
     h += `<section class="cm-agenda cd" data-day="${cal.cursor}"><div class="cd-head"><span class="cd-dow">${DOW[sd.getDay()]}</span><span class="cd-num">${MONTH[sd.getMonth()]} ${sd.getDate()}</span><button class="cd-add" data-cal="add" data-day="${cal.cursor}" aria-label="New to-do" title="New to-do (N)">${I.plus}</button></div>
       <div class="cd-items">${sel.length ? sel.map(it => itemHtml(it, cal.cursor)).join('') : '<p class="muted small">Nothing scheduled.</p>'}</div></section>`;
   }
-  h += `<p class="cal-hint muted small">${narrow() ? 'Press and hold a to-do, then drag it to another day.' : 'Drag to-dos between days to reschedule. Press ? for keyboard shortcuts.'}</p>`;
+  h += `<p class="cal-hint muted small">${narrow() || isTablet() ? 'Press and hold a to-do, then drag it to another day.' : 'Drag to-dos between days to reschedule. Press ? for keyboard shortcuts.'}</p>`;
   h += `<button class="fab" data-cal="add" data-day="${cal.cursor}" aria-label="New to-do" title="New to-do (N)">${I.plus}</button></div>`;
   return h;
 }

@@ -23,10 +23,11 @@ import * as Sheet from './sheet.js';
 import { openSheet, renderSheet, setPanel } from './sheet.js';
 import { runAction } from './actions.js';
 import * as VO from './viewopts.js';
+import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.61.0';
+export const APP_VERSION = '1.62.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -338,6 +339,7 @@ function render() {
   if (rn === 'home' && narrow && (state.mode === 'timer' || state.mode === 'calendar' || state.mode === 'journal')) state.mode = 'tasks';   // phone lists screen shows the task lists
   if (rn === 'home' && !narrow) state.route = state.mode === 'notes' ? { name: 'notes', id: null } : state.mode === 'calendar' ? { name: 'calendar', id: null } : state.mode === 'journal' ? { name: 'journal', id: null } : { name: 'today', id: null };
   $('#app').classList.toggle('on-home', state.route.name === 'home');
+  Tab.syncTablet();
   renderSidebar();
   renderMain();
 }
@@ -354,7 +356,7 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span></span>
-    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
+    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a>${Tab.sideButton()}</span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     ${feat('notes') ? `<button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>` : ''}
@@ -1908,7 +1910,7 @@ function isPhone() { return matchMedia(PHONE_MQ).matches; }
 // New to-dos go to the top of their list (Inbox included), not the bottom.
 const topOrder = S.topOrder;
 function newTodo(extra = {}) {
-  state.compose = isPhone();
+  state.compose = isPhone() || Tab.isTablet();
   const v = viewData(state.route);
   if (!v || v.noAdd) { const t = S.create('task', { order: topOrder() }); if (!state.compose) toast('Added to Inbox'); openSheet(t.id, null, state.compose); return; }
   const fields = { order: topOrder(), ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
@@ -2000,7 +2002,7 @@ function newHeading() {
   const hd = S.create('heading', { title: '', projectId: state.route.id });
   setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); return true;
 }
-function toggleSidebar() { prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); }
+function toggleSidebar() { if (Tab.isTablet() && $('#app').classList.contains('tuck')) return void Tab.toggleSide(); prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); Tab.syncTablet(); }
 
 // Quick find: lists, projects, areas, tags and to-dos.
 // ---------- command palette (⌘K, ⌘F or /): jump anywhere or run an action ----------
@@ -2097,7 +2099,7 @@ initMagicPlus({ onDrop(spot) {
   const near = b || a;
   if (near && ['anytime', 'someday', 'mine'].includes(state.route.name)) Object.assign(fields, { projectId: near.projectId, areaId: near.areaId, headingId: near.headingId });
   fields.order = Ord.between(b, a);
-  state.compose = isPhone();
+  state.compose = isPhone() || Tab.isTablet();
   const t = S.create('task', fields);
   openSheet(t.id, null, state.compose);
 } });
@@ -2559,7 +2561,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
 SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
-Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
+Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet: Tab.isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
 Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
   PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION });
 Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),
@@ -2590,6 +2592,7 @@ document.addEventListener('visibilitychange', () => {
 });
 await S.init();
 if (prefs.sideHidden) $('#app').classList.add('no-side');
+Tab.initTablet({ app: $('#app'), route: () => state.route.name, isWideRoute: n => Jr.ROUTES.includes(n), sideHidden: () => !!prefs.sideHidden, setSideHidden: toggleSidebar });
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
   tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
