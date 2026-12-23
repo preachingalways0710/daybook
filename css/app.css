@@ -104,6 +104,19 @@ svg { width: 18px; height: 18px; flex: none; }
 .chip-tag { background: var(--chip); }
 .chip-wait { background: #fdf3e2; color: #8a5509; }
 .sh-panel .tag-pick + .tag-pick, .sh-panel .tag-pick + .pn-row { margin-top: 8px; }
+.chip-by { background: #ece8fa; color: #5a3fb0; }
+.ot { display: flex; align-items: flex-start; gap: 12px; margin: 0 -12px; padding: 4px 12px; border-radius: 10px; }
+.ot .t-title { color: var(--ink2); }
+.ot-dot { flex: none; width: 20px; height: 20px; margin-top: 7px; display: grid; place-items: center; }
+.ot-dot::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--cbline); }
+.ot-more > summary { list-style: none; cursor: pointer; }
+.ot-more > summary::-webkit-details-marker { display: none; }
+@media (hover: hover) { .ot-more > summary:hover { background: var(--soft); } }
+.ot-in { margin: 0 0 8px 32px; color: var(--ink2); font-size: var(--fs-base); line-height: 1.5; overflow-wrap: anywhere; }
+.ot-in p { margin: 0 0 6px; white-space: pre-wrap; }
+.ot-in ul { margin: 0; padding-left: 18px; }
+.ot-in .done { text-decoration: line-through; color: var(--ink3); }
+.pn-hint { margin: 8px 0; }
 .chip-kid { background: #e5f4ea; color: #1c6b3c; }
 .chip-dl.late, .chip-date.late { color: var(--red); background: #fdeced; }
 .show-done { margin-top: 24px; font-size: var(--fs-sm); color: var(--ink3); min-height: 32px; }
@@ -696,6 +709,7 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 :root[data-theme="dark"] .cm-day.cursor:not(.today) .cm-num, :root[data-theme="dark"] .cy-day.cursor:not(.today) { background: #4a4f59; color: #fff; }
 :root[data-theme="dark"] .fv-lens button.on { background: #e6e7ea; color: #121315; border-color: #e6e7ea; }
 :root[data-theme="dark"] .chip-wait { background: #3a2d14; color: #e8b664; }
+:root[data-theme="dark"] .chip-by { background: #2f2750; color: #c3b3f7; }
 :root[data-theme="dark"] .chip-kid { background: #1b3425; color: #86d3a3; }
 :root[data-theme="dark"] .chip-dl.late, :root[data-theme="dark"] .chip-date.late { background: #3a1d20; }
 :root[data-theme="dark"] .toast { background: #2c2f35; }
