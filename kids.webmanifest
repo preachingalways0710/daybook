@@ -1,0 +1,16 @@
+{
+  "id": "./kids.html",
+  "name": "Kids’ To-Dos",
+  "short_name": "To-Dos",
+  "description": "Tap your name to see your to-dos.",
+  "start_url": "./kids.html",
+  "scope": "./kids.html",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

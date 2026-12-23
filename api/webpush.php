@@ -192,7 +192,7 @@ function send_shared_alerts(PDO $db): void {
     $ptitle = (string)(json_decode($proj['data'])->title ?? '') ?: 'a shared project';
     $actor = $list[0]['by'];
     $kinds = array_values(array_unique(array_column($list, 'kind')));
-    $name = display_name($actor['email']);
+    $name = $actor['as'] ?? display_name($actor['email']);   // 'as': one of the kids (kids.php)
     if (count($list) === 1) {
       $verb = ['added' => 'added', 'completed' => 'completed', 'moved' => 'moved'][$list[0]['kind']];
       $msg = ['title' => $ptitle, 'body' => "$name $verb “" . ($list[0]['title'] ?: 'a to-do') . '”'];

@@ -31,6 +31,7 @@ then open http://localhost:8000.
 
 - `js/sync.js` — sign-in, sync and sharing (talks to `api/`).
 - `api/` — PHP + MariaDB sync server.
+- `kids.html`, `js/kids.js`, `api/kids.php` — the kids' page and its shared login.
 - `js/store.js` — data layer (records, IndexedDB, merge for future sync). See [docs/data-model.md](docs/data-model.md).
 - `js/app.js` — views and interactions.
 - `js/notes.js` — Notes tab: folders, note list, search.

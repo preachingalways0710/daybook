@@ -6,6 +6,8 @@ import * as N from './notes.js';
 import * as F from './focus.js';
 import * as Team from './team.js';
 import * as Mx from './matrix.js';
+import * as Y from './sync.js';
+import { kidsNamed } from './kidnames.js';
 import { registerActions } from './actions.js';
 
 // Helpers that live in app.js (handed over once at start-up).
@@ -82,13 +84,16 @@ export function renderSheet() {
   if (P === 'assign') panel = `<div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}
       <button type="button" class="tagf${t.assignee ? '' : ' on'}" data-act="assign" data-email="">Nobody</button></div>`;
   if (P === 'deadline') panel = `<label class="pn-row">Deadline <input type="date" data-f="deadline" value="${t.deadline || ''}"></label>`;
-  if (P === 'wait') panel = `${waitPool(t).length ? `<div class="tag-pick">${waitPool(t).map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${waitPool(t).length ? 'Or someone else…' : 'Waiting on who?'}" aria-label="Waiting on who">
+  // The children on the kids' login, as one-tap choices.
+  const onKids = t.waitingOn && !t.waitingOn.email ? kidsNamed(t.waitingOn.who, Y.kidsList()) : [];
+  const kidPick = Y.kidsList().length ? `<div class="tag-pick">${Y.kidsList().map(k => `<button type="button" class="tagf${onKids.includes(k.name) ? ' on' : ''}" data-act="wait-kid" data-name="${esc(k.name)}">${Team.avatar(k.name, esc)} ${esc(k.name)}</button>`).join('')}</div>` : '';
+  if (P === 'wait') panel = `${waitPool(t).length ? `<div class="tag-pick">${waitPool(t).map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${waitPool(t).length ? 'Or someone else…' : 'Waiting on who?'}" aria-label="Waiting on who">
       <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
   if (P === 'people') {   // the @ button: who it's assigned to (shared projects) and who you're waiting on
     const pool = waitPool(t);
     panel = `${team ? `<div class="pn-label">Assign to</div><div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}</div>` : ''}
       <div class="pn-label">Waiting on</div>
-      ${pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}
+      ${pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}
       <div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${pool.length ? 'Or someone else…' : 'Name, e.g. Pastor João'}" aria-label="Waiting on who" enterkeyhint="done"></div>`;
   }
   if (P === 'tags') panel = `<div class="tag-pick">${S.list('tag').map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
@@ -258,6 +263,14 @@ registerActions('click', {
     const e = el.dataset.email, on = t.waitingOn?.email === e;
     S.update(t.id, { waitingOn: { since: T(), ...t.waitingOn, who: on ? '' : Team.plainName(e), email: on ? null : e } });
     state.panel = null; renderSheet();
+  },
+  // Tap a second child to add them ("Tom, Bea"); tap again to take them off.
+  'wait-kid': el => {
+    const t = S.get(state.openTask); if (!t) return;
+    const n = el.dataset.name, had = t.waitingOn && !t.waitingOn.email ? kidsNamed(t.waitingOn.who, Y.kidsList()) : [];
+    const now = had.includes(n) ? had.filter(x => x !== n) : [...had, n];
+    S.update(t.id, { waitingOn: now.length ? { since: T(), ...t.waitingOn, who: now.join(', '), email: null } : null });
+    renderSheet();
   },
   's-toggle': (el, ev) => { const tid = state.openTask; toggleTask(tid); renderSheet(); },
   'when': (el, ev) => {

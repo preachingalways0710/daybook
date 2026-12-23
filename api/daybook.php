@@ -72,7 +72,7 @@ function create_rec(PDO $db, array $u, string $type, array $fields): array {
 }
 
 // Only the changed fields travel, each with a new clock, like store.update().
-function update_rec(PDO $db, array $u, array $cur, array $patch): array {
+function update_rec(PDO $db, array $u, array $cur, array $patch, string $via = 'via assistant'): array {
   $t = now_ms(); $send = ['id' => $cur['id'], 'type' => $cur['type'], 'updatedAt' => $t, 'deviceId' => DEVICE, 'clock' => []];
   foreach ($patch as $k => $v) {
     if (($cur[$k] ?? null) === $v) continue;
@@ -81,12 +81,12 @@ function update_rec(PDO $db, array $u, array $cur, array $patch): array {
   if (!$send['clock']) return $cur;
   $send['clock'] = (object)$send['clock'];
   write($db, $u, $send);
-  if ($cur['type'] === 'task') log_activity($db, $u, $cur, array_keys((array)$send['clock']));
+  if ($cur['type'] === 'task') log_activity($db, $u, $cur, array_keys((array)$send['clock']), false, $via);
   return $cur;
 }
 
 // Shared projects keep a "who changed what" log (same texts as js/team.js).
-function log_activity(PDO $db, array $u, array $t, array $keys, bool $isNew = false): void {
+function log_activity(PDO $db, array $u, array $t, array $keys, bool $isNew = false, string $via = 'via assistant'): void {
   if (empty($t['projectId']) || !one($db, 'SELECT 1 FROM #__project_members WHERE project_id = ? LIMIT 1', [$t['projectId']])) return;
   $q = '"' . ($t['title'] ?: 'New To-Do') . '"';
   $texts = [];
@@ -96,7 +96,7 @@ function log_activity(PDO $db, array $u, array $t, array $keys, bool $isNew = fa
     if (in_array('projectId', $keys, true)) $texts[] = "moved $q into this project";
     if (in_array('when', $keys, true) && $t['when'] && $t['when'] !== 'someday') $texts[] = "scheduled $q for {$t['when']}";
   }
-  foreach ($texts as $x) create_rec($db, $u, 'activity', ['projectId' => $t['projectId'], 'taskId' => $t['id'], 'text' => $x . ' (via assistant)', 'by' => $u['email']]);
+  foreach ($texts as $x) create_rec($db, $u, 'activity', ['projectId' => $t['projectId'], 'taskId' => $t['id'], 'text' => "$x ($via)", 'by' => $u['email']]);
 }
 
 // A project/area/folder/tag given by id or by (case-insensitive) title.

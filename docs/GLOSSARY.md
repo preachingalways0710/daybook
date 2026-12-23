@@ -17,6 +17,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **This Evening** | A Today to-do marked `evening`. |
 | **Inbox / Today / Upcoming / Anytime / Someday / Logbook** | Things-style smart lists computed from records, not stored. |
 | **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |
+| **Kids' login** | One shared sign-in for the children, set in Settings › Kids' login. Opens only `kids.html`: tap a name, see and check off the to-dos Waiting On that child. Not an account (`api/kids.php`). |
 | **Organize** | The panel that suggests tidy-ups; never changes anything without a yes. |
 | **Action** | What a button, form or switch does, named by its `data-act` and registered in `js/actions.js`. |
 | **Sheet** | The to-do details card (`#sheet` dialog), built in `js/sheet.js`; on phones a new to-do opens it as the compose card. |

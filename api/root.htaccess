@@ -2,6 +2,8 @@
 # Routes the Claude connector (MCP) and its OAuth sign-in into api/.
 RewriteEngine On
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+# Short address for the kids' page.
+RewriteRule ^kids/?$ https://preachingalways0710.github.io/daybook/kids.html [R=302,L]
 RewriteRule ^mcp/?$ api/mcp.php [L,QSA]
 RewriteRule ^\.well-known/oauth-protected-resource(/.*)?$ api/oauth.php?r=prm [L,QSA]
 RewriteRule ^\.well-known/oauth-authorization-server(/.*)?$ api/oauth.php?r=meta [L,QSA]
