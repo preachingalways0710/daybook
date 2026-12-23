@@ -18,6 +18,21 @@ export function initSettings(c) {
     PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION } = c);
 }
 
+// ---------- closed sections: one row each (name, short status); the rest shows when it is opened ----------
+// Every section starts closed. What was opened or closed by hand is kept while Settings is on screen,
+// because the screen is redrawn whenever server data arrives.
+const opened = new Map();   // key -> true/false
+document.addEventListener('toggle', e => { const k = e.target.dataset?.sec; if (k) opened.set(k, e.target.open); }, true);
+window.addEventListener('hashchange', () => { if (!/^#\/settings/.test(location.hash)) opened.clear(); });
+function section(key, title, status, body, { open = false, cls = '' } = {}) {
+  return `<details class="set-sec ${cls}" data-sec="${key}"${opened.get(key) ?? open ? ' open' : ''}>
+    <summary><span class="set-name">${title}</span><span class="set-st">${status || ''}</span><span class="set-chev">${CHEV}</span></summary>
+    <div class="set-body">${body}</div></details>`;
+}
+const CHEV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+const group = (title, ...rows) => rows.some(Boolean) ? `<section class="card set-group"><h2>${title}</h2><div class="set-list">${rows.join('')}</div></section>` : '';
+const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
 // ---------- install (Chrome/Edge keep the install offer so Settings can show an Install button) ----------
 let installEvt = null;
 const standaloneNow = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
@@ -35,12 +50,11 @@ function calendarsCard() {
     return `<div class="tok-row"><span class="feed-name"><button type="button" class="feed-dot" data-act="feed-color" data-id="${f.id}" style="background:${esc(f.color)}" aria-label="Color for ${esc(f.title)}"></button><span><b>${esc(f.title || 'Calendar')}</b><br><span class="muted small${err || bad ? ' feed-err' : ''}">${esc(st)}</span></span></span>
       ${err || bad ? `<button class="btn-small" data-act="feed-fix" data-id="${f.id}">Fix</button>` : ''}<button class="btn-small" data-act="feed-del" data-id="${f.id}">Remove</button></div>`;
   }).join('');
-  return `<section class="card">
-    <h2>Calendars</h2>
+  const list = Feeds.feeds(), bad = list.some(f => Feeds.feedError(f.id) || (googleShareId(f.url) !== null && !/\/ical\//.test(f.url)));
+  return section('calendars', 'Calendars', bad ? '<span class="feed-err">Needs a fix</span>' : list.length ? many(list.length, 'calendar') : 'None yet', `
     <p>Show your Google or Apple calendar in Calendar, next to your to-dos. Events are read-only and refresh every 15 minutes.</p>
     ${rows}
-    <div class="row"><button class="btn" data-act="feed-add">Add a calendar</button></div>
-  </section>`;
+    <div class="row"><button class="btn" data-act="feed-add">Add a calendar</button></div>`);
 }
 // Google's "shareable link" (…?cid=…) or embed link is not a calendar address. Returns the calendar's
 // id in Google's base64 form, used for the direct link to that calendar's settings page.
@@ -95,23 +109,24 @@ async function fixFeed(f) {
 }
 
 function syncCard() {
-  if (!Y.configured()) return `<section class="card"><h2>Sync</h2><p>Sync between your devices is being set up. Until then, tasks live only on this device.</p></section>`;
+  if (!Y.configured()) return section('sync', 'Sync', 'Off', '<p>Sync between your devices is being set up. Until then, tasks live only on this device.</p>');
   const u = Y.user();
-  if (!u) return `<section class="card"><h2>Sync</h2>
+  if (!u) return section('sync', 'Sync', 'Not signed in', `
       ${Y.pendingInvite() ? '<p class="invite-note">You have been invited to a shared project. Create an account (or sign in) to join it.</p>' : '<p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>'}
       <form class="sync-form" data-act="sync-auth">
         <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
         <input name="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
         <div class="row"><button class="btn primary" name="mode" value="in">Sign in</button><button class="btn" name="mode" value="up">Create account</button></div>
-      </form></section>`;
+      </form>`, { open: true });
   const st = Y.getStatus();
-  return `<section class="card"><h2>Sync</h2>
+  const bad = st.state === 'error';
+  return section('sync', 'Sync', bad ? '<span class="feed-err">Sync problem</span>' : esc(u.email), `
     <p>Signed in as <b>${esc(u.email)}</b>.</p>
     <label class="name-row">Your name <input data-act="my-name" value="${esc(Y.nameFor(u.email))}" placeholder="First name, e.g. Mike" maxlength="60" autocomplete="given-name" enterkeyhint="done"></label>
     <p class="muted small">People you share with see this name and can @mention you by your first name.</p>
     <p class="sync-status ${st.state}">${esc(syncText())}</p>
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
-    <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p></section>`;
+    <p class="muted small">Share a project from its ••• menu, or right-click it in the sidebar (long-press on iPhone). People you invite see only that project.</p>`, { open: bad });
 }
 // ---------- Notifications (Web Push): shared-list alerts ----------
 const pushOk = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -139,7 +154,7 @@ function notifyCard() {
   else { const pp = pushPrefs(); body = `<p>Notifications are on for this device. Tell me when someone, in a shared project:</p>
       ${[['added', 'adds a to-do'], ['completed', 'completes a to-do'], ['moved', 'moves a to-do'], ['mentions', '@mentions me, assigns me a to-do, is waiting on me or nudges me']].map(([k, l]) => `<label class="chk"><input type="checkbox" data-act="push-pref" data-k="${k}"${pp[k] ? ' checked' : ''}> ${l}</label>`).join('')}
       <div class="row"><button class="btn" data-act="push-test">Send a test</button><button class="btn" data-act="push-off">Turn off</button></div>`; }
-  return `<section class="card"><h2>Notifications</h2>${body}</section>`;
+  return section('notifications', 'Notifications', pushOk() && pushState ? (pushState.sub ? 'On for this device' : 'Off') : '', body);
 }
 function b64uToBytes(s) { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
 async function pushOn(btn) {
@@ -165,25 +180,30 @@ async function pushOff() {
 // ---------- Connect an assistant (Claude connector, Duet, Apple Shortcut) ----------
 const MCP_URL = API_URL.replace(/api\/?$/, 'mcp');
 let tokenCache = null, tokenLoading = false;
-function assistantCard() {
+function keysCard() {
   if (!Y.configured() || !Y.user()) { tokenCache = null; return ''; }
   if (!tokenCache) loadTokens();
   const rows = (tokenCache || []).map(t => `<div class="tok-row"><span><b>${esc(t.label)}</b>${t.current ? ' (this device)' : ''}<br><span class="muted small">Last used ${esc(t.lastUsed ? t.lastUsed.slice(0, 10) : 'never')}</span></span>
       ${t.current ? '' : `<button class="btn-small" data-act="tok-revoke" data-id="${esc(t.id)}" data-label="${esc(t.label)}">Disconnect</button>`}</div>`).join('');
-  return `<section class="card">
-    <h2>Connect an assistant</h2>
+  return section('keys', 'Devices and keys', tokenCache ? `${tokenCache.length} connected` : '', `
+    <p>Every device, assistant and Shortcut that can open your Daybook. Disconnect any you no longer use.</p>
+    ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
+    <p>For an Apple Shortcut or another app, make a personal token:</p>
+    <div class="row"><button class="btn" data-act="tok-new">New token</button></div>`);
+}
+function assistantCard() {
+  if (!Y.configured() || !Y.user()) return '';
+  return section('assistant', 'Claude and Duet', '', `
     <p>Let Claude (and Duet) read, add, complete and reschedule your to-dos and notes. In Claude, add a custom connector with this address, then sign in with your Daybook email and password:</p>
     <div class="row"><input readonly value="${esc(MCP_URL)}" aria-label="Connector address"><button class="btn" data-act="copy" data-text="${esc(MCP_URL)}">Copy</button></div>
-    <p>For an Apple Shortcut or another app, make a personal token:</p>
-    <div class="row"><button class="btn" data-act="tok-new">New token</button></div>
-    <p class="muted small">In Claude, the <b>+</b> menu › Daybook has two ready prompts: <b>Morning brief</b> (what's due, late and waiting, plus a top 3) and <b>Ramble to to-dos</b> (type or dictate everything on your mind, in English or Portuguese, and Claude turns it into to-dos after you say yes).</p>
-    <h3 class="small">Siri and Reminders</h3>
-    <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into your Inbox. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
-    <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button>${REMINDERS_SHORTCUT ? '<button class="btn" data-act="rem-setup">Set up Reminders</button>' : ''}</div>
-    <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
-    <h3 class="small">Devices, assistants and tokens</h3>
-    ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
-  </section>`;
+    <p class="muted small">In Claude, the <b>+</b> menu › Daybook has two ready prompts: <b>Morning brief</b> (what's due, late and waiting, plus a top 3) and <b>Ramble to to-dos</b> (type or dictate everything on your mind, in English or Portuguese, and Claude turns it into to-dos after you say yes).</p>`);
+}
+function siriCard() {
+  if (!Y.configured() || !Y.user()) return '';
+  return section('siri', 'Siri and Reminders', 'Set up', `
+    <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into Daybook. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
+    <div class="row">${REMINDERS_SHORTCUT ? '<button class="btn" data-act="rem-setup">Set up Reminders</button>' : ''}<button class="btn" data-act="siri-setup">Set up Siri</button></div>
+    <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>`);
 }
 // ---------- Email to Inbox: forward an email to a mailbox, it becomes a to-do ----------
 let mailCache = null, mailLoading = false;
@@ -191,16 +211,13 @@ function mailCard() {
   if (!feat('emailIn') || !Y.configured() || !Y.user()) { if (!Y.user()) mailCache = null; return ''; }
   if (!mailCache) { loadMail(); return ''; }
   const M = mailCache, me = esc(Y.user().email);
-  if (M.address && !M.editing) return `<section class="card">
-    <h2>Email to Inbox</h2>
+  if (M.address && !M.editing) return section('mail', 'Email to Inbox', 'On', `
     <p>Send or forward an email to <b>${esc(M.address)}</b> from <b>${me}</b>. The subject becomes a to-do in your Inbox and the message goes in its notes, usually within a minute.</p>
     <div class="row"><button type="button" class="btn" data-act="copy" data-text="${esc(M.address)}">Copy address</button>${M.owner ? '<button type="button" class="btn" data-act="mail-edit">Change</button>' : ''}</div>
     ${M.msg ? `<p class="mail-status good" role="status">${esc(M.msg)}</p>` : ''}
-    <p class="muted small">Only emails from a Daybook account's own address are accepted. Anything else is deleted.</p>
-  </section>`;
+    <p class="muted small">Only emails from a Daybook account's own address are accepted. Anything else is deleted.</p>`);
   if (!M.owner) return '';
-  return `<section class="card">
-    <h2>Email to Inbox</h2>
+  return section('mail', 'Email to Inbox', M.address ? 'On' : 'Not set up', `
     <p>Forward emails to a mailbox of your own and they land in your Inbox as to-dos.</p>
     <ol class="small">
       <li>In Hostinger, open <b>hPanel › Emails</b> for brazilministry.com and create a mailbox, for example <b>daybook@brazilministry.com</b>, with its own password.</li>
@@ -212,8 +229,7 @@ function mailCard() {
       <div class="row"><button class="btn">Save</button>${M.editing ? '<button type="button" class="btn" data-act="mail-cancel">Cancel</button>' : ''}</div>
       <p class="mail-status" role="status"></p>
     </form>
-    <p class="muted small">The password is kept on your server only, so it can read that mailbox.</p>
-  </section>`;
+    <p class="muted small">The password is kept on your server only, so it can read that mailbox.</p>`);
 }
 async function loadMail(body, btn) {
   if (mailLoading && !body) return; mailLoading = true;
@@ -224,7 +240,7 @@ async function loadMail(body, btn) {
     mailLoading = false;
     if (body) {   // keep the message on the card, a toast is too easy to miss
       toast(err.message);
-      const st = btn?.closest('section')?.querySelector('.mail-status');
+      const st = btn?.closest('details')?.querySelector('.mail-status');
       if (st) { st.textContent = err.message.match(/fetch|network/i) ? 'No connection to the server. Try again when you are online.' : err.message; st.className = 'mail-status bad'; }
     }
     return;   // offline: don't re-render, or Settings would retry in a loop
@@ -239,14 +255,12 @@ function peopleCard() {
   if (notOwner) return '';
   if (!peopleCache) { loadPeople(); return ''; }
   const P = peopleCache;
-  return `<section class="card">
-    <h2>People</h2>
+  return section('people', 'People', P.open ? 'Anyone can sign up' : P.allowed.length ? many(P.allowed.length, 'person').replace('persons', 'people') : 'Just you', `
     <p>Add someone's email so they can create their own Daybook account, without sharing a project first. They see only what you share with them.</p>
     <form class="row" data-act="people-add"><input name="email" type="email" placeholder="Their email" aria-label="Email to allow"><button class="btn">Allow</button></form>
     ${P.allowed.map(a => `<div class="tok-row"><span><b>${esc(a.email)}</b><br><span class="muted small">${a.joined ? 'Has an account' : 'Can sign up'}</span></span><button class="btn-small" data-act="people-remove" data-email="${esc(a.email)}">Remove</button></div>`).join('')}
     <label class="chk"><input type="checkbox" data-act="people-open"${P.open ? ' checked' : ''}> Allow anyone to sign up</label>
-    <p class="muted small">Leave this off. Anyone who finds the link could make an account on your server (they still can't see your to-dos).</p>
-  </section>`;
+    <p class="muted small">Leave this off. Anyone who finds the link could make an account on your server (they still can't see your to-dos).</p>`);
 }
 async function loadPeople(body) {
   if (peopleLoading && !body) return; peopleLoading = true;
@@ -326,7 +340,7 @@ async function siriSetup(btn) {
       <li>New shortcut <b>Reminders to Daybook</b>. Add <b>Find Reminders</b> where <i>Is Not Completed</i>.</li>
       <li>Add <b>Repeat with Each</b>. Inside it, copy the same <b>Get Contents of URL</b> action, with <b>title</b> = <i>Repeat Item › Title</i> and <b>notes</b> = <i>Repeat Item › Notes</i>.</li>
       <li>Still inside, add <b>Remove Reminders</b> with <i>Repeat Item</i>.</li>
-      <li>Easiest: tap <b>Set up Reminders</b> in Settings for a ready-made copy of this Shortcut. Then make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › 7:00 AM › Daily › <b>Run Immediately</b> › this shortcut. Repeat for a few more times (say 10 AM, 1 PM, 4 PM, 7 PM, 10 PM).</li>
+      <li>Easiest: tap <b>Set up Reminders</b> in Settings › Siri and Reminders for a ready-made copy of this Shortcut. Then make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › 7:00 AM › Daily › <b>Run Immediately</b> › this shortcut. Repeat for a few more times (say 10 AM, 1 PM, 4 PM, 7 PM, 10 PM).</li>
       <li>Also add <b>Charger</b> › <i>Is Connected</i>, and <b>App</b> › Reminders › <i>Is Opened</i> and <i>Is Closed</i>, each <b>Run Immediately</b> › this shortcut.</li>
     </ol>
     <p class="muted small">iPhone can't run a Shortcut the moment Siri adds a reminder, so these triggers sweep them over: “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox within a few hours, or right away when you plug in or open Reminders. For instant capture, say “Hey Siri, Add to Daybook” instead.</p>
@@ -334,8 +348,30 @@ async function siriSetup(btn) {
   if (state.route.name === 'settings') renderMain();
 }
 
-export function settingsView() {
+function focusCard() {
+  const f = F.getPrefs();
+  return section('focus', 'Focus timer', `${f.focus} min, ${f.short} min break`, `
+      <p>Start it from a to-do (the timer button, or press F). Focus time is added to the to-do.</p>
+      <div class="row focus-prefs">${[['focus', 'Focus'], ['short', 'Break'], ['long', 'Long break'], ['every', 'Long break every']].map(([k, l]) => `<label>${l} <input type="number" min="1" max="${k === 'every' ? 12 : 120}" data-act="focus-pref" data-k="${k}" value="${f[k]}"> ${k === 'every' ? 'focuses' : 'min'}</label>`).join('')}</div>`);
+}
+function tagsCard() {
   const tags = S.list('tag');
+  return section('tags', 'Tags', tags.length ? many(tags.length, 'tag') : 'None yet', `
+      ${tags.length ? tags.map(t => `<div class="tag-row"><input data-tagname="${t.id}" value="${esc(t.title)}" aria-label="Tag name"><button class="icon-btn" data-act="del-tag" data-tag="${t.id}" aria-label="Delete tag ${esc(t.title)}">${I.x}</button></div>`).join('') : '<p class="muted">No tags yet. Type #name when adding a to-do.</p>'}
+      <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>`);
+}
+function installCard() {
+  return section('install', 'Install on your devices', standaloneNow() ? 'Installed here' : '', `
+      <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
+      ${installEvt ? '<p><button class="btn" data-act="install-app">Install Daybook as an app</button></p>' : ''}
+      ${standaloneNow() ? '<p><b>This window is the installed app.</b></p>' : ''}
+      <p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i>. Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>
+      <p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>
+      <p class="muted">Once installed it opens like an app and works without internet.</p>`);
+}
+
+export function settingsView() {
+  const ai = A.settingsCard();
   return `<div class="view settings">
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
@@ -355,46 +391,19 @@ export function settingsView() {
       <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
     </section>
     <section class="card">
+      <h2>Sidebar</h2>
+      <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
+      <div class="side-lists">${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}</div>
+    </section>
+    <section class="card">
       <h2>Features</h2>
       <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
       ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
     </section>
-    ${syncCard()}
-    ${notifyCard()}
-    ${calendarsCard()}
-    ${mailCard()}
-    ${peopleCard()}
-    ${A.settingsCard()}
-    ${assistantCard()}
-    ${backupCard()}
-    <section class="card">
-      <h2>Focus timer</h2>
-      <p>Start it from a to-do (the timer button, or press F). Focus time is added to the to-do.</p>
-      <div class="row focus-prefs">${[['focus', 'Focus'], ['short', 'Break'], ['long', 'Long break'], ['every', 'Long break every']].map(([k, l]) => `<label>${l} <input type="number" min="1" max="${k === 'every' ? 12 : 120}" data-act="focus-pref" data-k="${k}" value="${F.getPrefs()[k]}"> ${k === 'every' ? 'focuses' : 'min'}</label>`).join('')}</div>
-    </section>
-    <section class="card">
-      <h2>Tags</h2>
-      ${tags.length ? tags.map(t => `<div class="tag-row"><input data-tagname="${t.id}" value="${esc(t.title)}" aria-label="Tag name"><button class="icon-btn" data-act="del-tag" data-tag="${t.id}" aria-label="Delete tag ${esc(t.title)}">${I.x}</button></div>`).join('') : '<p class="muted">No tags yet. Type #name when adding a to-do.</p>'}
-      <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>
-    </section>
-    <section class="card">
-      <h2>Sidebar</h2>
-      <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
-      ${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}
-    </section>
-    <section class="card kbd-only">
-      <h2>Keyboard shortcuts</h2>
-      <p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>
-    </section>
-    <section class="card">
-      <h2>Install on your devices</h2>
-      <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
-      ${installEvt ? '<p><button class="btn" data-act="install-app">Install Daybook as an app</button></p>' : ''}
-      ${standaloneNow() ? '<p><b>This window is the installed app.</b></p>' : ''}
-      <p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i>. Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>
-      <p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>
-      <p class="muted">Once installed it opens like an app and works without internet.</p>
-    </section>
+    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), keysCard())}
+    ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
+    ${group('To-dos', focusCard(), tagsCard())}
+    ${group('Backup and app', backupCard(), installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
     <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
   </div>`;
 }
@@ -411,15 +420,14 @@ function backupCard() {
       <p>Every night your server keeps a full copy of your Daybook (the last 14 days). Download one and use Import to restore it.</p>
       ${backupCache ? (list.length ? list.slice(0, 5).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made tonight, or now:</p>') : '<p class="muted small">Loading…</p>'}
       <div class="row"><button class="btn" data-act="backup-now">Server backup now</button></div>` : '<p class="muted small">Turn on sync to get automatic daily backups on your server and in Dropbox.</p>';
-  return `<section class="card">
-      <h2>Backup</h2>
+  const status = !on ? '' : dbx?.connected ? (dbx.error ? '<span class="feed-err">Dropbox problem</span>' : 'Dropbox, every night') : backupCache ? 'Server, every night' : '';
+  return section('backup', 'Backup', status, `
       ${on ? dropboxPart() : ''}
       <h3 class="small">On this device</h3>
       <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed). Dropbox and server backups (.json.gz) import too.</p>
       <div class="row"><button class="btn" data-act="export">Export backup</button>
       <label class="btn">Import backup<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
-      ${server}
-    </section>`;
+      ${server}`);
 }
 function dropboxPart() {
   const d = dbx;
@@ -511,7 +519,7 @@ registerActions('click', {
   'siri-setup': el => siriSetup(el),
   'rem-setup': el => remSetup(el),
   'rem-open': el => {   // copy and open in the same tap: iPhone only allows the copy right after a tap
-    navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Key copied'), () => toast('Copy the key from Settings › New token'));
+    navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Key copied'), () => toast('Make a key in Settings › Devices and keys'));
     location.href = REMINDERS_SHORTCUT;
   },
   'mail-edit': () => { mailCache.editing = true; renderMain(); },

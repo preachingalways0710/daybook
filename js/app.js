@@ -24,7 +24,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.55.4';
+export const APP_VERSION = '1.56.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2173,7 +2173,8 @@ document.addEventListener('keydown', e => {
     case 'g': gPending = Date.now(); return;
     case '?': e.preventDefault(); showShortcuts(); return;
     case 'n': e.preventDefault(); newTodo(); return;
-    case ' ': e.preventDefault(); if (state.sel && S.get(state.sel)) toggleTask(state.sel); else newTodo(); return;
+    case ' ': if (e.target.closest?.('summary')) return;   // Space opens or closes the section
+      e.preventDefault(); if (state.sel && S.get(state.sel)) toggleTask(state.sel); else newTodo(); return;
     case 'N': e.preventDefault(); newList(); return;
     case 'ArrowDown': case 'j': e.preventDefault(); moveSel(1); return;
     case 'ArrowUp': case 'k': e.preventDefault(); moveSel(-1); return;
