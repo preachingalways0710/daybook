@@ -29,6 +29,15 @@ Photos and files in a note are `attachment` records with `noteId` (and `taskId` 
 
 Imported notes and folders carry `importId`, `importName` and `importAt` (their `updatedAt` on arrival). `S.imports()` lists imports and `S.removeImport(id)` takes one out. An import file is a backup file with an optional `files` map (attachment id to `data:` URL).
 
+### Locked notes
+A locked note has `enc {v, lock, iv, ct}`: AES-256-GCM over `{title, body}`, with `daybook:note:<id>` as additional data. `title` is "Locked note" and `body` is empty (never leave the title empty: older app versions delete empty notes). `folderId`, dates, `pinned`, links and the `import*` fields stay readable. Its attachments are records with their own `enc` (`{name, mime, size}`) and sealed file contents (12-byte iv + ciphertext); `name` is "Locked file".
+
+`lock` records: `wrap {v, iter, salt, iv, ct}` (a random key wrapped with PBKDF2-SHA-256 of the password), `hint` (readable). `enc.lock` says which one a note uses.
+
+Locking makes new attachment records. The old ones become `deleted, gone, goneTo`: devices delete their copy of the file, and once the new file is uploaded the app calls `file_drop` to remove the old one from the server and Dropbox (`dropped`).
+
+**Importing notes already locked:** a file with `"app": "daybook-lock"`, otherwise shaped like an import file (`records` of type `folder`, `note`, `attachment` with `noteId`, and `files`: attachment id to `data:` URL), readable text and all. Settings › Backup › Import backup asks for the notes password and seals everything before storing it. An ordinary import and older app versions refuse the file. Only known fields are kept. Notes whose id is already in Daybook are skipped; attachments get new ids.
+
 ## Journal entry (`entry`, Journal add-on)
 `title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, weather {t °C, code WMO} (from Open-Meteo when the entry is made), madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
 

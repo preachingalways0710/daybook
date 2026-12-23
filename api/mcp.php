@@ -277,6 +277,7 @@ function show_note(array $n, array $folders, bool $full): array {
   if (!empty($n['folderId'])) $o['folder'] = $folders[$n['folderId']]['title'] ?? null;
   if (!empty($n['pinned'])) $o['pinned'] = true;
   $o['updated'] = date('Y-m-d', intdiv((int)($n['updatedAt'] ?? 0), 1000));
+  if (!empty($n['enc'])) return ['title' => 'Locked note', 'locked' => true, 'info' => 'Locked with a password. It can only be read in the Daybook app.'] + $o;
   $body = preg_replace('/!\[[^\]]*\]\(data:image[^)]*\)/', '[photo]', (string)($n['body'] ?? ''));   // photos are kept in the note as data, don't send them to Claude
   if ($full) $o['body'] = $body;
   else $o['preview'] = mb_substr(trim(preg_replace('/\s+/', ' ', $body)), 0, 160);
@@ -382,6 +383,7 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
     case 'add_note': case 'update_note': {
       $folders = load($db, $u, ['folder']); $f = [];
       $cur = $name === 'update_note' ? need($db, $u, $a, 'note') : null;
+      if (!empty($cur['enc']) && array_intersect(['title', 'body', 'append'], array_keys($a))) throw new InvalidArgumentException('This note is locked with a password. Its title and text can only be changed in the Daybook app.');
       if (array_key_exists('title', $a)) $f['title'] = trim((string)$a['title']);
       if (array_key_exists('body', $a)) {
         $f['body'] = (string)$a['body'];

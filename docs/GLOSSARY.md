@@ -16,6 +16,8 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Step due** | A checklist step's own due date (`checklist[].due`). The earliest open one counts like a deadline for Today/Upcoming (`S.dueOf`). |
 | **This Evening** | A Today to-do marked `evening`. |
 | **Inbox / Today / Upcoming / Anytime / Someday / Logbook** | Things-style smart lists computed from records, not stored. |
+| **Locked note** | A note whose title, text and files are sealed with the person's notes password (`js/lock.js`, `js/lockbox.js`). Its record only says "Locked note". "Open" means readable on this device for now; "closed" means the password is needed. |
+| **Lock** | A `lock` record: the key for locked notes, wrapped with the password. New notes use the newest one. Never delete one. |
 | **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |
 | **Waiting on / Assigned to Others** | "Waiting on" is the field on a to-do (`waitingOn`): who has it. "Assigned to Others" is the list of those to-dos, plus the ones assigned to someone in a shared project, by person. |
 | **Kids' login** | One shared sign-in for the children, set in Settings › Kids' login. Opens only `kids.html`: tap a name, see and check off the to-dos Waiting On that child. Not an account (`api/kids.php`). |

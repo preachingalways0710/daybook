@@ -10,7 +10,7 @@ import * as S from './store.js';
 import { API_URL } from './config.js';
 
 const SESSION_KEY = 'daybook-session';
-const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'entry', 'note', 'attachment', 'feed', 'goal', 'prayerlist', 'prayer'];
+const TYPE_ORDER = ['area', 'tag', 'folder', 'project', 'heading', 'task', 'entry', 'lock', 'note', 'attachment', 'feed', 'goal', 'prayerlist', 'prayer'];
 
 export const configured = () => !!API_URL;
 
@@ -56,6 +56,8 @@ export async function uploadFile(id, blob) {
   if (!res.ok) throw new ApiError(data.error || `Server error ${res.status}`, res.status);
   return data;
 }
+// Old readable copies of files that are locked now: off the server's disk and out of Dropbox (js/lock.js).
+export const dropFiles = ids => api('file_drop', { body: { ids } });
 // A calendar subscription's .ics text, fetched by the server (see feeds.js).
 export async function icalText(id) {
   const res = await fetch(`${API_URL}index.php?a=ical&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${session.token}` } });
@@ -102,7 +104,7 @@ export async function signOut() {
 const MAX_RECORD = 990000, MAX_BATCH = 4e6;
 const bytes = r => new Blob([JSON.stringify(r)]).size;
 async function push() {
-  const tooBig = S.list('note', n => n.body.length > MAX_RECORD / 4 && bytes(S.forUpload(n)) > MAX_RECORD);
+  const tooBig = S.list('note', n => n.body.length + (n.enc?.ct.length || 0) > MAX_RECORD / 4 && bytes(S.forUpload(n)) > MAX_RECORD);
   const skip = new Set(tooBig.map(n => n.id));
   setStatus({ tooBig: tooBig.map(n => n.title || 'New Note') });
   const dirty = S.dirtyRecords().filter(r => !skip.has(r.id))

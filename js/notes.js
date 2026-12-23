@@ -4,9 +4,12 @@
 // and can optionally link to a project or a to-do.
 // This module builds HTML; events are wired in app.js.
 import * as S from './store.js';
+import { see, isShut } from './lock.js';
 
 export const NOTE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#e0a100" stroke-width="2"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h5"/></svg>';
 const SEARCH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+const LOCK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const UNLOCK_ICON = LOCK_ICON.replace('0 0 1 8 0v3', '0 0 1 7.6-1.8');
 export const FOLDER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="#e0a100" stroke-width="2"><path d="M3 6h6l2 2h10v11H3z"/></svg>';
 const PIN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4h6l-1 6 4 3v2H6v-2l4-3zM12 15v6"/></svg>';
 
@@ -44,6 +47,7 @@ const plain = body => body.replace(IMG_MD, '').replace(FILE_MD, '$1');   // with
 // Folding thousands of notes on every keystroke is slow, so each note's searchable text is kept until it changes.
 const hays = new WeakMap();
 function hayOf(n) {
+  if (n.enc) { n = see(n); return fold(n.title + '\n' + plain(n.body)); }   // never kept: a locked note's words go when it closes
   const c = hays.get(n);
   if (c && c.t === n.title && c.b === n.body) return c.hay;
   const hay = fold(n.title + '\n' + plain(n.body));
@@ -55,7 +59,7 @@ export function search(q) {
   return S.list('note', n => { const hay = hayOf(n); return terms.every(t => hay.includes(t)); }).sort(byRecent);
 }
 
-export function noteTitle(n) { return n.title.trim() || plain(n.body).trim().split('\n')[0].replace(/^[#>\-*\s[\]x]+/i, '').slice(0, 80) || 'New Note'; }
+export function noteTitle(n) { n = see(n); return n.title.trim() || plain(n.body).trim().split('\n')[0].replace(/^[#>\-*\s[\]x]+/i, '').slice(0, 80) || 'New Note'; }
 
 // ---------- Markdown (small, safe subset) ----------
 // # ## ### headings, - / * bullets, 1. lists, - [ ] checkboxes, > quotes, --- rule,
@@ -127,11 +131,12 @@ function dateGroup(ts) {
 
 const FIRST_IMG = /!\[[^\]]*\]\(((?:att:[A-Za-z0-9-]{8,64})|(?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)|https:\/\/[^\s)]+)\)/;
 export function noteRow(n, { esc, sel, showFolder }) {
+  const shut = isShut(n); n = see(n);
   const fo = n.folderId && S.get(n.folderId);
   const img = (n.body.match(FIRST_IMG) || [])[1];
   return `<a class="note-row${sel ? ' sel' : ''}${img ? ' has-thumb' : ''}" href="#/note/${n.id}" data-nid="${n.id}">${img ? `<img class="n-thumb" ${img.startsWith('att:') ? `data-att-img="${img.slice(4)}"` : `src="${img}"`} alt="" loading="lazy">` : ''}
-    <span class="n-row-title">${esc(noteTitle(n))}</span>
-    <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span><span class="n-snip">${esc(snippet(n)) || 'No additional text'}</span></span>
+    <span class="n-row-title">${n.enc ? `<span class="n-lock" role="img" aria-label="${shut ? 'Locked' : 'Locked note, open now'}">${shut ? LOCK_ICON : UNLOCK_ICON}</span>` : ''}${esc(noteTitle(n))}</span>
+    <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span><span class="n-snip">${shut ? 'Locked' : esc(snippet(n)) || 'No additional text'}</span></span>
     ${showFolder && fo ? `<span class="n-row-folder">${FOLDER_ICON}${esc(fo.title || 'New Folder')}</span>` : ''}
   </a>`;
 }
@@ -177,6 +182,9 @@ export function page({ key, note, query, esc, I, editorHTML }) {
 }
 
 function editorPane(n, { key, esc, I, editorHTML }) {
+  if (isShut(n)) return `<div class="n-tools"><a class="n-back" href="#/notes${key && key !== 'all' ? '/' + key : ''}">${I.back}${esc(folderTitle(key))}</a></div>
+    <div class="n-none n-shut"><span class="n-shut-ic">${LOCK_ICON}</span><h2>This note is locked</h2><p>Enter your notes password to read it.</p><button class="btn primary" data-act="lock-open">View note</button></div>`;
+  n = see(n);
   const opt = (v, l, on) => `<option value="${v}"${on ? ' selected' : ''}>${esc(l)}</option>`;
   const fo = folders().map(f => opt(f.id, f.title || 'New Folder', n.folderId === f.id)).join('');
   const po = S.list('project', p => p.status === 'open' || p.id === n.projectId).map(p => opt(p.id, p.title || 'New Project', n.projectId === p.id)).join('');
@@ -203,8 +211,10 @@ function editorPane(n, { key, esc, I, editorHTML }) {
           <label class="n-pick" title="Folder">${FOLDER_ICON}<select data-note-folder aria-label="Folder">${opt('', 'No folder', !n.folderId)}${fo}<option value="__new">New folder…</option></select></label>
           <label class="n-pick" title="Link to a project (optional)">${I.project('#6b7079')}<select data-note-project aria-label="Linked project">${opt('', 'No project link', !n.projectId)}${po}</select></label>
           ${task ? `<button class="n-pick n-task" data-act="open-task" data-id="${task.id}" title="Open the linked to-do">${I.list}${esc(task.title || 'To-do')}</button>` : ''}
+          <button type="button" class="n-pick" data-act="${n.enc ? 'lock-remove' : 'lock-note'}">${n.enc ? UNLOCK_ICON : LOCK_ICON}${n.enc ? 'Remove lock…' : 'Lock note…'}</button>
           <button type="button" class="n-pick" data-act="note-focus">Focus mode <kbd>⌘.</kbd></button>
         </div></div>
+      ${n.enc ? `<button type="button" class="ntb on" data-act="lock-now" aria-label="Close locked notes" title="Close all locked notes">${UNLOCK_ICON}</button>` : ''}
       <button type="button" class="ntb${n.pinned ? ' on' : ''}" data-act="note-pin" aria-label="${n.pinned ? 'Unpin' : 'Pin'}" title="${n.pinned ? 'Unpin note' : 'Pin note'}">${PIN_ICON}</button>
       <button type="button" class="ntb" data-act="note-delete" aria-label="Delete note" title="Delete note">${I.trash}</button>
     </div>

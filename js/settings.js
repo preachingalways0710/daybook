@@ -10,6 +10,7 @@ import * as F from './focus.js';
 import * as A from './ai.js';
 import { API_URL } from './config.js';
 import { registerActions } from './actions.js';
+import { lockCard } from './lock.js';
 import { parseKids, kidsText } from './kidnames.js';
 
 // Helpers and constants that live in app.js (handed over once at start-up).
@@ -459,7 +460,7 @@ export function settingsView() {
       <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
       ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
     </section>
-    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), keysCard())}
+    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), lockCard(section), keysCard())}
     ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
     ${group('To-dos', focusCard(), tagsCard())}
     ${group('Backup and app', backupCard(), installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
