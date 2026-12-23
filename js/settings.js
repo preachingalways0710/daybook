@@ -10,7 +10,7 @@ import * as F from './focus.js';
 import * as A from './ai.js';
 import { API_URL } from './config.js';
 import { registerActions } from './actions.js';
-import { lockCard } from './lock.js';
+import { lockCard, isLockedImport, runLockedImport } from './lock.js';
 import { parseKids, kidsText } from './kidnames.js';
 
 // Helpers and constants that live in app.js (handed over once at start-up).
@@ -475,11 +475,37 @@ function importCard() {
   return `<section class="card">
       <h2>Import</h2>
       <p>Bring in a file: notes from another app (like Apple Notes), or a Daybook backup (.json or .json.gz). It only adds, nothing you have is removed.</p>
-      <div class="row"><label class="btn">Choose a file to import<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
+      <div class="row">${importing ? '<span class="muted" role="status">Importing… keep Daybook open.</span>' : '<label class="btn">Choose a file to import<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label>'}</div>
       ${done.length ? `<div class="set-list imp-list">${section('imported', 'Imported so far', many(done.reduce((n, g) => n + g.notes, 0), 'note'), `
         <p>Take out removes everything that came in with that import.</p>
         ${done.map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${many(g.notes, 'note')} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}`)}</div>` : ''}
     </section>`;
+}
+
+// One file at a time. The result stays on screen until it is closed, so a file that did not go in is never missed.
+let importing = false;
+async function importFile(f) {
+  if (importing) { ask({ title: 'Still importing the last file', ok: 'OK', info: true, extra: '<p>Choose this one again when the last one says it is done.</p>' }); return; }
+  importing = true; renderMain();
+  let title, extra;
+  try {
+    const text = /\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
+    const data = JSON.parse(text);
+    if (isLockedImport(data)) { await runLockedImport(data); return; }   // shows its own result
+    const had = new Set(S.list('note').map(n => n.id));
+    await S.importAll(data);
+    const inFile = new Set((data.records || []).filter(r => r.type === 'note' && !r.deleted).map(r => r.id));
+    const now = S.list('note').filter(n => inFile.has(n.id)), added = now.filter(n => !had.has(n.id)).length, there = now.length - added, out = inFile.size - now.length;
+    title = inFile.size ? (added ? `${many(added, 'note')} imported` : 'No new notes in this file') : 'File imported';
+    extra = `<p class="muted">${esc(f.name)}</p>`
+      + (there ? `<p>${many(there, 'note')} ${there === 1 ? 'was' : 'were'} already in Daybook.</p>` : '')
+      + (out ? `<p>${many(out, 'note')} you deleted earlier stayed deleted.</p>` : '')
+      + (added && Y.user() ? '<p>Keep Daybook open while photos and files upload.</p>' : '');
+  } catch (err) {
+    title = 'This file could not be imported';
+    extra = `<p class="muted">${esc(f.name)}</p><p>${esc(err instanceof SyntaxError ? 'It isn’t a file Daybook can read.' : err.message)}</p>`;
+  } finally { importing = false; renderMain(); }
+  ask({ title, extra, ok: 'Done', info: true });
 }
 
 // ---------- backups: on this device (export), daily on the server, and to Dropbox ----------
@@ -625,5 +651,6 @@ registerActions('change', {
     const pp = { ...pushPrefs(), [el.dataset.k]: el.checked }; localStorage.setItem('daybook.pushPrefs', JSON.stringify(pp));
     if (pushState?.sub) Y.pushApi('push_prefs', { endpoint: pushState.sub.endpoint, prefs: pp }).catch(err => toast(err.message));
   },
+  'import': el => { const f = el.files[0]; el.value = ''; if (f) return importFile(f); },
   'people-open': el => loadPeople({ do: 'open', open: el.checked }),
 });
