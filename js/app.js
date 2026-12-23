@@ -1914,6 +1914,9 @@ const SHORTCUTS = [
 ];
 function showShortcuts() {
   ask({ title: 'Keyboard shortcuts', ok: 'Got it', info: true, extra: `<div class="keys">${SHORTCUTS.map(([g, rows]) => `<h3>${g}</h3>${rows.map(([k, d]) => `<div class="krow"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}`).join('')}</div>` });
+  // The focused “Got it” button sits at the bottom; start the list at the top.
+  const top = () => { for (let n = $('#prompt .keys'); n && n.id !== 'app' && n !== document.body; n = n.parentElement) n.scrollTop = 0; };
+  top(); requestAnimationFrame(top); setTimeout(top, 80);
 }
 
 function rowIds() { return [...document.querySelectorAll('#main .task')].map(el => el.dataset.id); }
