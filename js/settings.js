@@ -215,6 +215,11 @@ function kidsCard() {
   const K = kidsCache;
   if (!K) return section('kids', 'Kids’ login', '', '<p class="muted small">Loading…</p>');
   if (K.failed) return section('kids', 'Kids’ login', '', `<p class="muted small">${esc(K.failed)}</p><div class="row"><button class="btn" data-act="kids-retry">Try again</button></div>`);
+  if (K.linked) return section('kids', 'Kids’ login', K.on ? 'On' : 'Off', `
+    <p>You and ${esc(K.linked)} can both give the kids to-dos. Open a to-do, tap <b>@</b> or <b>Waiting on</b>, and choose ${esc(K.kids.map(k => k.name).join(', '))}.</p>
+    <p>The kids’ page shows only the to-dos you mark that way${K.notes ? ', with their notes and steps' : ''}. The rest of your Daybook stays private.</p>
+    <div class="row"><button class="btn" data-act="kids-leave">Stop sharing mine</button></div>
+    <p class="muted small">${esc(K.linked)} looks after the names and the password.</p>`);
   return section('kids', 'Kids’ login', K.on ? 'On' : 'Off', `
     <p>One login for all your kids. They tap their name and see the to-dos you marked <b>Waiting on</b> them, and can check them off. They see nothing else in your Daybook. Use it on as many phones as you like.</p>
     ${K.on ? `<p>On each phone, open this address, choose Share › Add to Home Screen, then open it from its new icon and sign in once:</p><div class="row"><input readonly value="${esc(KIDS_URL)}" aria-label="Address of the kids’ page"><button class="btn" data-act="copy" data-text="${esc(KIDS_URL)}">Copy</button></div>` : ''}
@@ -226,14 +231,15 @@ function kidsCard() {
       <label class="chk"><input type="checkbox" name="notes"${K.notes ? ' checked' : ''}> Also show them each to-do’s notes and steps</label>
       <div class="row"><button class="btn primary">${K.on ? 'Save' : 'Turn on'}</button>${K.on ? '<button type="button" class="btn" data-act="kids-off">Turn off</button>' : ''}</div>
     </form>
-    ${K.on ? `<p class="muted small">Signed in on ${many(K.devices, 'device')}. A new password signs them all out.</p>` : ''}`);
+    ${K.on ? `<p class="muted small">Signed in on ${many(K.devices, 'device')}. A new password signs them all out.</p>` : ''}
+    ${(K.parents || []).map(p => `<div class="tok-row"><span><b>${esc(p.name)}</b><br><span class="muted small">Can give the kids to-dos too</span></span><button class="btn-small" data-act="kids-unparent" data-email="${esc(p.email)}">Remove</button></div>`).join('')}`);
 }
 async function loadKids(body, btn) {
   if (kidsLoading && !body) return; kidsLoading = true;
   if (btn) btn.disabled = true;
   try {
     kidsCache = await Y.kidsApi(body); Y.setKidsList(kidsCache.kids);
-    if (body) toast(kidsCache.on ? 'Saved. The kids’ login is on.' : 'The kids’ login is off');
+    if (body) toast({ leave: 'Your to-dos no longer show on the kids’ page', unparent: 'Removed' }[body.do] || (kidsCache.on ? 'Saved. The kids’ login is on.' : 'The kids’ login is off'));
     if (state.route.name === 'settings' && (body || !typingInMain())) renderMain();
   } catch (err) {
     if (body) toast(err.message);   // keep what was typed
@@ -576,6 +582,8 @@ registerActions('click', {
 });
 registerActions('click', {
   'kids-off': (el) => loadKids({ do: 'off' }, el),
+  'kids-leave': (el) => loadKids({ do: 'leave' }, el),
+  'kids-unparent': (el) => loadKids({ do: 'unparent', email: el.dataset.email }, el),
   'kids-retry': () => { kidsCache = null; renderMain(); },
 });
 registerActions('submit', {

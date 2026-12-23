@@ -18,6 +18,8 @@ function kids_tables(PDO $db): void {
   static $done = false; if ($done) return; $done = true;
   $db->exec("CREATE TABLE IF NOT EXISTS #__kids_login (user_id CHAR(36) NOT NULL PRIMARY KEY, login VARCHAR(190) NULL UNIQUE, pass_hash VARCHAR(255) NOT NULL DEFAULT '', kids TEXT NOT NULL, notes TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   $db->exec('CREATE TABLE IF NOT EXISTS #__kids_sessions (token_hash CHAR(64) NOT NULL PRIMARY KEY, user_id CHAR(36) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, last_used DATETIME NULL, KEY (user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+  // The other parent: their to-dos waiting on a child reach the same page. Only linked by hand on the server, because it opens those to-dos to the kids' login.
+  $db->exec('CREATE TABLE IF NOT EXISTS #__kids_parents (user_id CHAR(36) NOT NULL PRIMARY KEY, owner_id CHAR(36) NOT NULL, KEY (owner_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
   $db->exec('CREATE TABLE IF NOT EXISTS #__kids_tries (who CHAR(64) NOT NULL, at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY (who, at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
 }
 function kids_row(PDO $db, string $userId): ?array {
@@ -26,6 +28,24 @@ function kids_row(PDO $db, string $userId): ?array {
   if (!$r) return null;
   $r['kids'] = json_decode($r['kids'], true) ?: [];
   return $r;
+}
+
+// The parent who set up the login this user is linked to as the other parent, or null.
+function kids_linked_to(PDO $db, string $userId): ?array {
+  kids_tables($db);
+  return one($db, 'SELECT u.id, u.email FROM #__kids_parents p JOIN #__users u ON u.id = p.owner_id WHERE p.user_id = ?', [$userId]) ?: null;
+}
+// The children's names this user can pick under Waiting on.
+function kids_names(PDO $db, string $userId): array {
+  $row = kids_row($db, $userId);
+  if (!$row && ($o = kids_linked_to($db, $userId))) $row = kids_row($db, $o['id']);
+  return $row['kids'] ?? [];
+}
+// Everyone whose to-dos reach this kids' page: who set it up, then the other parents.
+function kids_parents(PDO $db, array $owner): array {
+  $st = $db->prepare('SELECT u.id, u.email FROM #__kids_parents p JOIN #__users u ON u.id = p.user_id WHERE p.owner_id = ?');
+  $st->execute([$owner['id']]);
+  return [$owner, ...$st->fetchAll()];
 }
 
 // ---------- names ----------
@@ -66,6 +86,15 @@ function kids_clean(array $list): array {
 function kids_api(PDO $db, array $u, array $in): array {
   $row = kids_row($db, $u['id']);
   $do = (string)($in['do'] ?? '');
+  if (!$row && ($o = kids_linked_to($db, $u['id']))) {   // the other parent: can give to-dos or stop, but not change the login
+    if ($do !== 'leave') {
+      if ($do !== '') fail(403, 'Only ' . display_name($o['email']) . ' can change the kids’ login');
+      $r = kids_row($db, $o['id']);
+      return ['linked' => display_name($o['email']), 'on' => ($r['pass_hash'] ?? '') !== '', 'kids' => $r['kids'] ?? [], 'notes' => !empty($r['notes'])];
+    }
+    $db->prepare('DELETE FROM #__kids_parents WHERE user_id = ?')->execute([$u['id']]);
+  }
+  if ($do === 'unparent') $db->prepare('DELETE p FROM #__kids_parents p JOIN #__users x ON x.id = p.user_id WHERE p.owner_id = ? AND x.email = ?')->execute([$u['id'], clean_email($in['email'] ?? '')]);
   if ($do === 'save') {
     $login = strtolower(trim((string)($in['login'] ?? ''))); $pass = (string)($in['password'] ?? '');
     $kids = kids_clean((array)($in['kids'] ?? []));
@@ -85,6 +114,7 @@ function kids_api(PDO $db, array $u, array $in): array {
   }
   if ($do !== '') $row = kids_row($db, $u['id']);
   return ['on' => ($row['pass_hash'] ?? '') !== '', 'login' => $row['login'] ?? '', 'kids' => $row['kids'] ?? [], 'notes' => !empty($row['notes']),
+          'parents' => array_map(fn($p) => ['email' => $p['email'], 'name' => display_name($p['email'])], array_slice(kids_parents($db, $u), 1)),
           'devices' => (int)one($db, 'SELECT COUNT(*) n FROM #__kids_sessions WHERE user_id = ?', [$u['id']])['n']];
 }
 
@@ -139,7 +169,9 @@ function kid_who_did(array $t): string {
 function kids_list(PDO $db): array {
   [$u, $row] = kids_auth($db);
   $tasks = []; $since = now_ms() - KIDS_DONE_FOR_MS;
-  foreach (load($db, $u, ['task']) as $t) {
+  $all = [];
+  foreach (kids_parents($db, $u) as $p) $all += load($db, $p, ['task']);   // a shared to-do comes once
+  foreach ($all as $t) {
     $for = kids_of($t, $row['kids']); if (!$for) continue;
     $by = kid_who_did($t);
     if (($t['status'] ?? 'open') !== 'open' && ($by === '' || $t['completedAt'] < $since)) continue;
@@ -156,7 +188,12 @@ function kids_list(PDO $db): array {
 function kids_done(PDO $db, array $in): array {
   [$u, $row] = kids_auth($db);
   $kid = (string)($in['kid'] ?? '');
-  $t = get_rec($db, $u, (string)($in['id'] ?? ''), 'task');
+  // Act for the parent who made the to-do, so that parent gets the notification.
+  $id = (string)($in['id'] ?? ''); $parents = kids_parents($db, $u);
+  $made = one($db, 'SELECT owner_id FROM #__records WHERE id = ?', [$id])['owner_id'] ?? '';
+  usort($parents, fn($a, $b) => ($b['id'] === $made) <=> ($a['id'] === $made));
+  $t = null;
+  foreach ($parents as $u) if ($t = get_rec($db, $u, $id, 'task')) break;
   if (!$t || !in_array($kid, kids_of($t, $row['kids']), true)) fail(404, 'That one is not on your list any more');
   $as = $u + ['as' => $kid];   // shared-project alerts and activity name the child
   if (!empty($in['done'])) {
