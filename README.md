@@ -6,10 +6,10 @@ A calm, Things-style task manager that works offline and installs on iPhone and 
 
 ## What's in step 1
 
-- Inbox, Today, Upcoming, Next 7 Days, Anytime, Someday, Waiting On, Logbook
+- Inbox, Today, Upcoming, Next 7 Days, Anytime, Someday, Assigned to Me, Assigned to Others, Logbook
 - Areas, projects, and headings inside projects
 - Tags (type `#tag` while adding) with a filter bar on every list
-- Waiting On: who you are waiting on and since when
+- Assigned to Others: what you gave to someone or are waiting on them for, by person
 - To-do details: notes, checklist, when date, deadline, tags, cancel, delete
 - Works offline; data is stored on the device (IndexedDB)
 - Backup export/import in Settings

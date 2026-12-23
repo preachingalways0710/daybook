@@ -2,6 +2,7 @@ import * as S from './store.js';
 import * as N from './notes.js';
 import * as E from './noteeditor.js';
 import { kidsNamed } from './kidnames.js';
+import { isMine, givenTo, groupByPerson } from './assigned.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
@@ -25,7 +26,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.59.0';
+export const APP_VERSION = '1.60.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -95,7 +96,7 @@ const LISTS = {
   week: { title: 'Next 7 Days', color: '#7a5bd6' },
   anytime: { title: 'Anytime', color: '#1f9e95' },
   someday: { title: 'Someday', color: '#b8945a' },
-  waiting: { title: 'Waiting On', color: '#c07a12' },
+  waiting: { title: 'Assigned to Others', color: '#c07a12' },
   mine: { title: 'Assigned to Me', color: '#2f6fe4' },
   logbook: { title: 'Logbook', color: '#3a9a4a' },
 };
@@ -159,8 +160,10 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
 ];
 // 'ai' is on by itself on every device once an AI key is saved (unless switched off on that device).
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (k === 'ai' && A.hasKey() ? true : f ? f[2] : true); };
+// v1.60: Waiting On became Assigned to Others; show it once even if Waiting On was hidden.
+if (!prefs.othersShown) { prefs.othersShown = true; delete prefs.hidden.waiting; savePrefs(); }
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
-const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'waiting', 'mine', 'logbook'];
+const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
 function parseRoute() {
@@ -230,12 +233,13 @@ function projectOf(t) { return t.projectId ? S.get(t.projectId) : null; }
 function projectActive(t) { const p = projectOf(t); return !p || p.status === 'open'; }
 
 function counts() {
+  const wc = Team.who();
   const all = S.list('task', t => t.status === 'open');
   return {
     inbox: all.filter(inInbox).length,
     today: all.filter(t => inToday(t) && projectActive(t)).length,
-    waiting: all.filter(t => t.waitingOn).length,
-    mine: Team.me() ? all.filter(t => t.assignee === Team.me() && projectActive(t)).length : 0,
+    waiting: all.filter(t => givenTo(t, wc)).length,
+    mine: all.filter(t => isMine(t, wc) && projectActive(t)).length,
   };
 }
 
@@ -288,12 +292,12 @@ function viewData(r) {
       return { ...LISTS.someday, groups: groupByContainer(tasks), defaults: { when: 'someday' }, note: 'Ideas park here so they stop nagging you.' };
     }
     case 'waiting': {
-      const tasks = openTasks(t => !!t.waitingOn).sort((a, b) => (a.waitingOn.since || '').localeCompare(b.waitingOn.since || ''));
-      return { ...LISTS.waiting, groups: [{ tasks }], defaults: { waitingOn: { who: '', since: t0 } }, note: 'Things you handed off or are waiting to hear back on. Open a task to set who and since when.' };
+      const tasks = openTasks(t => !!givenTo(t, Team.who())).sort((a, b) => (a.waitingOn?.since || '9').localeCompare(b.waitingOn?.since || '9'));
+      return { ...LISTS.waiting, groups: groupByPerson(tasks, Team.who(), Team.plainName).map(g => ({ title: g.title, sub: String(g.tasks.length), tasks: g.tasks })), defaults: { waitingOn: { who: '', since: t0 } }, note: tasks.length ? '' : 'Give a to-do to someone, or mark it as waiting on them, and it shows up here under their name.' };
     }
     case 'mine': {
-      const tasks = openTasks(t => !!Team.me() && t.assignee === Team.me() && projectActive(t));
-      return { ...LISTS.mine, groups: groupByContainer(tasks), note: 'To-dos in shared projects that someone gave you, or you took.' };
+      const tasks = openTasks(t => isMine(t, Team.who()) && projectActive(t));
+      return { ...LISTS.mine, groups: groupByContainer(tasks), note: 'To-dos in shared projects that someone gave you, that wait on you, or that you took.' };
     }
     case 'logbook': {
       const tasks = S.list('task', t => t.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
@@ -368,8 +372,8 @@ function renderSidebar() {
   h += navItem('today', 'Today', I.today, c.today);
   for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
-  if (show('waiting')) h += navItem('waiting', 'Waiting On', I.waiting, c.waiting);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
+  if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
   h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
@@ -766,7 +770,7 @@ function taskRow(t, ctx) {
   const vo = VO.has(ctx) ? k => VO.on(ctx, k) : () => true;
   if (ctx !== 'project' && p && vo('project')) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
   { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
-  if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
+  if (t.waitingOn) meta.push(`<span class="chip chip-wait">${ctx === 'waiting' && givenTo(t, Team.who())?.key !== t.assignee ? I.waiting : waitWho(t.waitingOn, 'Someone') + ' · '}${sinceText(t.waitingOn.since || T())}</span>`);   // Assigned to Others has the name as its heading
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.status === 'done' && t.doneBy?.name && t.doneBy.at === t.completedAt) meta.push(`<span class="chip chip-kid">Done by ${esc(t.doneBy.name)}</span>`);   // checked off on the kids' page
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
@@ -1864,7 +1868,7 @@ function notesKey(e) {
 
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
-  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Waiting, Someday, Logbook'], ['Shift N', 'New project or area']]],
+  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Assigned to Others, Someday, Logbook'], ['Shift N', 'New project or area']]],
   ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
@@ -2481,6 +2485,16 @@ document.addEventListener('change', e => {
   e.target.value = '';
 });
 
+// Giving a to-do to someone takes it off the Inbox and Anytime: say where it is now.
+let handed = '';
+S.onLocalChange((r, keys) => { if (r.type === 'task' && keys.includes('waitingOn')) handed = r.waitingOn && r.id === state.openTask ? r.id : ''; });
+function sayWhereItWent(t) {
+  const was = handed; handed = '';
+  if (!t || t.id !== was || t.deleted || t.status !== 'open' || !['inbox', 'anytime'].includes(state.route.name)) return;
+  const g = groupByPerson([t], Team.who(), Team.plainName)[0]; if (!g) return;
+  const name = t.title.length > 32 ? t.title.slice(0, 30).trim() + '…' : t.title || 'It';
+  toast(`“${name}” is now in Assigned to Others, under ${g.title}`, () => go('#/waiting'), 'Show');
+}
 $('#sheet').addEventListener('close', () => {
   // save whatever field still has focus
   const a = document.activeElement;
@@ -2488,6 +2502,7 @@ $('#sheet').addEventListener('close', () => {
   const t = S.get(state.openTask);
   if (t && !t.title.trim() && !t.notes.trim() && !t.checklist.length) S.remove(t.id); // drop empty to-dos
   state.openTask = null; state.panel = null; state.compose = false;
+  sayWhereItWent(t);
 });
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });

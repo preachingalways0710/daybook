@@ -20,6 +20,8 @@
 // To-dos link with task.goalId.
 //
 // Routes: #/goals, #/goals/g:<id>, #/goals/week, #/goals/quarter, #/goals/year
+import { givenTo } from './assigned.js';
+import * as Team from './team.js';
 import * as S from './store.js';
 import { setGoalColor } from './calendar.js';
 
@@ -357,7 +359,7 @@ function weekView() {
   const lastBig = weekGoals(last), big = weekGoals(wk);
   const t0 = S.today(), from = new Date(last + 'T00:00:00').getTime(), to = new Date(wk + 'T00:00:00').getTime();
   const finished = S.list('task', t => t.status === 'done' && t.completedAt >= from && t.completedAt < to).length;
-  const n = k => ({ inbox: S.list('task', t => t.status === 'open' && !t.projectId && !t.areaId && !t.when && !t.waitingOn).length, waiting: S.list('task', t => t.status === 'open' && t.waitingOn).length })[k];
+  const n = k => ({ inbox: S.list('task', t => t.status === 'open' && !t.projectId && !t.areaId && !t.when && !t.waitingOn).length, waiting: S.list('task', t => t.status === 'open' && givenTo(t, Team.who())).length })[k];
   const inQ = (y, q) => yearGoals(y).filter(g => (g.status === 'open' || !g.status) && +g.q === q);
   const [ny, nq] = previewQuarter();
   let focus = inQ(+wk.slice(0, 4), qOf(wk)); if (!focus.length) focus = inQ(ny, nq);
@@ -368,7 +370,7 @@ function weekView() {
     (lastBig.length ? `<div class="gl-big-last">${lastBig.map(g => `<button class="goal${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${G.check}</span><span>${C.esc(g.title)}</span></button>`).join('')}</div>` : '') +
     ta(period, 'worked', 'What worked?') + ta(period, 'didnt', 'What didn’t?') + ta(period, 'change', 'What will you keep, improve, start or stop?'));
   h += step(3, 'List sweep', 'Empty the Inbox, follow up on what you’re waiting for, and tidy projects and Someday.',
-    `<div class="gl-sweep"><a class="btn" href="#/inbox">Inbox${n('inbox') ? ` · ${n('inbox')}` : ''}</a><a class="btn" href="#/waiting">Waiting On${n('waiting') ? ` · ${n('waiting')}` : ''}</a><a class="btn" href="#/someday">Someday</a><button class="btn" data-gact="organize">Weekly review questions</button></div>`);
+    `<div class="gl-sweep"><a class="btn" href="#/inbox">Inbox${n('inbox') ? ` · ${n('inbox')}` : ''}</a><a class="btn" href="#/waiting">Assigned to Others${n('waiting') ? ` · ${n('waiting')}` : ''}</a><a class="btn" href="#/someday">Someday</a><button class="btn" data-gact="organize">Weekly review questions</button></div>`);
   h += step(4, 'Goals and the week ahead', 'Read your key motivations again, then look at your calendar and your goals. Does each goal have a next step for this week?',
     `<div class="gl-sweep"><a class="btn" href="#/calendar">Calendar</a><a class="btn" href="#/upcoming">Upcoming</a></div>` +
     (focus.length ? focus.map(g => { const s = openSteps(g)[0], [, lbl] = progress(g); return `<div class="gl-wk-goal"><a href="#/goals/g:${g.id}"><b>${C.esc(g.title || 'Goal')}</b>${lbl ? `<span class="muted small"> · ${C.esc(lbl)}</span>` : ''}</a>

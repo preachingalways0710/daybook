@@ -47,7 +47,8 @@ Private to its owner (no project scope on the server). Photos are `attachment` r
 - **Next 7 Days:** today plus the next 6 days, by day
 - **Anytime:** everything active that is not in Inbox, Someday, future-dated or waiting
 - **Someday:** `when === 'someday'`
-- **Waiting On:** `waitingOn` set
+- **Assigned to Others** (route `waiting`, called Waiting On before v1.60): `waitingOn` or `assignee` is someone else; grouped by person (`js/assigned.js`)
+- **Assigned to Me:** `assignee` or `waitingOn` is me
 - **Logbook:** done or canceled, newest first
 
 ## Sync plan (step 2)
