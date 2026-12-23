@@ -5,6 +5,8 @@ import * as S from './store.js';
 import * as Y from './sync.js';
 
 export const me = () => (Y.user() && Y.user().email) || '';
+// Me, my name and the children, for js/assigned.js.
+export const who = () => ({ me: me(), myName: me() ? plainName(me()) : '', kids: Y.kidsList() });
 export const shared = pid => Y.isShared(pid) && !!me();
 export const people = pid => Y.people(pid);
 

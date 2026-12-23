@@ -244,7 +244,7 @@ export function fieldChanged(el) {
         const email = Team.personNamed(el.value, waitPool(t));
         v = email ? { who: Team.plainName(email), email } : { who: el.value.replace(/^@/, '').trim(), email: null };
       }
-      S.update(tid, { waitingOn: { who: '', since: T(), ...t.waitingOn, ...v } });
+      S.update(tid, { waitingOn: f === 'who' && !v.who ? null : { who: '', since: T(), ...t.waitingOn, ...v } });
       if (f === 'who') { state.panel = null; renderSheet(); }
     }
 }
@@ -261,7 +261,7 @@ registerActions('click', {
   'wait-who': (el, ev) => {
     const t = S.get(state.openTask); if (!t) return;
     const e = el.dataset.email, on = t.waitingOn?.email === e;
-    S.update(t.id, { waitingOn: { since: T(), ...t.waitingOn, who: on ? '' : Team.plainName(e), email: on ? null : e } });
+    S.update(t.id, { waitingOn: on ? null : { since: T(), ...t.waitingOn, who: Team.plainName(e), email: e } });   // tap again: back where it was
     state.panel = null; renderSheet();
   },
   // Tap a second child to add them ("Tom, Bea"); tap again to take them off.

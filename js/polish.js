@@ -132,7 +132,7 @@ const LINES = {
   upcoming: ['Nothing scheduled', 'Give a to-do a date and it shows up here.'],
   anytime: ['Nothing waiting for you', 'To-dos without a date land here.'],
   someday: ['No parked ideas', 'Ideas park here so they stop nagging you.'],
-  waiting: ['Not waiting on anyone', 'Hand something off and it shows up here.'],
+  waiting: ['Nothing given to others', 'Give someone a to-do and it shows up here under their name.'],
   mine: ['Nothing assigned to you', 'When someone gives you a to-do in a shared project, it shows up here.'],
   logbook: ['Nothing completed yet', 'Completed to-dos land here.'],
   project: ['No to-dos yet', 'Drag the + into the list, or press N.'],

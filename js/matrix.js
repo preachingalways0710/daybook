@@ -15,7 +15,7 @@ let C = null;   // esc, I, toast, render, taskRow, prefs, savePrefs, ask, sel(),
 export const QUADS = [
   { k: 1, name: 'Do first', sub: 'Urgent and important', hint: 'Do these today.' },
   { k: 2, name: 'Schedule', sub: 'Important, not urgent', hint: 'Where the real progress happens. Give each a day.' },
-  { k: 3, name: 'Delegate', sub: 'Urgent, not important', hint: 'Assign them or mark them Waiting On.' },
+  { k: 3, name: 'Delegate', sub: 'Urgent, not important', hint: 'Give them to someone: they show up in Assigned to Others.' },
   { k: 4, name: 'Later', sub: 'Not urgent, not important', hint: 'Move to Someday or let them go.' },
 ];
 export const ICON = '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-matrix,#5e6ad2)" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg>';
