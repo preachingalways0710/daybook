@@ -648,7 +648,7 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .n-shut h2 { margin: 10px 0 4px; font-size: var(--fs-lg); color: var(--ink); }
 .n-shut p { margin: 0 0 16px; font-size: var(--fs-base); }
 .n-shut-ic svg { width: 40px; height: 40px; color: #c98a00; }
-.n-info [data-act^="lock-"] { justify-content: flex-start; gap: 8px; }
+.n-info-wrap .n-info button.n-pick[data-act^="lock-"] { justify-content: flex-start; gap: 8px; }
 .lock-warn { padding: 10px 12px; border-radius: 8px; background: rgba(240,165,0,.14); font-size: var(--fs-sm); line-height: 1.5; }
 .lock-err { color: var(--red, #d33); }
 .n-page { width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 44px 30vh; }
