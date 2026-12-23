@@ -1,4 +1,4 @@
-// View options: the ••• next to Organize on Today and Next 7 Days, like WordPress's Screen Options.
+// View options: the ••• on Today, like WordPress's Screen Options.
 // Each list keeps its own on/off choices in prefs.view[list]; defaults are the quiet look.
 import { registerActions } from './actions.js';
 
@@ -8,7 +8,6 @@ const OPTS = {
   today: [['dayGoals', 'Today’s goals from the journal', true, 'journal'], ['yearGoals', 'Year goals (flags)', true], ['weekGoals', 'This week’s goals (circles)', true], ['weekPrompt', '“Set up goals for this week” prompt', false],
     ['preview', 'Weekly preview button', false], ['tagBar', 'Tag filter chips', false], ['tagLabels', 'Tags on to-dos', true], ['project', 'Project name on to-dos', true],
     ['planned', 'Time planned', true, 'estimates'], ['appts', 'Appointments', true, 'todayEvents']],
-  week: [['yearGoals', 'Year goals (flags)', true], ['weekGoals', 'This week’s goals (circles)', true], ['tagBar', 'Tag filter chips', false], ['tagLabels', 'Tags on to-dos', true], ['project', 'Project name on to-dos', true]],
 };
 
 export function on(list, k) {

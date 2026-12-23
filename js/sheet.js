@@ -107,6 +107,8 @@ export function renderSheet() {
       ${hs.length ? `<select data-f="headingId" aria-label="Heading">${opt('', 'No heading', !t.headingId)}${hs.map(h => opt(h.id, h.title || 'Heading', h.id === t.headingId)).join('')}</select>` : ''}</div>`;
   }
   const showCl = t.checklist.length || P === 'checklist';
+  // Keyboard shortcuts are shown on the Mac only.
+  const mac = !isPhone() && !isTablet(), keys = k => mac ? k : '', hint = k => mac ? `<kbd>${k}</kbd>` : '';
   const tool = (k, icon, label, key) => `<button type="button" class="tb${P === k ? ' on' : ''}" data-act="panel" data-p="${k}" aria-label="${label}" title="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 
   d.classList.toggle('compose', !!state.compose);
@@ -122,18 +124,18 @@ export function renderSheet() {
     const gs = S.list('goal', g => g.kind === 'year' && (g.status === 'open' || !g.status) && +g.year >= +T().slice(0, 4));
     panel = `<p class="muted small">Link this to-do to a yearly goal. It counts as one of the goal’s next steps.</p><div class="more-list">${gs.length ? gs.map(g => `<button type="button" data-act="s-goal" data-id="${g.id}" class="${t.goalId === g.id ? 'on' : ''}">${I.target}${esc(g.title || 'Goal')}</button>`).join('') + (t.goalId ? `<button type="button" data-act="s-goal" data-id="">${I.x}Unlink</button>` : '') : '<p class="muted small">No yearly goals yet. Add them under Goals.</p>'}</div>`;
   }
-  if (P === 'more') panel = `<div class="more-list">
+  if (P === 'more') panel = `<div class="more-list menu">
       ${feat('blockedBy') ? `<button type="button" data-act="panel" data-p="blocked">${I.lock}Blocked by…</button>` : ''}
       ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
-      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer</button>` : ''}
+      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}</button>` : ''}
       ${feat('matrix') ? `<button type="button" data-act="panel" data-p="quad">${Mx.ICON}Matrix${t.quad ? ': ' + esc(Mx.quadName(t.quad)) : '…'}</button>` : ''}
       <button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>
-      <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}</button>
-      <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area</button>
+      <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}${hint('⇧⌘R')}</button>
+      <button type="button" data-act="panel" data-p="list">${I.move}Move to project or area${hint('⇧⌘M')}</button>
       <button type="button" data-act="panel" data-p="wait">${I.waiting}Waiting on</button>
       ${team ? `<button type="button" data-act="panel" data-p="assign">${I.person}Assign</button>` : ''}
       <button type="button" data-act="s-note">${I.note}Add a linked note</button>
-      <button type="button" data-act="s-to-note">${I.toNote}Turn into note</button>
+      <button type="button" data-act="s-to-note">${I.toNote}Turn into note${hint('⇧⌘E')}</button>
       <button type="button" data-act="s-dup">${I.plus}Duplicate</button>
       ${t.status === 'open' ? `<button type="button" data-act="s-cancel">${I.cancel}Cancel to-do</button>` : ''}
       <button type="button" data-act="s-delete" class="danger">${I.trash}Delete</button>
@@ -184,33 +186,12 @@ ${attBlock(t)}
       ${Team.comments(t.id).map(c => `<div class="cmt">${Team.avatar(c.author, esc)}<div><div class="cmt-meta"><b>${esc(Team.nameOf(c.author))}</b> <span class="muted">${esc(whenText(c.createdAt))}</span></div><div class="cmt-body">${linkify(c.body, mentionFmt(t.projectId))}</div></div></div>`).join('')}
       <div class="cmt-wrap"><input class="cmt-new" data-act="comment-new" placeholder="${Team.mentionable(t.projectId).length ? 'Add a comment, @ to mention' : 'Add a comment'}" aria-label="Add a comment" enterkeyhint="send" autocomplete="off"><div class="mention-pop" hidden></div></div>
     </div>` : ''}
-    ${isPhone() || isTablet() ? `<div class="sh-foot">
+    <div class="sh-foot">
       ${tool('more', I.more, 'More', '')}
       <span class="flex"></span>
-      ${tool('when', I.upcoming, 'When', '')}${tool('people', I.at, 'Assign or waiting on', '')}${tool('tags', I.tag, 'Tags', '')}${attTool}${tool('checklist', I.list, 'Checklist', '')}${tool('deadline', I.flag, 'Deadline', '')}
+      ${tool('when', I.upcoming, 'When', keys('T / S'))}${tool('people', I.at, 'Assign or waiting on', keys('W'))}${tool('tags', I.tag, 'Tags', keys('#'))}${attTool}${tool('checklist', I.list, 'Checklist', keys('C'))}${tool('deadline', I.flag, 'Deadline', keys('D'))}
       <button class="btn-done" value="close">Done</button>
-    </div>` : `<div class="sh-foot">
-      <button type="button" class="tb" data-act="s-delete" aria-label="Delete" title="Delete (⌫)">${I.trash}</button>
-      ${t.status === 'open' ? `<button type="button" class="tb" data-act="s-cancel" aria-label="Cancel to-do" title="Cancel to-do">${I.cancel}</button>` : ''}
-      <button type="button" class="tb" data-act="s-to-note" aria-label="Turn into note" title="Turn into note (⇧⌘E)">${I.toNote}</button>
-      <span class="flex"></span>
-      ${t.when ? '' : tool('when', I.upcoming, 'When', 'T / S')}
-      ${team && !t.assignee ? tool('assign', I.person, 'Assign', '') : ''}
-      ${tool('tags', I.tag, 'Tags', '#')}
-      ${showCl ? '' : tool('checklist', I.list, 'Checklist', 'C')}
-      ${t.repeat ? '' : tool('repeat', I.repeat, 'Repeat', '⇧⌘R')}
-      ${t.estimate || !feat('estimates') ? '' : tool('estimate', I.hourglass, 'Time estimate', '')}
-      ${t.blockedBy || !feat('blockedBy') ? '' : tool('blocked', I.lock, 'Blocked by…', '')}
-      ${t.deadline ? '' : tool('deadline', I.flag, 'Deadline', 'D')}
-      ${t.waitingOn ? '' : tool('wait', I.waiting, 'Waiting on', 'W')}
-      ${t.quad || !feat('matrix') ? '' : tool('quad', Mx.ICON.replace(/ style="[^"]*"/, ' stroke="currentColor"'), 'Matrix', '')}
-      ${t.goalId ? '' : tool('goal', I.target, 'Link to a goal', '')}
-      ${p || a ? '' : tool('list', I.move, 'Move to project', 'M')}
-      <button type="button" class="tb" data-act="s-note" aria-label="Add a linked note" title="Add a linked note">${I.note}</button>
-      ${t.status === 'open' && feat('timer') ? `<button type="button" class="tb" data-act="s-focus" aria-label="Start focus timer" title="Start focus timer (F)${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}">${I.timer}</button>` : ''}
-      ${attTool}
-      <button class="btn-done" value="close">Done</button>
-    </div>`}
+    </div>
   </form>`;
   autoGrow($('#sheet .sh-title')); hydrateAtt();
 }

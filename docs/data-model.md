@@ -44,7 +44,6 @@ Private to its owner (no project scope on the server). Photos are `attachment` r
 - **Inbox:** open, no project, no area, no date, not waiting
 - **Today:** dated today or earlier, or deadline today or earlier
 - **Upcoming:** dated after today (or only a future deadline)
-- **Next 7 Days:** today plus the next 6 days, by day
 - **Anytime:** everything active that is not in Inbox, Someday, future-dated or waiting
 - **Someday:** `when === 'someday'`
 - **Assigned to Others** (route `waiting`, called Waiting On before v1.60): `waitingOn` or `assignee` is someone else; grouped by person (`js/assigned.js`)

@@ -110,11 +110,24 @@ async function fixFeed(f) {
   Y.syncNow(); renderMain(); setTimeout(() => Feeds.refreshFeeds(), 2500);
 }
 
+// Someone who opened an invite link: signing up is the first thing on the page.
+function joinCard() {
+  if (!Y.configured() || Y.user() || !Y.pendingInvite()) return '';
+  return `<section class="card join-card">
+      <h2>Join the shared project</h2>
+      <p>Choose an email and password for your own Daybook. The project appears in your sidebar as soon as you’re in.</p>
+      <form class="sync-form" data-act="sync-auth">
+        <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
+        <input name="password" type="password" autocomplete="new-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
+        <div class="row"><button class="btn primary" name="mode" value="up">Create account</button><button class="btn" name="mode" value="in">I already have one</button></div>
+      </form>
+    </section>`;
+}
 function syncCard() {
   if (!Y.configured()) return section('sync', 'Sync', 'Off', '<p>Sync between your devices is being set up. Until then, tasks live only on this device.</p>');
   const u = Y.user();
-  if (!u) return section('sync', 'Sync', 'Not signed in', `
-      ${Y.pendingInvite() ? '<p class="invite-note">You have been invited to a shared project. Create an account (or sign in) to join it.</p>' : '<p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>'}
+  if (!u) return Y.pendingInvite() ? '' : section('sync', 'Sync', 'Not signed in', `
+      <p>Sign in to keep your Mac and iPhone in step and to share projects. Your tasks still work offline.</p>
       <form class="sync-form" data-act="sync-auth">
         <input name="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
         <input name="password" type="password" autocomplete="current-password" placeholder="Password (8+ characters)" aria-label="Password" minlength="8" required>
@@ -124,7 +137,7 @@ function syncCard() {
   const bad = st.state === 'error';
   return section('sync', 'Sync', bad ? '<span class="feed-err">Sync problem</span>' : esc(u.email), `
     <p>Signed in as <b>${esc(u.email)}</b>.</p>
-    <label class="name-row">Your name <input data-act="my-name" value="${esc(Y.nameFor(u.email))}" placeholder="First name, e.g. Mike" maxlength="60" autocomplete="given-name" enterkeyhint="done"></label>
+    <label class="name-row">Your name <input data-act="my-name" value="${esc(Y.nameFor(u.email))}" placeholder="First name" maxlength="60" autocomplete="given-name" enterkeyhint="done"></label>
     <p class="muted small">People you share with see this name and can @mention you by your first name.</p>
     <p class="sync-status ${st.state}">${esc(syncText())}</p>
     <div class="row"><button class="btn" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-signout">Sign out</button></div>
@@ -420,6 +433,7 @@ export function settingsView() {
   return `<div class="view settings">
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
+    ${joinCard()}
     <section class="card">
       <h2>Appearance</h2>
       <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -438,7 +452,7 @@ export function settingsView() {
     <section class="card">
       <h2>Sidebar</h2>
       <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
-      <div class="side-lists">${['upcoming', 'week', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}</div>
+      <div class="side-lists">${['upcoming', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}</div>
     </section>
     <section class="card">
       <h2>Features</h2>

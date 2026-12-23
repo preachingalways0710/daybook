@@ -50,6 +50,7 @@ svg { width: 18px; height: 18px; flex: none; }
 .v-head h1, .h1-input { margin: 0; font-size: var(--fs-4xl); font-weight: 700; letter-spacing: -0.01em; }
 .v-ic svg { width: 26px; height: 26px; display: block; }
 .h1-input { border: 0; padding: 2px 0; flex: 1; min-width: 0; background: transparent; outline: none; }
+textarea.h1-input { font-family: inherit; line-height: 1.2; resize: none; overflow: hidden; display: block; }
 .p-dot { width: 24px; height: 24px; border-radius: 12px; border: 3px solid var(--c); flex: none; }
 .p-notes { width: 100%; border: 0; resize: none; padding: 4px 0; margin-top: 8px; color: var(--ink2); font-size: var(--fs-md); outline: none; background: transparent; overflow: hidden; }
 .p-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: var(--fs-sm); color: var(--ink3); }
@@ -416,7 +417,8 @@ body.dragging-task .empty-drop { min-height: 36px; border: 1px dashed #c8ccd3; b
   .cal-view { padding-left: 16px; padding-right: 16px; }
   .cal-head h1 { font-size: var(--fs-2xl); flex: 1; }
   .cal-ctrls { margin-left: 0; width: 100%; }
-  .cal-ctrls .seg { margin-right: auto; }
+  .cal-ctrls .seg { margin-right: auto; flex-wrap: nowrap; }
+  .cal-ctrls .seg button { padding: 0 9px; }
   .cw { display: block; border: 0; min-height: 0; }
   .cd { border-left: 0; border-bottom: 1px solid var(--line); padding: 8px 0 12px; }
   .cd.cursor { background: transparent; }
@@ -509,7 +511,6 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .btn-small.primary { background: var(--blue); color: #fff; }
 .btn-small.ghost { background: none; }
 @media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .org-row { flex-direction: column; align-items: flex-start; } }
-.invite-note { background: var(--tint); border-radius: 8px; padding: 8px 10px; color: var(--ink) !important; }
 #sidebar [data-proj] { -webkit-touch-callout: none; }
 .mode-switch .t-left { font-variant-numeric: tabular-nums; color: #e0464e; margin-left: 3px; font-weight: 700; }
 .mode-switch .t-left.brk { color: #3a9a4a; }
@@ -727,7 +728,13 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .more-list button { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 6px; border-radius: 8px; font-size: var(--fs-input); }
 .more-list button:hover { background: var(--hover); }
 .more-list button svg { color: var(--ink3); }
+.more-list button kbd { margin-left: auto; }
 .more-list .danger { color: var(--red); } .more-list .danger svg { color: var(--red); }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {   /* Mac: tighter, in two columns */
+  .more-list.menu { display: grid; grid-template-columns: 1fr 1fr; column-gap: 10px; }
+  .more-list button { min-height: 34px; gap: 10px; font-size: var(--fs-md); text-align: left; }
+  .more-list button svg { width: 18px; height: 18px; flex: none; }
+}
 .att { display: flex; flex-wrap: wrap; gap: 8px; }
 .att-item { position: relative; }
 .att-open { display: block; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--soft); }
@@ -878,12 +885,13 @@ body.picking .fab { display: none; }
 .pal-dots i { width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 
 /* Sidebar icon colors (Settings › Appearance › Sidebar icons) */
-:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-mine: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-week: #b9a3ee; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
-:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-mine: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-week: #5b2fa8; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
-:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-mine: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-week: #7d6a8f; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
-:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-week: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
-:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-week: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
+:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-mine: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
+:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-mine: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
+:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-mine: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
+:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
+:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
 :root[data-icons="mono"] .sidebar { --ic-today: var(--ink2); }
+.theme-seg + .badge-row { margin-top: 10px; }
 .ap-h { margin: 16px 0 0; color: var(--ink2); font-weight: 600; }
 .ap-h:first-of-type { margin-top: 14px; }
 /* The Timer tab takes the palette's deep color, like the sidebar */
@@ -1855,7 +1863,7 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .cl-row.done .cl-due { opacity: .5; }
 .cl-due input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
 
-/* ---------- Goals pinned at the top of Today / Next 7 Days (v1.49) ---------- */
+/* ---------- Goals pinned at the top of Today (v1.49) ---------- */
 :root { --pin-y: #7b5bd6; }
 :root[data-theme="dark"] { --pin-y: #a68cf5; }
 .pins { margin: 10px 0 18px; padding: 4px 14px; border-radius: 12px; background: var(--soft); display: flex; flex-direction: column; }
@@ -1877,7 +1885,7 @@ input.gl-line { border-bottom: 1px solid var(--line); }
 .gl-week .g-head { display: flex; align-items: center; }
 .gl-week .g-head .btn-small { margin-left: auto; }
 
-/* ---------- View options (••• on Today / Next 7 Days), v1.50 ---------- */
+/* ---------- View options (••• on Today), v1.50 ---------- */
 .v-head .vo-btn { margin-left: 2px; }
 .v-head .vo-btn[aria-expanded="true"] { background: var(--hover); }
 .vo { margin: 4px 0 14px; padding: 12px 14px; }

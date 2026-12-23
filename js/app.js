@@ -27,7 +27,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.62.0';
+export const APP_VERSION = '1.63.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -41,7 +41,6 @@ const I = {
   today: '<svg viewBox="0 0 24 24" style="fill:var(--ic-today,#f2b100)"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg>',
   upcoming: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-upcoming,#e0464e)" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-calendar,#e0464e)" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="2" fill="#e0464e" stroke="none"/></svg>',
-  week: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-week,#7a5bd6)" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M7 14h2M11 14h2M15 14h2M7 17h2M11 17h2"/></svg>',
   anytime: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-anytime,#1f9e95)" stroke-width="2"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5"/></svg>',
   someday: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-someday,#b8945a)" stroke-width="2"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>',
   waiting: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-waiting,#c07a12)" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -94,7 +93,6 @@ const LISTS = {
   inbox: { title: 'Inbox', color: '#2f6fe4' },
   today: { title: 'Today', color: '#f2b100' },
   upcoming: { title: 'Upcoming', color: '#e0464e' },
-  week: { title: 'Next 7 Days', color: '#7a5bd6' },
   anytime: { title: 'Anytime', color: '#1f9e95' },
   someday: { title: 'Someday', color: '#b8945a' },
   waiting: { title: 'Assigned to Others', color: '#c07a12' },
@@ -144,7 +142,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['bestYear', 'Best Year Ever', true, 'Tabs', 'Michael Hyatt’s 5 steps: guided goals, SMARTER, reviews'],
   ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
-  ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today and Next 7 Days'],
+  ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today'],
   ['goals', 'Weekly goals on top', true, 'Today', 'Up to three for the week, set on the Goals page'],
   ['planDay', 'Plan my day / Shut down', true, 'Today'],
   ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
@@ -164,13 +162,14 @@ const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.feat
 // v1.60: Waiting On became Assigned to Others; show it once even if Waiting On was hidden.
 if (!prefs.othersShown) { prefs.othersShown = true; delete prefs.hidden.waiting; savePrefs(); }
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
-const NAV_LISTS = ['inbox', 'today', 'upcoming', 'week', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
+const NAV_LISTS = ['inbox', 'today', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [name, id] = h.split('/');
   if (!name) return { name: 'home', id: null };
+  if (name === 'week') return { name: 'upcoming', id: null };   // Next 7 Days, retired in v1.63
   return { name, id: id || null };
 }
 
@@ -272,17 +271,8 @@ function viewData(r) {
       const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && S.dueOf(t) && S.dueOf(t) > t0)));
       const by = new Map();
       for (const t of tasks) { const k = isDated(t) ? t.when : S.dueOf(t); if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
-      const groups = [...by.keys()].sort().map(k => ({ title: fmtDate(k), sub: k, tasks: by.get(k) }));
+      const groups = [...by.keys()].sort().map(k => ({ title: fmtDate(k), sub: daysBetween(t0, k) < 7 ? `${MON[D(k).getMonth()]} ${D(k).getDate()}` : '', day: k, tasks: by.get(k) }));
       return { ...LISTS.upcoming, groups, defaults: { when: S.addDays(t0, 1) }, empty: 'Nothing scheduled yet. Give a task a date and it shows up here.' };
-    }
-    case 'week': {
-      const groups = [];
-      for (let i = 0; i < 7; i++) {
-        const day = S.addDays(t0, i);
-        const tasks = openTasks(t => i === 0 ? inToday(t) : ((isDated(t) && t.when === day) || (!t.when && S.dueOf(t) === day)));
-        groups.push({ title: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DOW_LONG[D(day).getDay()], sub: `${MON[D(day).getMonth()]} ${D(day).getDate()}`, tasks, day, always: true });
-      }
-      return { ...LISTS.week, groups, defaults: { when: t0 } };
     }
     case 'anytime': {
       const tasks = openTasks(t => !inInbox(t) && t.when !== 'someday' && !(isDated(t) && t.when > t0) && !t.waitingOn && projectActive(t));
@@ -372,8 +362,7 @@ function renderSidebar() {
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
-  for (const k of ['upcoming', 'week']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
-  for (const k of ['anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  for (const k of ['upcoming', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
   h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
@@ -667,7 +656,7 @@ function todayTop(tasks) {
 // ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
-// Goals pinned at the top of Today and Next 7 Days: year goals in colored text, this week's goals with a check.
+// Goals pinned at the top of Today: year goals in colored text, this week's goals with a check.
 function goalPins(list) {
   const ys = feat('todayGoals') && VO.on(list, 'yearGoals') ? Gl.pinRows() : [], ws = feat('goals') && VO.on(list, 'weekGoals') ? goalsNow() : [];
   const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
@@ -773,7 +762,7 @@ function taskRow(t, ctx) {
   if (ctx !== 'project' && p && vo('project')) meta.push(`<span class="m-proj">${esc(p.title)}</span>`);
   { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${ctx === 'waiting' && givenTo(t, Team.who())?.key !== t.assignee ? I.waiting : waitWho(t.waitingOn, 'Someone') + ' · '}${sinceText(t.waitingOn.since || T())}</span>`);   // Assigned to Others has the name as its heading
-  if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
+  if (ctx !== 'today' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
   if (t.status === 'done' && t.doneBy?.name && t.doneBy.at === t.completedAt) meta.push(`<span class="chip chip-kid">Done by ${esc(t.doneBy.name)}</span>`);   // checked off on the kids' page
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   { const sd = !done && S.stepDue(t), st = sd && t.checklist.find(c => !c.done && c.due === sd); if (sd) meta.push(`<span class="chip chip-dl chip-step${sd <= T() ? ' late' : ''}" title="Step due: ${esc(st.title)}">${I.list}${esc(fmtDate(sd))}</span>`); }
@@ -849,11 +838,11 @@ function renderMainNow() {
     <header class="v-head">`;
   if (v.project) {
     h += `<button class="pie-btn" data-act="close-project" data-id="${v.project.id}" aria-label="Complete, cancel or archive project" title="Complete, cancel or archive">${pie(v.project, 26)}</button>
-      <input class="h1-input" data-field="ptitle" value="${esc(v.project.title)}" placeholder="New Project" aria-label="Project name">
+      <textarea class="h1-input" data-field="ptitle" rows="1" placeholder="New Project" aria-label="Project name" enterkeyhint="done">${esc(v.project.title)}</textarea>
       ${feat('board') ? `<button class="icon-btn board-btn" data-act="board-toggle" aria-label="${prefs.boards?.[v.project.id] ? 'Show as a list' : 'Show as a board'}" title="${prefs.boards?.[v.project.id] ? 'List view' : 'Board view'}">${prefs.boards?.[v.project.id] ? I.list : I.board}</button>` : ''}
       <button class="icon-btn more" data-act="project-menu" aria-label="Project options" title="Project options">${I.more}</button>`;
   } else if (v.area) {
-    h += `<span class="v-ic">${I.area}</span><input class="h1-input" data-field="atitle" value="${esc(v.area.title)}" placeholder="New Area" aria-label="Area name">
+    h += `<span class="v-ic">${I.area}</span><textarea class="h1-input" data-field="atitle" rows="1" placeholder="New Area" aria-label="Area name" enterkeyhint="done">${esc(v.area.title)}</textarea>
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
@@ -869,7 +858,6 @@ function renderMainNow() {
   if (r.name === 'today') h += A.briefPanel();
   if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
   if (r.name === 'today') h += todayTop(allTasksOf(v));
-  if (r.name === 'week') h += goalPins('week');
 
   if (v.project) {
     const pr = v.project;
@@ -929,7 +917,7 @@ function renderMainNow() {
       h += `<section class="group routines"><button class="g-head routine-head" data-act="routines-toggle" aria-expanded="${open}">${I.repeat}<span>Routines</span><span class="g-sub">${tasks.length} left${mins ? ' · ' + fmtMins(mins) : ''}</span><span class="r-chev">${open ? '▾' : '▸'}</span></button>${open ? tasks.map(t => taskRow(t, r.name)).join('') : ''}</section>`;
       continue;
     }
-    const day = g.day || (r.name === 'upcoming' ? g.sub : null);
+    const day = g.day || null;
     h += `<section class="group"${v.project ? ` data-drop-heading="${g.heading ? g.heading.id : ''}"` : ''}${day ? ` data-day="${day}"` : ''}${g.title === 'This Evening' ? ' data-evening="1"' : ''}>`;
     if (g.heading) {
       h += `<div class="g-head heading" draggable="true" data-hd="${g.heading.id}"><span class="grip" title="Drag to move this heading and its to-dos" aria-hidden="true">${I.grip}</span><input class="h2-input" data-heading="${g.heading.id}" value="${esc(g.heading.title)}" placeholder="Heading" aria-label="Heading name">
@@ -951,6 +939,7 @@ function renderMainNow() {
   if (!v.noAdd) h += `<button class="fab" data-act="new-todo" aria-label="New to-do" title="New to-do (N)">${I.plus}</button>`;
   h += `</div>`;
   main.innerHTML = h;
+  autoGrow($('textarea.h1-input'));   // a long project name wraps instead of being cut off
 }
 
 // Notes filed in a project/area show as a short list under its title.
@@ -1618,7 +1607,7 @@ async function areaMenu() {
 
 async function newList() {
   const r = await ask({ title: 'New list', fields: [{ type: 'choice', options: [{ value: 'project', label: 'Project', primary: true }, { value: 'area', label: 'Area' }] }],
-    extra: '<p class="muted">A project is something with an end, like "Prayer letter". An area is a part of life you keep up, like "Ministry" or "Home", and can hold projects.</p>' });
+    extra: '<p class="muted">A project is something with an end, like "Paint the kitchen". An area is a part of life you keep up, like "Work" or "Home", and can hold projects.</p>' });
   if (!r) return;
   if (r.value === 'project') {
     const areaId = state.route.name === 'area' ? state.route.id : null;
@@ -1909,6 +1898,7 @@ function moveSel(dir) {
 function isPhone() { return matchMedia(PHONE_MQ).matches; }
 // New to-dos go to the top of their list (Inbox included), not the bottom.
 const topOrder = S.topOrder;
+let born = '';   // the to-do just made with + or N, until its card closes
 function newTodo(extra = {}) {
   state.compose = isPhone() || Tab.isTablet();
   const v = viewData(state.route);
@@ -1916,8 +1906,8 @@ function newTodo(extra = {}) {
   const fields = { order: topOrder(), ...structuredClone(v.defaults || {}), tagIds: [...state.tags], ...extra };
   const sel = state.sel && S.get(state.sel);
   if (v.project && sel && sel.projectId === v.project.id && !('headingId' in extra)) { fields.headingId = sel.headingId; fields.order = sel.order + 0.5; }
-  if (state.route.name === 'week' && sel && isDated(sel)) fields.when = sel.when;
   const t = S.create('task', fields);
+  born = t.id;
   if (state.route.name === 'anytime') toast('Added to Inbox');
   openSheet(t.id, null, state.compose);
 }
@@ -2215,7 +2205,7 @@ document.addEventListener('keydown', e => {
 
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
-    const dest = { c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', n: 'week', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
+    const dest = { c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
     if (dest) { e.preventDefault(); go('#/' + dest); }
     return;
   }
@@ -2324,7 +2314,6 @@ const TASK_LIST_DROPS = {
   inbox: () => ({ ...S.taskHome(null), when: null }),
   today: () => ({ when: T() }),
   upcoming: () => ({ when: S.addDays(T(), 1) }),
-  week: () => ({ when: T() }),
   someday: () => ({ when: 'someday' }),
   logbook: () => ({ status: 'done', completedAt: Date.now() }),
 };
@@ -2433,7 +2422,7 @@ document.addEventListener('change', async e => {
   if (el.dataset.f) { Sheet.fieldChanged(el); return; }
   if (el.dataset.field) {
     const id = state.route.id; const f = el.dataset.field;
-    if (f === 'ptitle' || f === 'atitle') S.update(id, { title: el.value.trim() });
+    if (f === 'ptitle' || f === 'atitle') S.update(id, { title: el.value.replace(/\s+/g, ' ').trim() });
     if (f === 'pnotes') S.update(id, { notes: el.value });
     if (f === 'parea') S.update(id, { areaId: el.value || null });
     if (f === 'pdeadline') S.update(id, { deadline: el.value || null });
@@ -2502,11 +2491,21 @@ document.addEventListener('change', e => {
 let handed = '';
 S.onLocalChange((r, keys) => { if (r.type === 'task' && keys.includes('waitingOn')) handed = r.waitingOn && r.id === state.openTask ? r.id : ''; });
 function sayWhereItWent(t) {
-  const was = handed; handed = '';
-  if (!t || t.id !== was || t.deleted || t.status !== 'open' || !['inbox', 'anytime'].includes(state.route.name)) return;
+  const was = handed, isNew = !!t && t.id === born; handed = ''; born = '';
+  if (!t || t.deleted || t.status !== 'open') return;
+  if (isNew && !t.waitingOn) { sayWhereNew(t); return; }
+  if (t.id !== was || !['inbox', 'anytime'].includes(state.route.name)) return;
   const g = groupByPerson([t], Team.who(), Team.plainName)[0]; if (!g) return;
-  const name = t.title.length > 32 ? t.title.slice(0, 30).trim() + '…' : t.title || 'It';
-  toast(`“${name}” is now in Assigned to Others, under ${g.title}`, () => go('#/waiting'), 'Show');
+  toast(`“${shortTitle(t)}” is now in Assigned to Others, under ${g.title}`, () => go('#/waiting'), 'Show');
+}
+const shortTitle = t => t.title.length > 32 ? t.title.slice(0, 30).trim() + '…' : t.title || 'It';
+// A new to-do that isn't on the list you're looking at ("Buy milk tomorrow" typed in Inbox): say where it is.
+function sayWhereNew(t) {
+  const v = viewData(state.route); if (!v || v.noAdd || v.groups.some(g => g.tasks.some(x => x.id === t.id))) return;
+  const p = projectOf(t), future = isDated(t) && t.when > T();
+  const [route, where] = blocker(t) ? [] : inToday(t) ? ['today', 'Today'] : future ? ['upcoming', `Upcoming, ${fmtDate(t.when)}`] : t.when === 'someday' ? ['someday', 'Someday'] : p ? ['project/' + p.id, p.title || 'New Project'] : inInbox(t) ? ['inbox', 'Inbox'] : [];
+  if (!route || route.split('/')[0] === state.route.name) return;
+  toast(`“${shortTitle(t)}” is now in ${where}`, () => go('#/' + route), 'Show');
 }
 $('#sheet').addEventListener('close', () => {
   // save whatever field still has focus
