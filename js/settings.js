@@ -2,6 +2,7 @@
 // assistant connector, email-in, people, Siri, backups and Dropbox, install).
 // Each card keeps its own server data cache here and registers its own buttons
 // with js/actions.js, so app.js only has to call settingsView().
+import { isTablet } from './tablet.js';
 import * as S from './store.js';
 import * as Y from './sync.js';
 import * as Feeds from './feeds.js';
@@ -428,8 +429,8 @@ export function settingsView() {
       <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
       <h3 class="small ap-h">Text size</h3>
       <div class="seg">${TEXT_SIZES.map(([v, l]) => `<button type="button" data-act="text-size" data-v="${v}" class="${(prefs.textSize || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <p class="muted small">Auto follows your iPhone's Text Size setting.</p>
-      <label class="chk"><input type="checkbox" data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}> Haptic taps on iPhone when you complete, swipe or drag</label>
+      <p class="muted small">Auto follows your ${isTablet() ? 'iPad' : 'iPhone'}'s Text Size setting.</p>
+      ${isTablet() ? '' : `<label class="chk"><input type="checkbox" data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}> Haptic taps on iPhone when you complete, swipe or drag</label>`}
       <div class="row"><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
       <h3 class="small ap-h">Sidebar icons</h3>
       <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>

@@ -1930,3 +1930,62 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
 .n-file::before { content: '📎 '; }
 .ned .b-img img:not([src]) { width: 160px; height: 100px; background: var(--soft); }
 .n-more { height: 1px; }
+
+/* ---------- iPad: the wide layout under a finger (js/tablet.js, same query as TABLET_MQ) ---------- */
+.side-hide, .side-show, .side-scrim { display: none; }
+@media (any-pointer: coarse) and (min-width: 761px) and (min-height: 501px) {
+  /* the sidebar's own buttons and rows */
+  .side-hide { display: grid; }
+  .brand-tools { gap: 0; }
+  .brand-tools .top-btn { width: 38px; height: 40px; }
+  .brand { padding-left: 8px; padding-right: 0; }
+  .nav-item { min-height: 40px; }
+  .mode-switch button { min-height: 36px; }
+  .nav-area-row { min-height: 40px; align-items: center; }
+  .area-plus { width: 36px; height: 40px; margin: 0; }
+  .btn-ghost { min-height: 44px; }
+  .btn-ghost.icon-only { min-width: 44px; justify-content: center; }
+  /* hidden sidebar: a button to bring it back; tucked: it slides in over the page */
+  .side-show:not([hidden]) { display: grid; place-items: center; position: fixed; z-index: 30; left: 8px; top: calc(8px + var(--safe-top)); width: 44px; height: 44px; border-radius: 10px; color: var(--ink2); }
+  .side-show svg { width: 24px; height: 24px; }
+  .app.n-focus .side-show { display: none; }
+  .app.tuck .sidebar { display: flex; position: fixed; z-index: 45; left: 0; top: 0; bottom: 0; width: 300px; transform: translateX(-102%); visibility: hidden; transition: transform .22s ease, visibility 0s .22s; }
+  .app.tuck.side-open .sidebar { transform: none; visibility: visible; transition: transform .22s ease; box-shadow: 0 0 40px rgba(0,0,0,.25); }
+  .side-scrim:not([hidden]) { display: block; position: fixed; z-index: 44; inset: 0; background: rgba(0,0,0,.25); }
+  .app.side-gone .view { padding-top: calc(60px + var(--safe-top)); }
+  .app.side-gone .n-list-head { padding-left: 60px; }
+  .app.tuck .jr-col { flex-basis: 340px; }
+  .app.tuck .n-page { padding-left: 28px; padding-right: 28px; }
+  .app.side-gone:has(.jr-col) .side-show { color: #fff; }
+  /* finger-sized buttons; small round ones get a bigger touch area around them */
+  .icon-btn, .t-play { width: 40px; height: 40px; }
+  .btn-small, .tagf, .seg button, .cal-ctrls .seg button { min-height: 38px; }
+  .ntb { width: 40px; height: 40px; }
+  .tb { width: 44px; height: 44px; }
+  .btn-done { min-height: 42px; }
+  .sc-main, .sc-tag { min-height: 38px; }
+  .sc-x { width: 34px; height: 38px; }
+  .cl-due { height: 36px; min-width: 36px; justify-content: center; }
+  .cb { width: 22px; height: 22px; margin-top: 6px; }
+  .cb, .ci-cb { position: relative; }
+  .cb::after, .ci-cb::after { content: ''; position: absolute; inset: -9px; }
+  .ci-cb { width: 18px; height: 18px; border-radius: 5px; }
+  .cd-add { width: 36px; height: 36px; margin-right: -6px; }
+  .cd-num { flex: none; }
+  .app.tuck .cw .cd { padding-left: 3px; padding-right: 3px; }
+  .app.tuck .cw .cd-head { gap: 4px; }
+  .app.tuck .cw .cd-add { width: 28px; }
+  .app.tuck .cw .ci { padding: 5px 3px; align-items: flex-start; }
+  .app.tuck .cw .ci-dot { display: none; }
+  .app.tuck .cw .ci-t { overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
+  .cm-num { min-width: 30px; height: 30px; border-radius: 15px; }
+  .chk { min-height: 40px; }
+  /* 16px or more in every field, or Safari zooms the page when you tap one */
+  input, textarea, select { font-size: var(--fs-input) !important; }
+  .h1-input { font-size: var(--fs-4xl) !important; }
+  .sh-title, .n-folder-name { font-size: var(--fs-xl) !important; }
+  /* the to-do card sits near the top, clear of the on-screen keyboard */
+  .sheet:not(.compose) { margin-top: calc(6vh + var(--safe-top)); }
+  .sheet.compose { margin-top: calc(6vh + var(--safe-top)); }
+}
+@media (any-pointer: coarse) and (min-width: 761px) and (min-height: 501px) and (prefers-reduced-motion: reduce) { .app.tuck .sidebar, .app.tuck.side-open .sidebar { transition: none; } }
