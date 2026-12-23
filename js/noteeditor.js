@@ -5,11 +5,12 @@
 // editable page (one block per line) and back:
 //   first line = title, "# " title style, "## " heading, "### " subheading,
 //   "- " bullets, "1. " numbered, "- [ ] " / "- [x] " checklist, "> " quote,
-//   "| a | b |" table, "![](data:image/...)" photo, **bold**, *italic*, ~~strike~~.
+//   "| a | b |" table, "![](att:<id>)" photo and "[name.pdf](att:<id>)" file (attachment records
+//   with noteId; older notes hold photos as "![](data:image/...)"), **bold**, *italic*, ~~strike~~.
 
 const TYPES = ['title', 'h1', 'h2', 'h3', 'p', 'ul', 'ol', 'task', 'q'];
 const LISTY = ['ul', 'ol', 'task', 'q'];
-const SAFE_IMG = /^(data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s)]+)$/;
+const SAFE_IMG = /^(att:[A-Za-z0-9-]{8,64}|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s)]+)$/;
 
 // ---------- Markdown -> editor HTML ----------
 function inlineFmt(esc) {
@@ -20,7 +21,9 @@ function inlineFmt(esc) {
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, '$1<i>$2</i>');
 }
 const block = (type, inner, attrs = '') => `<div class="b b-${type}"${attrs}>${inner || '<br>'}</div>`;
-const imgBlock = src => `<div class="b b-img" contenteditable="false"><img src="${src}" alt=""><button type="button" class="img-x" data-ned="img-del" aria-label="Remove photo" title="Remove photo">×</button></div>`;
+const FILE_LINE = /^\s*\[([^\]\n]+)\]\(att:([A-Za-z0-9-]{8,64})\)\s*$/;
+const imgBlock = src => `<div class="b b-img" contenteditable="false"><img ${src.startsWith('att:') ? `data-att-img="${src.slice(4)}"` : `src="${src}"`} alt=""><button type="button" class="img-x" data-ned="img-del" aria-label="Remove photo" title="Remove photo">×</button></div>`;
+const fileBlock = (name, id, esc) => `<div class="b b-img is-file" contenteditable="false" data-md="${esc(`[${name}](att:${id})`)}"><button type="button" class="n-file" data-ned="file-open" data-id="${id}" title="Open">${esc(name)}</button><button type="button" class="img-x" data-ned="img-del" aria-label="Remove file" title="Remove file">×</button></div>`;
 const splitRow = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
 
 export function bodyHTML(body, { esc, linkify }) {
@@ -41,6 +44,7 @@ export function bodyHTML(body, { esc, linkify }) {
       out.push(`<table class="b b-table"><tbody>${rows.map(r => `<tr>${Array.from({ length: cols }, (_, c) => `<td>${r[c] ? inl(r[c]) : '<br>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
     }
     else if ((m = line.match(/^\s*!\[[^\]]*\]\(([^)\s]+)\)\s*$/)) && SAFE_IMG.test(m[1])) out.push(imgBlock(m[1]));
+    else if ((m = line.match(FILE_LINE))) out.push(fileBlock(m[1], m[2], esc));
     else if ((m = line.match(/^(#{1,3})\s+(.*)/))) out.push(block('h' + m[1].length, inl(m[2])));
     else if ((m = line.match(/^(\s*)[-*]\s+\[( |x|X)\]\s?(.*)/))) out.push(block('task', inl(m[3]), ` data-ind="${ind(m[1])}"${m[2] !== ' ' ? ' data-done="1"' : ''}`));
     else if ((m = line.match(/^(\s*)[-*•]\s+(.*)/))) out.push(block('ul', inl(m[2]), ` data-ind="${ind(m[1])}"`));
@@ -90,7 +94,8 @@ export function serialize(root) {
   const lines = [];
   for (const el of kids.slice(hasTitle ? 1 : 0)) {
     const ty = typeOf(el), pad = '  '.repeat(indOf(el)), t = inl(el);
-    if (ty === 'img') { const src = el.querySelector('img')?.getAttribute('src'); if (src) lines.push(`![](${src})`); }
+    if (el.dataset.md) lines.push(el.dataset.md);
+    else if (ty === 'img') { const im = el.querySelector('img'), src = im?.dataset.attImg ? 'att:' + im.dataset.attImg : im?.getAttribute('src'); if (src) lines.push(`![](${src})`); }
     else if (ty === 'table') {
       const rows = [...el.querySelectorAll('tr')].map(tr => '| ' + [...tr.children].map(td => inl(td).trim().replace(/\|/g, '\\|')).join(' | ') + ' |');
       if (rows.length) { const n = el.querySelector('tr').children.length; rows.splice(1, 0, '| ' + Array(n).fill('---').join(' | ') + ' |'); }
@@ -207,10 +212,11 @@ export async function imageData(file) {
     return c.toDataURL('image/jpeg', 0.72);
   } finally { URL.revokeObjectURL(url); }
 }
-export function insertImages(root, srcs) {
+// srcs: image addresses (data: or att:<id>), or {name, id} for a file.
+export function insertImages(root, srcs, esc) {
   let cur = curBlock(root) || root.lastElementChild;
   for (const src of srcs) {
-    const tmp = document.createElement('div'); tmp.innerHTML = imgBlock(src);
+    const tmp = document.createElement('div'); tmp.innerHTML = typeof src === 'string' ? imgBlock(src) : fileBlock(src.name, src.id, esc);
     const el = tmp.firstElementChild; cur.after(el); cur = el;
   }
   if (!cur.nextElementSibling || cur.nextElementSibling.matches('.b-img, .b-table')) cur.after(newBlock('p'));
@@ -262,7 +268,8 @@ function slashMenu(root, onPick) {
   }
 }
 
-export function attach(root, { onChange, onImages, ctx }) {
+export function attach(root, { onChange, onImages, onFile, ctx }) {
+  const takes = f => onFile || f.type.startsWith('image/');   // notes take any file, the journal only photos
   let timer;
   const slash = slashMenu(root, (k, b) => {
     if (k === 'photo') { document.querySelector('[data-note-photo]')?.click(); }
@@ -365,12 +372,14 @@ export function attach(root, { onChange, onImages, ctx }) {
   root.addEventListener('click', e => {
     const del = e.target.closest('[data-ned="img-del"]');
     if (del) { e.preventDefault(); const b = del.closest('.b-img'); const n = b.nextElementSibling; b.remove(); if (n) placeCaret(n); changed(true); return; }
+    const file = e.target.closest('[data-ned="file-open"]');
+    if (file) { e.preventDefault(); onFile?.(file.dataset.id); return; }
     const a = e.target.closest('a[href^="http"]');
     if (a) { e.preventDefault(); window.open(a.href, '_blank', 'noopener'); }
   });
 
   root.addEventListener('paste', async e => {
-    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files || [])].filter(takes);
     if (files.length) { e.preventDefault(); onImages(files); return; }
     const text = e.clipboardData?.getData('text/plain');
     if (text == null) return;
@@ -386,7 +395,7 @@ export function attach(root, { onChange, onImages, ctx }) {
     changed();
   });
   root.addEventListener('drop', e => {
-    const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/'));
+    const files = [...(e.dataTransfer?.files || [])].filter(takes);
     if (files.length) { e.preventDefault(); onImages(files); }
   });
   root.addEventListener('blur', () => { slash.close(); changed(true); });

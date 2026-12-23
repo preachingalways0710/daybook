@@ -39,13 +39,23 @@ export function notesIn(key) { return S.list('note', folderFilter(key)).sort(byR
 
 // Accent- and case-insensitive search ("cozinha" finds "Cozinha", "forro" finds "fôrro").
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const IMG_MD = /!\[[^\]]*\]\([^)]*\)/g;
+const IMG_MD = /!\[[^\]]*\]\([^)]*\)/g, FILE_MD = /\[([^\]\n]+)\]\(att:[^)]*\)/g;
+const plain = body => body.replace(IMG_MD, '').replace(FILE_MD, '$1');   // without photos, files by name only
+// Folding thousands of notes on every keystroke is slow, so each note's searchable text is kept until it changes.
+const hays = new WeakMap();
+function hayOf(n) {
+  const c = hays.get(n);
+  if (c && c.t === n.title && c.b === n.body) return c.hay;
+  const hay = fold(n.title + '\n' + plain(n.body));
+  hays.set(n, { t: n.title, b: n.body, hay });
+  return hay;
+}
 export function search(q) {
   const terms = fold(q).split(/\s+/).filter(Boolean);
-  return S.list('note', n => { const hay = fold(n.title + '\n' + n.body.replace(IMG_MD, '')); return terms.every(t => hay.includes(t)); }).sort(byRecent);
+  return S.list('note', n => { const hay = hayOf(n); return terms.every(t => hay.includes(t)); }).sort(byRecent);
 }
 
-export function noteTitle(n) { return n.title.trim() || n.body.trim().split('\n')[0].replace(/^[#>\-*\s[\]x]+/i, '').slice(0, 80) || 'New Note'; }
+export function noteTitle(n) { return n.title.trim() || plain(n.body).trim().split('\n')[0].replace(/^[#>\-*\s[\]x]+/i, '').slice(0, 80) || 'New Note'; }
 
 // ---------- Markdown (small, safe subset) ----------
 // # ## ### headings, - / * bullets, 1. lists, - [ ] checkboxes, > quotes, --- rule,
@@ -91,7 +101,7 @@ function fmtWhen(ts) {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
 }
 function snippet(n) {
-  const lines = n.body.replace(IMG_MD, '').split('\n').filter(l => !/^\s*\|?\s*:?-{2,}/.test(l)).map(l => l.replace(/\|/g, ' ')).map(l => l.replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?/g, '').replace(/[*_`~]/g, '').trim()).filter(Boolean);
+  const lines = plain(n.body).split('\n').filter(l => !/^\s*\|?\s*:?-{2,}/.test(l)).map(l => l.replace(/\|/g, ' ')).map(l => l.replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?/g, '').replace(/[*_`~]/g, '').trim()).filter(Boolean);
   if (!n.title.trim()) lines.shift();
   return lines.join(' ').slice(0, 140);
 }
@@ -115,21 +125,24 @@ function dateGroup(ts) {
   return dt.getFullYear() === new Date().getFullYear() ? dt.toLocaleDateString([], { month: 'long' }) : String(dt.getFullYear());
 }
 
-const FIRST_IMG = /!\[[^\]]*\]\(((?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)|https:\/\/[^\s)]+)\)/;
+const FIRST_IMG = /!\[[^\]]*\]\(((?:att:[A-Za-z0-9-]{8,64})|(?:data:image\/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+)|https:\/\/[^\s)]+)\)/;
 export function noteRow(n, { esc, sel, showFolder }) {
   const fo = n.folderId && S.get(n.folderId);
   const img = (n.body.match(FIRST_IMG) || [])[1];
-  return `<a class="note-row${sel ? ' sel' : ''}${img ? ' has-thumb' : ''}" href="#/note/${n.id}" data-nid="${n.id}">${img ? `<img class="n-thumb" src="${img}" alt="" loading="lazy">` : ''}
+  return `<a class="note-row${sel ? ' sel' : ''}${img ? ' has-thumb' : ''}" href="#/note/${n.id}" data-nid="${n.id}">${img ? `<img class="n-thumb" ${img.startsWith('att:') ? `data-att-img="${img.slice(4)}"` : `src="${img}"`} alt="" loading="lazy">` : ''}
     <span class="n-row-title">${esc(noteTitle(n))}</span>
     <span class="n-row-sub"><span class="n-date">${fmtWhen(n.updatedAt)}</span><span class="n-snip">${esc(snippet(n)) || 'No additional text'}</span></span>
     ${showFolder && fo ? `<span class="n-row-folder">${FOLDER_ICON}${esc(fo.title || 'New Folder')}</span>` : ''}
   </a>`;
 }
 
-export function listRows(notes, { esc, sel, showFolder, q, key }) {
+// Only the first `limit` rows are drawn; reaching the end of the list asks for more (app.js growNoteList).
+export const PAGE = 150;
+export function listRows(all, { esc, sel, showFolder, q, key, limit = PAGE }) {
+  const notes = all.slice(0, limit), more = all.length > limit ? '<div class="n-more" data-n-more></div>' : '';
   if (!notes.length) return `<div class="n-empty-list">${q ? 'No notes match.' : key === 'pinned' ? 'Pin a note to keep it here.' : 'No notes yet. Press N to write one.'}</div>`;
   const row = n => noteRow(n, { esc, sel: sel === n.id, showFolder });
-  if (q) return notes.map(row).join('');
+  if (q) return notes.map(row).join('') + more;
   let h = '';
   const pinned = notes.filter(n => n.pinned);
   if (pinned.length) h += `<h3 class="n-group">Pinned</h3>${pinned.map(row).join('')}`;
@@ -139,7 +152,7 @@ export function listRows(notes, { esc, sel, showFolder, q, key }) {
     if (k !== g) { h += `<h3 class="n-group">${esc(k)}</h3>`; g = k; }
     h += row(n);
   }
-  return h;
+  return h + more;
 }
 
 // The Notes page: note list + editor (Mac), or one of them at a time (iPhone).
@@ -147,7 +160,7 @@ export function page({ key, note, query, esc, I, editorHTML }) {
   const q = query.trim();
   const notes = q ? search(q) : notesIn(key);
   const fo = key.startsWith('folder:') && S.get(key.slice(7));
-  const count = notesIn(key).length;
+  const count = q ? notesIn(key).length : notes.length;
   const list = `<section class="n-col-list">
     <div class="n-list-head">
       <a class="n-up" href="#/">${I.back}Folders</a>
@@ -182,7 +195,7 @@ function editorPane(n, { key, esc, I, editorHTML }) {
           <div class="aa-row"><button type="button" data-fmt="bold" title="Bold (⌘B)"><b>B</b></button><button type="button" data-fmt="italic" title="Italic (⌘I)"><i>I</i></button><button type="button" data-fmt="strikeThrough" title="Strikethrough"><s>S</s></button></div>
         </div></div>
       ${tb('task', T_ICONS.task, 'Checklist (⇧⌘L)')}${tb('ul', T_ICONS.ul, 'Bulleted list (⇧⌘7)')}${tb('ol', T_ICONS.ol, 'Numbered list (⇧⌘9)')}${tb('table', T_ICONS.table, 'Table (⌥⌘T)')}
-      <label class="ntb" title="Add photo" aria-label="Add photo">${T_ICONS.photo}<input type="file" accept="image/*" multiple data-note-photo hidden></label>
+      <label class="ntb" title="Add photo or file" aria-label="Add photo or file">${T_ICONS.photo}<input type="file" multiple data-note-photo hidden></label>
       <span class="flex"></span>
       <div class="n-info-wrap"><button type="button" class="ntb" data-act="note-info" aria-label="Note details" title="Folder and links">ⓘ</button>
         <div class="n-info" hidden>

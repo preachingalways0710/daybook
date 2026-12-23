@@ -1903,3 +1903,10 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
 .ai-hold-lock { text-align: center; line-height: 1; color: var(--ink3, #888); font-size: 18px; }
 .ai-hold-lock small { font-size: 10px; }
 :root[data-theme="dark"] .ai-hold { box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+
+/* Files in a note, and the marker that loads more of a long note list */
+.ned .b-img.is-file { display: block; }
+.n-file { max-width: 100%; padding: 9px 40px 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); color: var(--ink); font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.n-file::before { content: '📎 '; }
+.ned .b-img img:not([src]) { width: 160px; height: 100px; background: var(--soft); }
+.n-more { height: 1px; }

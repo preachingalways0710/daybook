@@ -25,6 +25,10 @@ Common fields on every record:
 
 Notes live in their own folders (`folder` records: `title`), not in the task projects. `projectId`/`areaId`/`taskId` are optional links back to tasks. Deleting a folder keeps its notes (they lose the folder). Deleting a project keeps its notes linked to the project's area. Backups and imports carry notes and folders as ordinary records, so older backup files still import unchanged.
 
+Photos and files in a note are `attachment` records with `noteId` (and `taskId` set to the same id, so app versions before 1.57 leave them alone). The body points to them on a line of their own: `![](att:<id>)` for a photo, `[name.pdf](att:<id>)` for a file. Older notes hold photos as `data:` images in the body.
+
+Imported notes and folders carry `importId`, `importName` and `importAt` (their `updatedAt` on arrival). `S.imports()` lists imports and `S.removeImport(id)` takes one out. An import file is a backup file with an optional `files` map (attachment id to `data:` URL).
+
 ## Journal entry (`entry`, Journal add-on)
 `title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, weather {t °C, code WMO} (from Open-Meteo when the entry is made), madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
 

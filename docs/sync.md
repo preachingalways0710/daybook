@@ -25,3 +25,4 @@ Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `publi
 
 ## Reminders (v1.21.0)
 A to-do's `remindTime` ("HH:MM") sits on its When date; the app keeps `remindAt` (ms, the device's time zone) in step and `remindBy` (who set it). `send_due_reminders()` in `api/webpush.php` sends one push per reminder (table `#__reminders_sent`), for reminders due in the last 3 hours, to `remindBy` or the owner. It runs from the host's cron every minute (`php …/todo/api/cron.php`, set in hPanel › Advanced › Cron Jobs), and at most once a minute after any API request as a backup. Tapping the notification opens `#/open/<taskId>`.
+- A record over 1 MB is refused by the server. `sync.js` keeps it marked as not uploaded and Settings names it. Uploads go in batches of up to 400 records or about 4 MB.
