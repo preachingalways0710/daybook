@@ -114,8 +114,16 @@ function capture(PDO $db, array $u, array $in): array {
   $title = trim((string)($in['title'] ?? ''));
   if ($title === '') fail(400, 'Send a title');
   $f = ['title' => mb_substr($title, 0, 500), 'notes' => mb_substr(trim((string)($in['notes'] ?? '')), 0, 20000)];
-  $when = (string)($in['when'] ?? '');
-  if (preg_match('/^\d{4}-\d{2}-\d{2}/', $when)) $f['when'] = substr($when, 0, 10);
+  $when = trim((string)($in['when'] ?? ''));
+  // "2026-12-24", or a due date with time from the Reminders Shortcut ("2026-12-24T09:30:00-04:00"):
+  // the date becomes When, a time other than midnight (all-day reminders) becomes a reminder at that time.
+  if (preg_match('/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2}))?/', $when, $m)) {
+    $f['when'] = $m[1];
+    if (!empty($m[2]) && "$m[2]:$m[3]" !== '00:00') {
+      try { $f['remindAt'] = (new DateTimeImmutable($when))->getTimestamp() * 1000; $f['remindTime'] = "$m[2]:$m[3]"; $f['remindBy'] = $u['email']; }
+      catch (Exception $e) { /* unreadable time: keep the date only */ }
+    }
+  }
   else $f['captured'] = true;   // the app reads typed dates and #tags in the title ("Call Pedro friday #church")
   $f['order'] = -now_ms();   // top of the Inbox, newest first
   $t = create_rec($db, $u, 'task', $f);

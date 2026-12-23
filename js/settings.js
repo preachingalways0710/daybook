@@ -282,7 +282,7 @@ async function newToken() {
 const CAPTURE_URL = API_URL + 'index.php?a=capture';
 // iCloud link of the ready-made "Reminders to Daybook" Shortcut (made once in the Shortcuts app; iOS installs
 // shared Shortcuts only from icloud.com links). Its import question asks for the Authorization value.
-const REMINDERS_SHORTCUT = 'https://www.icloud.com/shortcuts/65c40005eb3446028d923b1892765973';
+const REMINDERS_SHORTCUT = 'https://www.icloud.com/shortcuts/777a98b5e3a848fbb1fca3da08641d1e';
 async function remSetup(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Making a key…'; }
   let tok;
@@ -291,11 +291,11 @@ async function remSetup(btn) {
   finally { if (btn) { btn.disabled = false; btn.textContent = 'Set up Reminders'; } }
   tokenCache = null;
   await ask({ title: 'Set up Reminders', info: true, ok: 'Done', extra: `<div class="siri-steps">
-    <p>Do this on your iPhone. Anything you tell Siri to “remind me” then moves into your Daybook Inbox.</p>
+    <p>Do this on your iPhone. Anything you tell Siri to “remind me” then moves into Daybook, keeping its date and time; reminders without a date go to the Inbox. Repeating reminders come over once, without the repeat.</p>
     <ol>
       <li>Tap the button below. It copies your Daybook key and opens Shortcuts.</li>
-      <li>Tap <b>Set Up Shortcut</b>, paste the key when asked, then <b>Add Shortcut</b>.</li>
-      <li>Run it once and tap <b>Allow</b> so it can read Reminders.</li>
+      <li>Tap <b>Add Shortcut</b>. If you had an older “Reminders to Daybook”, delete that one.</li>
+      <li>Run the new one right away and tap <b>Allow</b> each time it asks. It saves the key it finds on the clipboard, so you never paste it.</li>
       <li>To make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › Daily › <b>Run Immediately</b> › Reminders to Daybook. Add a few times, plus <b>Charger</b> › <i>Is Connected</i>.</li>
     </ol>
     <div class="row"><button type="button" class="btn" data-act="rem-open" data-text="${esc('Bearer ' + tok)}">Copy key and add Shortcut</button></div>
