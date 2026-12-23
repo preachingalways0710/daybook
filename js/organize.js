@@ -61,8 +61,8 @@ export function questions() {
       options: [[`Nudge ${who}`, { nudge: true }], ['Not yet', null]] });
   }
   // 7. Stalled projects: open to-dos, but nothing in them has changed for 3 weeks (Settings › Features).
-  let feats = {}; try { feats = JSON.parse(localStorage.getItem('daybook.prefs') || '{}').features || {}; } catch {}
-  if (feats.stalled !== false) {
+  let pf = {}; try { pf = JSON.parse(localStorage.getItem('daybook.prefs') || '{}'); } catch {}
+  if (pf.features?.stalled ?? !pf.light) {
     for (const p of S.list('project', p => p.status === 'open' && p.when !== 'someday' && p.title !== 'Welcome to Daybook')) {
       const ts = open.filter(t => t.projectId === p.id); if (!ts.length) continue;
       const last = Math.max(p.updatedAt || 0, ...ts.map(t => t.updatedAt || t.createdAt || 0));

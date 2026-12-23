@@ -219,27 +219,28 @@ export function view(r) {
   else if (id === 'quarter' && BY()) body = quarterView();
   else if (id === 'year' && BY()) body = yearView();
   else if (id === 'new' && BY()) body = wizardView();
+  else if (id === 'all') body = overview(true);
   else body = overview();
   return `<div class="view gl">${body}</div>`;
 }
 const back = (href = '#/', label = 'Lists') => `<a class="back" href="${href}">${C.I.back}${label}</a>`;
 
-function overview() {
+// The Goals page: this week and this quarter. `all` is "The whole year", one tap away.
+function overview(all = false) {
   const y = curYear(), gs = yearGoals(y), t0 = S.today(), nowY = +t0.slice(0, 4), nowQ = qOf(t0);
   const live = gs.filter(g => g.status !== 'done' && g.status !== 'dropped');
-  let h = `${back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>Goals</h1>
+  let h = `${all ? back('#/goals', 'Goals') : back()}<header class="v-head"><span class="v-ic">${ICON}</span><h1>${all ? 'The whole year' : 'Goals'}</h1>
     <span class="gl-year"><button class="icon-btn" data-gact="year" data-v="${y - 1}" aria-label="${y - 1}">${G.prev}</button><b>${y}</b><button class="icon-btn" data-gact="year" data-v="${y + 1}" aria-label="${y + 1}">${G.next}</button></span>
-    <button class="btn-small" data-gact="new">+ New Goal</button></header>` + thisWeek(y);
+    <button class="btn-small" data-gact="new">+ New Goal</button></header>` + (all ? '' : thisWeek(y));
   if (!gs.length && !BY()) return h + `<div class="gl-intro"><p><b>Set your goals for ${y}.</b> Give each one a deadline and a few milestones. They show on Today and in Calendar, so you always know where you stand.</p>
       <button class="btn primary" data-gact="new">Add your first goal</button></div>`;
   if (!gs.length) {
-    h += journey(y, live);
     return h + `<div class="gl-intro"><p><b>Your best year starts here.</b> Look back at ${y - 1} first, then write 7 to 10 goals for ${y} across the parts of your life. Keep just a few in focus each quarter.</p>
       <p class="muted small">Write each one SMARTER: specific, measurable, actionable, risky, time-keyed, exciting and relevant. Then give it your reasons why and a first next step.</p>
-      <a class="btn primary" href="#/goals/year">Start with step 1</a> <button class="btn" data-gact="new">Write a goal now</button></div>`;
+      <a class="btn primary" href="#/goals/year">Start with step 1</a> <button class="btn" data-gact="new">Write a goal now</button></div>${journey(y, live)}`;
   }
-  h += birdsEye(y, gs) + (BY() ? journey(y, live) : '') + `<h2 class="gl-h2">All goals</h2>`;
-  const groups = [];
+  if (all) h += birdsEye(y, gs) + (BY() ? journey(y, live) : '') + `<h2 class="gl-h2">All goals</h2>`;
+  let groups = [];
   const focusQ = y === nowY ? nowQ : y > nowY ? 1 : 4;
   for (let q = 1; q <= 4; q++) {
     const list = live.filter(g => +g.q === q); if (!list.length && q !== focusQ) continue;
@@ -248,8 +249,17 @@ function overview() {
   const noQ = live.filter(g => !+g.q); if (noQ.length) groups.push(['Not in a quarter yet', noQ, '']);
   const fin = gs.filter(g => g.status === 'done'); if (fin.length) groups.push(['Achieved', fin, '']);
   const drop = gs.filter(g => g.status === 'dropped'); if (drop.length) groups.push(['Set aside', drop, '']);
+  if (!all) {   // nothing picked for the quarter yet: show the goals waiting for one, so the page is never empty
+    const inQ = live.some(g => +g.q === focusQ);
+    groups = groups.filter(([title, list]) => (inQ || !noQ.length ? new RegExp(`Q${focusQ}$`).test(title) : list === noQ));
+  }
   for (const [title, list, warn] of groups) {
     h += `<section class="gl-group"><h2 class="g-head">${title}</h2>${warn ? `<p class="gl-warn">${warn}</p>` : ''}${list.length ? list.map(goalRow).join('') : `<p class="muted small gl-none">No goals in focus this quarter yet.${BY() ? ' Pick a few in the Quarterly Preview.' : ''}</p>`}</section>`;
+  }
+  if (!all) {
+    const [py, pq] = previewQuarter(), done = gs.filter(g => g.status === 'done').length;
+    h += `<div class="gl-links">${BY() ? `<a href="#/goals/week">Weekly Preview${reviewDone('W:' + previewWeek()) ? '<span>Done</span>' : `<span>${fmt(previewWeek())}</span>`}</a><a href="#/goals/quarter">Quarterly Preview<span>Q${pq} ${py}</span></a>` : ''}
+      <a href="#/goals/all">The whole year<span>${live.length} goal${live.length === 1 ? '' : 's'}${done ? ` · ${done} achieved` : ''}</span></a></div>`;
   }
   return h;
 }

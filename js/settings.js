@@ -452,7 +452,7 @@ export function settingsView() {
     <section class="card">
       <h2>Sidebar</h2>
       <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
-      <div class="side-lists">${['upcoming', 'anytime', 'someday', 'waiting', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k].title}</label>`).join('')}</div>
+      <div class="side-lists">${['upcoming', 'anytime', 'someday', 'waiting', 'goals', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k]?.title || 'Goals'}</label>`).join('')}</div>
     </section>
     <section class="card">
       <h2>Features</h2>
