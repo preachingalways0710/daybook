@@ -282,7 +282,7 @@ async function newToken() {
 const CAPTURE_URL = API_URL + 'index.php?a=capture';
 // iCloud link of the ready-made "Reminders to Daybook" Shortcut (made once in the Shortcuts app; iOS installs
 // shared Shortcuts only from icloud.com links). Its import question asks for the Authorization value.
-const REMINDERS_SHORTCUT = '';
+const REMINDERS_SHORTCUT = 'https://www.icloud.com/shortcuts/65c40005eb3446028d923b1892765973';
 async function remSetup(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Making a key…'; }
   let tok;
@@ -326,7 +326,7 @@ async function siriSetup(btn) {
       <li>New shortcut <b>Reminders to Daybook</b>. Add <b>Find Reminders</b> where <i>Is Not Completed</i>.</li>
       <li>Add <b>Repeat with Each</b>. Inside it, copy the same <b>Get Contents of URL</b> action, with <b>title</b> = <i>Repeat Item › Title</i> and <b>notes</b> = <i>Repeat Item › Notes</i>.</li>
       <li>Still inside, add <b>Remove Reminders</b> with <i>Repeat Item</i>.</li>
-      <li>Make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › 7:00 AM › Daily › <b>Run Immediately</b> › this shortcut. Repeat for a few more times (say 10 AM, 1 PM, 4 PM, 7 PM, 10 PM).</li>
+      <li>Easiest: tap <b>Set up Reminders</b> in Settings for a ready-made copy of this Shortcut. Then make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › 7:00 AM › Daily › <b>Run Immediately</b> › this shortcut. Repeat for a few more times (say 10 AM, 1 PM, 4 PM, 7 PM, 10 PM).</li>
       <li>Also add <b>Charger</b> › <i>Is Connected</i>, and <b>App</b> › Reminders › <i>Is Opened</i> and <i>Is Closed</i>, each <b>Run Immediately</b> › this shortcut.</li>
     </ol>
     <p class="muted small">iPhone can't run a Shortcut the moment Siri adds a reminder, so these triggers sweep them over: “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox within a few hours, or right away when you plug in or open Reminders. For instant capture, say “Hey Siri, Add to Daybook” instead.</p>
