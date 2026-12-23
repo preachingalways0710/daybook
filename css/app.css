@@ -1916,3 +1916,7 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
 .n-file::before { content: '📎 '; }
 .ned .b-img img:not([src]) { width: 160px; height: 100px; background: var(--soft); }
 .n-more { height: 1px; }
+/* Install: the top button shows only while the browser offers to install Daybook */
+.install-top { display: none !important; }
+html.can-install .install-top { display: grid !important; color: var(--accent, var(--ink2)); }
+.set-body .note { background: var(--hover); border-radius: 8px; padding: 8px 10px; }

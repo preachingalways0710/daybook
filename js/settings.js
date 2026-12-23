@@ -37,8 +37,23 @@ const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 // ---------- install (Chrome/Edge keep the install offer so Settings can show an Install button) ----------
 let installEvt = null;
 const standaloneNow = () => matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (state?.route.name === 'settings') renderMain(); });
-window.addEventListener('appinstalled', () => { installEvt = null; toast('Daybook is installed. Find it in your Dock or Launchpad.'); });
+// html.can-install shows the Install button at the top of the sidebar while the offer is open.
+const setCanInstall = on => document.documentElement.classList.toggle('can-install', on);
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; setCanInstall(true); if (state?.route.name === 'settings') renderMain(); });
+window.addEventListener('appinstalled', () => { installEvt = null; setCanInstall(false); toast('Daybook is installed. Find it in your Dock or Launchpad.'); });
+// Which browser this is, so Install shows only the steps that work here.
+function browserKind() {
+  const ua = navigator.userAgent, mac = /Macintosh/.test(ua) && navigator.maxTouchPoints < 2;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  if (ios) return { kind: 'ios' };
+  if (/Edg\//.test(ua)) return { kind: 'edge', mac };
+  if (/Firefox\//.test(ua)) return { kind: 'firefox', mac };
+  const chrome = ua.match(/Chrome\/(\d+)/);
+  if (chrome) return { kind: 'chrome', mac, v: +chrome[1] };
+  const saf = ua.match(/Version\/(\d+)[\d.]* Safari/);
+  if (saf) return { kind: 'safari', mac, v: +saf[1] };
+  return { kind: 'other', mac };
+}
 
 // ---------- Calendars: Google / Apple / .ics subscriptions shown in Calendar ----------
 function calendarsCard() {
@@ -398,13 +413,20 @@ function tagsCard() {
       <form class="row" data-act="add-tag"><input name="t" placeholder="New tag" aria-label="New tag"><button class="btn">Add</button></form>`);
 }
 function installCard() {
-  return section('install', 'Install on your devices', standaloneNow() ? 'Installed here' : '', `
+  const b = browserKind(), here = standaloneNow();
+  const chromeSteps = `<p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a small screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i> (older Chrome: ⋮ › <i>Save and share</i> › <i>Install page as app…</i>, or ⋮ › <i>More tools</i> › <i>Create shortcut…</i> and tick <i>Open as window</i>). Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>`;
+  const safariSteps = '<p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>';
+  let mine = '';
+  if (here) mine = '<p><b>This window is the installed app.</b></p>';
+  else if (installEvt) mine = '<p><button class="btn primary" data-act="install-app">Install Daybook as an app</button></p>';
+  else if (b.kind === 'safari' && b.mac && b.v < 17) mine = `<p class="note"><b>This Mac's Safari can't make apps.</b> Add to Dock needs Safari 17 (macOS Sonoma or later); this is Safari ${b.v}. Open Daybook in Google Chrome instead and install it from there (steps below). Chrome still runs on older Macs such as macOS Big Sur.</p>`;
+  else if (b.kind === 'firefox' && b.mac) mine = '<p class="note"><b>Firefox on Mac can\'t install web apps.</b> Open Daybook in Google Chrome or Safari and install it from there.</p>';
+  else if ((b.kind === 'chrome' || b.kind === 'edge') && b.mac) mine = '<p class="note">If you don\'t see an install icon, Daybook may already be installed: look in Launchpad or in Applications › Chrome Apps, or try the menu steps below.</p>';
+  return section('install', 'Install on your devices', here ? 'Installed here' : '', `
+      ${mine}
       <p><b>iPhone or iPad:</b> open this page in Safari, tap Share, then <i>Add to Home Screen</i>.</p>
-      ${installEvt ? '<p><button class="btn" data-act="install-app">Install Daybook as an app</button></p>' : ''}
-      ${standaloneNow() ? '<p><b>This window is the installed app.</b></p>' : ''}
-      <p><b>Mac, Chrome:</b> click the install icon at the right end of the address bar (a screen with a down arrow), or ⋮ › <i>Cast, save, and share</i> › <i>Install page as app…</i>. Then right-click Daybook in the Dock › Options › <i>Keep in Dock</i>.</p>
-      <p><b>Mac, Safari (macOS Sonoma or later):</b> File › <i>Add to Dock…</i></p>
-      <p class="muted">Once installed it opens like an app and works without internet.</p>`);
+      ${b.kind === 'safari' && b.mac && b.v >= 17 ? safariSteps + chromeSteps : chromeSteps + safariSteps}
+      <p class="muted">Once installed it opens in its own window like an app and works without internet.</p>`);
 }
 
 export function settingsView() {
@@ -540,7 +562,7 @@ export function pushMissing() { return pushOk() && !(pushState && pushState.sub)
 
 // ---------- what the buttons, forms and switches on these cards do ----------
 registerActions('click', {
-  'install-app': () => { if (installEvt) { const ev = installEvt; ev.prompt(); ev.userChoice.then(c => { if (c.outcome === 'accepted') { installEvt = null; renderMain(); } }).catch(() => {}); } },
+  'install-app': () => { if (installEvt) { const ev = installEvt; ev.prompt(); ev.userChoice.then(c => { if (c.outcome === 'accepted') { installEvt = null; setCanInstall(false); renderMain(); } }).catch(() => {}); } else location.hash = '#/settings'; },
   'feed-add': () => addFeed(),
   'feed-fix': el => { const f = S.get(el.dataset.id); if (f) fixFeed(f); },
   'feed-del': async el => { const f = S.get(el.dataset.id); if (f && await ask({ title: `Remove “${f.title}”?`, extra: '<p class="muted">Its events leave your Calendar. The calendar itself is not touched.</p>', ok: 'Remove', danger: true })) { S.remove(f.id); renderMain(); } },

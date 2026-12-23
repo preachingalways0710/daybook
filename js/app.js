@@ -25,13 +25,14 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.58.0';
+export const APP_VERSION = '1.58.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- icons ----------
 const I = {
+  install: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 7v6M9.5 10.5 12 13l2.5-2.5"/></svg>',
   sunmoon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/></svg>',
   clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
@@ -350,7 +351,7 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span></span>
-    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
+    <span class="brand-tools"><button class="top-btn install-top" data-act="install-app" aria-label="Install Daybook as an app" title="Install Daybook as an app">${I.install}</button><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a></span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     ${feat('notes') ? `<button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>` : ''}

@@ -413,7 +413,7 @@ async function seed() {
   const h1 = create('heading', { title: 'Try these', projectId: p.id });
   create('task', { title: 'Tap a task to open it', projectId: p.id, headingId: h1.id, notes: 'Add notes, a date, a deadline, tags, a checklist, or mark it as waiting on someone.' });
   create('task', { title: 'Check this one off', projectId: p.id, headingId: h1.id, when: today() });
-  create('task', { title: 'Add the app to your Home Screen', projectId: p.id, headingId: h1.id, notes: 'iPhone: open in Safari, tap Share, then "Add to Home Screen".\nMac: in Safari, File > Add to Dock. In Chrome, the install icon in the address bar.' });
+  create('task', { title: 'Add the app to your Home Screen', projectId: p.id, headingId: h1.id, notes: 'iPhone: open in Safari, tap Share, then "Add to Home Screen".\nMac: in Chrome, click the install icon in the address bar (or Settings > Install on your devices). Safari on macOS Sonoma or later: File > Add to Dock.' });
   create('task', { title: 'Back up your tasks now and then', projectId: p.id, notes: 'Settings > Export backup saves a file. Turn on sync in Settings to keep your devices in step.' });
   create('project', { title: 'Sermon series: John', areaId: ministry.id });
   create('project', { title: 'Christmas at home', areaId: home.id });
