@@ -46,16 +46,16 @@ async function run(system, prompt, json = true) {
 }
 
 // ---------- Settings › AI ----------
+// What the AI section on the Settings screen shows: { status, body }, or '' when the add-on is off.
 export function settingsCard() {
   if (!C.feat('ai')) return '';
   const e = C.esc;
-  if (!Y.configured() || !Y.user()) return `<section class="card"><h2>AI</h2><p class="muted">Turn on sync first: your AI key is kept on your Daybook server.</p></section>`;
-  if (!st) { load(); return `<section class="card"><h2>AI</h2><p class="muted small">Loading…</p></section>`; }
+  if (!Y.configured() || !Y.user()) return { status: 'Needs sync', body: '<p class="muted">Turn on sync first: your AI key is kept on your Daybook server.</p>' };
+  if (!st) { load(); return { status: '', body: '<p class="muted small">Loading…</p>' }; }
   if (!fresh) load();
   const p = pick || st.provider || 'groq', P = PROVIDERS[p];
   const same = p === st.provider && st.hasKey;
-  return `<section class="card ai-set">
-    <h2>AI</h2>
+  return { status: st.hasKey ? (PROVIDERS[st.provider]?.name || 'On') : 'No key yet', body: `
     <p>Connect an AI so Daybook can turn a ramble into to-dos, write your morning brief and help Organize. It only suggests: nothing changes until you say yes.</p>
     <div class="seg ai-prov" role="radiogroup" aria-label="AI provider">${Object.entries(PROVIDERS).map(([k, v]) => `<button type="button" class="btn-small${k === p ? ' primary' : ''}" role="radio" aria-checked="${k === p}" data-act="ai-prov" data-v="${k}">${v.name}${k === 'groq' ? ' (free)' : ''}</button>`).join('')}</div>
     <p class="muted small">${e(P.note)} Get a key at <a href="${P.keys}" target="_blank" rel="noopener">${e(P.keys.replace('https://', ''))}</a>${p === 'groq' ? ' (sign in with Google, then Create API Key)' : ''}.</p>
@@ -64,8 +64,7 @@ export function settingsCard() {
     <details class="small"><summary>Model</summary><div class="row"><input data-ai-model value="${e(p === st.provider ? st.model || '' : '')}" placeholder="${e(p === st.provider ? st.defaultModel : '')}${p === 'groq' && p !== st.provider ? 'openai/gpt-oss-120b' : ''}${p === 'claude' && p !== st.provider ? 'claude-haiku-5-5' : ''}${p === 'openai' && p !== st.provider ? 'gpt-4.1-mini' : ''}" aria-label="Model name" autocapitalize="off" spellcheck="false"></div><p class="muted">Leave empty for the default.</p></details>
     <div class="row"><button class="btn primary" data-act="ai-save"${busy ? ' disabled' : ''}>Save</button>${same ? `<button class="btn" data-act="ai-test"${busy ? ' disabled' : ''}>${busy === 'test' ? 'Testing…' : 'Test'}</button><button class="btn-small" data-act="ai-off">Remove key</button>` : ''}</div>
     ${err ? `<p class="small ai-err" role="alert">${e(err)}</p>` : ''}
-    <p class="muted small">Your key is stored only on your Daybook server and is never shown again or shared with people in your shared projects. Each person uses their own key.</p>
-  </section>`;
+    <p class="muted small">Your key is stored only on your Daybook server and is never shown again or shared with people in your shared projects. Each person uses their own key.</p>` };
 }
 
 // ---------- Ramble (Inbox) ----------
