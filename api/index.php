@@ -23,6 +23,7 @@
 //   GET  backups / GET backup &name= / POST backup_now   daily server backups (backup.php)
 //   GET/POST ai {do}                     your own AI key (Groq/Claude/OpenAI) for Ramble, brief, Organize (ai.php)
 //   GET/POST dropbox {do}                daily backups to Dropbox › Apps › Daybook (dropbox.php)
+//   GET/POST kids {do}                   the kids' shared login; kids_login / kids_list / kids_done / kids_logout are its own side (kids.php)
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
 //   GET  file     &id=<attachment id>   download it
@@ -37,6 +38,7 @@ require __DIR__ . '/backup.php';
 require __DIR__ . '/mailin.php';
 require __DIR__ . '/dropbox.php';
 require __DIR__ . '/ai.php';
+require __DIR__ . '/kids.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -52,8 +54,13 @@ $in = ($a === 'file_put' || $a === 'ai_audio') ? [] : (json_decode(file_get_cont
 
 try {
   switch ($a) {
-    case 'signup': out(signup($db, $in)); break;
-    case 'login': out(login($db, $in)); break;
+    case 'signup':
+      $kids = kids_login_on($db, (string)($in['email'] ?? ''));
+      if ($kids !== null) fail(409, $kids ? 'This is the kids’ login. Tap Sign in instead.' : 'This email is kept for the kids’ login. A parent turns it on first, in Settings › Kids’ login.');
+      out(signup($db, $in)); break;
+    case 'login':
+      if (kids_login_on($db, (string)($in['email'] ?? ''))) out(['kids' => true] + kids_login($db, ['login' => $in['email'], 'password' => $in['password'] ?? '']));
+      out(login($db, $in)); break;
     case 'logout': $u = auth($db); $db->prepare('DELETE FROM #__sessions WHERE token_hash = ?')->execute([$u['token_hash']]); out(['ok' => true]); break;
     case 'me': $u = auth($db); out(['user' => ['id' => $u['id'], 'email' => $u['email'], 'name' => names_for($db, [$u['email']])[$u['email']] ?? '']]); break;
     case 'name': out(set_name($db, auth($db), $in)); break;
@@ -87,6 +94,11 @@ try {
     case 'dropbox': out(dropbox_api($db, auth($db), $in)); break;
     case 'ai': out(ai_api($db, auth($db), $in)); break;
     case 'ai_audio': out(ai_audio($db, auth($db))); break;
+    case 'kids': out(kids_api($db, auth($db), $in)); break;
+    case 'kids_login': out(kids_login($db, $in)); break;
+    case 'kids_logout': out(kids_logout($db)); break;
+    case 'kids_list': out(kids_list($db)); break;
+    case 'kids_done': out(kids_done($db, $in)); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {

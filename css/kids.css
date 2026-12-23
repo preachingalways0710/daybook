@@ -1,0 +1,51 @@
+/* The kids' page (kids.html). Colors, type sizes and the to-do row come from app.css; this makes them bigger. */
+body.kids { height: auto; min-height: 100%; }
+#kids { max-width: 640px; margin: 0 auto; padding: calc(36px + var(--safe-top)) 20px calc(48px + var(--safe-bottom)); }
+#kids h1 { margin: 0 0 20px; font-size: var(--fs-4xl); letter-spacing: -.01em; }
+#kids h1:focus { outline: none; }
+
+.k-login { max-width: 340px; margin: 6vh auto 0; }
+.k-login img { width: 64px; height: 64px; display: block; margin-bottom: 18px; }
+.k-login .sync-form { gap: 14px; }
+.k-login .sync-form input { font-size: var(--fs-lg); min-height: 48px; }
+.k-login .btn { min-height: 48px; font-size: var(--fs-lg); }
+.k-err { color: var(--red); font-size: var(--fs-md); margin: 0; min-height: 1.4em; }
+
+.k-names { display: flex; flex-direction: column; gap: 10px; }
+.k-name { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 76px; padding: 12px 18px; border-radius: 16px; background: var(--side); font-size: var(--fs-2xl); font-weight: 600; transition: transform .1s; }
+.k-name:active { transform: scale(.985); }
+@media (hover: hover) { .k-name:hover { background: var(--hover); } }
+.k-name > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.k-count { font-size: var(--fs-md); font-weight: 500; color: var(--ink2); white-space: nowrap; }
+.k-av { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--kc); color: #fff; font-size: var(--fs-2xl); font-weight: 700; }
+
+.k-top { display: flex; align-items: center; margin: -8px 0 14px -10px; }
+.k-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border-radius: 10px; color: var(--blue); font-size: var(--fs-lg); }
+.k-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+#kids .k-head h1 { margin: 0; overflow-wrap: anywhere; }
+#kids .group { margin-top: 26px; }
+#kids .g-head { font-size: var(--fs-lg); margin: 0 0 6px; }
+#kids .g-head.late { color: var(--red); }
+
+#kids .task { width: calc(100% + 24px); gap: 14px; padding: 8px 12px; border-radius: 12px; align-items: flex-start; }
+#kids .task:active { background: var(--soft); }
+#kids .cb { width: 28px; height: 28px; margin-top: 4px; border-radius: 9px; border-width: 2px; }
+#kids .cb svg { width: 17px; height: 17px; }
+#kids .t-body { display: block; min-height: 36px; }
+#kids .t-title { display: block; font-size: var(--fs-xl); }
+#kids .t-meta { margin-top: 3px; font-size: var(--fs-base); }
+#kids .t-meta .late { color: var(--red); }
+.k-notes { display: block; margin-top: 4px; color: var(--ink2); font-size: var(--fs-md); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-steps { display: block; margin-top: 4px; color: var(--ink2); font-size: var(--fs-md); line-height: 1.6; }
+.k-steps span { display: block; padding-left: 16px; text-indent: -16px; }
+.k-steps span::before { content: '•'; display: inline-block; width: 16px; text-indent: 0; color: var(--ink3); }
+.k-steps .done { text-decoration: line-through; color: var(--ink3); }
+#kids .task.done .k-notes, #kids .task.done .k-steps { display: none; }
+#kids .task.just .cb { animation: k-pop .35s; }
+@keyframes k-pop { 40% { transform: scale(1.25); } }
+@media (prefers-reduced-motion: reduce) { #kids .task.just .cb { animation: none; } .k-name { transition: none; } }
+
+.k-clear { margin: 48px 0 40px; text-align: center; color: var(--ink2); font-size: var(--fs-lg); }
+.k-clear b { display: block; color: var(--ink); font-size: var(--fs-2xl); margin-bottom: 4px; }
+.k-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 36px; color: var(--ink3); font-size: var(--fs-sm); }
+.k-foot button { min-height: 44px; padding: 0 8px; color: var(--ink2); }

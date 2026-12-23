@@ -9,6 +9,7 @@ import * as F from './focus.js';
 import * as A from './ai.js';
 import { API_URL } from './config.js';
 import { registerActions } from './actions.js';
+import { parseKids, kidsText } from './kidnames.js';
 
 // Helpers and constants that live in app.js (handed over once at start-up).
 let $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
@@ -205,6 +206,42 @@ function siriCard() {
     <div class="row">${REMINDERS_SHORTCUT ? '<button class="btn" data-act="rem-setup">Set up Reminders</button>' : ''}<button class="btn" data-act="siri-setup">Set up Siri</button></div>
     <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>`);
 }
+// ---------- Kids' login: one shared sign-in for kids.html, which shows only what is Waiting On them ----------
+const KIDS_URL = API_URL.replace(/api\/?$/, 'kids');
+let kidsCache = null, kidsLoading = false;
+function kidsCard() {
+  if (!Y.configured() || !Y.user()) { kidsCache = null; return ''; }
+  if (!kidsCache) loadKids();
+  const K = kidsCache;
+  if (!K) return section('kids', 'Kids’ login', '', '<p class="muted small">Loading…</p>');
+  if (K.failed) return section('kids', 'Kids’ login', '', `<p class="muted small">${esc(K.failed)}</p><div class="row"><button class="btn" data-act="kids-retry">Try again</button></div>`);
+  return section('kids', 'Kids’ login', K.on ? 'On' : 'Off', `
+    <p>One login for all your kids. They tap their name and see the to-dos you marked <b>Waiting on</b> them, and can check them off. They see nothing else in your Daybook. Use it on as many phones as you like.</p>
+    ${K.on ? `<p>On each phone, open this address, choose Share › Add to Home Screen, then open it from its new icon and sign in once:</p><div class="row"><input readonly value="${esc(KIDS_URL)}" aria-label="Address of the kids’ page"><button class="btn" data-act="copy" data-text="${esc(KIDS_URL)}">Copy</button></div>` : ''}
+    <form class="sync-form kids-form" data-act="kids-save">
+      <label>Kids’ names, one per line<textarea name="kids" rows="${Math.max(3, K.kids.length + 1)}" placeholder="Tom / Tommy" required>${esc(kidsText(K.kids))}</textarea></label>
+      <p class="muted small">After a slash, add other ways you write a name, like Tom / Tommy.</p>
+      <label>Email or username<input name="login" value="${esc(K.login)}" placeholder="For example smithkids" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>
+      <label>${K.on ? 'New password (empty keeps the one you have)' : 'Password (8+ characters)'}<input name="password" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" minlength="8"${K.on ? '' : ' required'}></label>
+      <label class="chk"><input type="checkbox" name="notes"${K.notes ? ' checked' : ''}> Also show them each to-do’s notes and steps</label>
+      <div class="row"><button class="btn primary">${K.on ? 'Save' : 'Turn on'}</button>${K.on ? '<button type="button" class="btn" data-act="kids-off">Turn off</button>' : ''}</div>
+    </form>
+    ${K.on ? `<p class="muted small">Signed in on ${many(K.devices, 'device')}. A new password signs them all out.</p>` : ''}`);
+}
+async function loadKids(body, btn) {
+  if (kidsLoading && !body) return; kidsLoading = true;
+  if (btn) btn.disabled = true;
+  try {
+    kidsCache = await Y.kidsApi(body); Y.setKidsList(kidsCache.kids);
+    if (body) toast(kidsCache.on ? 'Saved. The kids’ login is on.' : 'The kids’ login is off');
+    if (state.route.name === 'settings' && (body || !typingInMain())) renderMain();
+  } catch (err) {
+    if (body) toast(err.message);   // keep what was typed
+    else { kidsCache = { failed: 'The kids’ login can’t be reached right now.' }; if (state.route.name === 'settings' && !typingInMain()) renderMain(); }
+    if (btn) btn.disabled = false;
+  }
+  kidsLoading = false;
+}
 // ---------- Email to Inbox: forward an email to a mailbox, it becomes a to-do ----------
 let mailCache = null, mailLoading = false;
 function mailCard() {
@@ -400,7 +437,7 @@ export function settingsView() {
       <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
       ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
     </section>
-    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), keysCard())}
+    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), keysCard())}
     ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
     ${group('To-dos', focusCard(), tagsCard())}
     ${group('Backup and app', backupCard(), installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
@@ -537,7 +574,12 @@ registerActions('click', {
   'export': () => download(`daybook-backup-${T()}.json`, JSON.stringify(S.exportAll(), null, 1)),
   ...Object.fromEntries(['dbx-key', 'dbx-connect', 'dbx-now', 'dbx-list', 'dbx-off', 'dbx-restore'].map(a => [a, el => dropboxAction(a, el)])),
 });
+registerActions('click', {
+  'kids-off': (el) => loadKids({ do: 'off' }, el),
+  'kids-retry': () => { kidsCache = null; renderMain(); },
+});
 registerActions('submit', {
+  'kids-save': (f, e) => { e.preventDefault(); loadKids({ do: 'save', login: f.login.value, password: f.password.value, kids: parseKids(f.kids.value), notes: f.notes.checked }, f.querySelector('button.primary')); },
   'mail-save': (f, e) => { e.preventDefault(); loadMail({ do: 'save', address: f.address.value.trim(), password: f.password.value }, f.querySelector('button.btn')); },
   'people-add': (f, e) => { e.preventDefault(); const email = f.email.value.trim(); if (email) loadPeople({ do: 'allow', email }).then(() => toast(`${email} can sign up now`)); },
 });

@@ -1,6 +1,7 @@
 import * as S from './store.js';
 import * as N from './notes.js';
 import * as E from './noteeditor.js';
+import { kidsNamed } from './kidnames.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
@@ -24,7 +25,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.57.0';
+export const APP_VERSION = '1.58.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -767,6 +768,7 @@ function taskRow(t, ctx) {
   { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${waitWho(t.waitingOn, 'Someone')} · ${sinceText(t.waitingOn.since || T())}</span>`);
   if (ctx !== 'today' && ctx !== 'week' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
+  if (t.status === 'done' && t.doneBy?.name && t.doneBy.at === t.completedAt) meta.push(`<span class="chip chip-kid">Done by ${esc(t.doneBy.name)}</span>`);   // checked off on the kids' page
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   { const sd = !done && S.stepDue(t), st = sd && t.checklist.find(c => !c.done && c.due === sd); if (sd) meta.push(`<span class="chip chip-dl chip-step${sd <= T() ? ' late' : ''}" title="Step due: ${esc(st.title)}">${I.list}${esc(fmtDate(sd))}</span>`); }
   if (vo('tagLabels')) for (const id of t.tagIds) { const tg = S.get(id); if (tg) meta.push(`<span class="chip chip-tag">${esc(tg.title)}</span>`); }
@@ -1148,7 +1150,9 @@ function spawnRepeat(t) {
   const id = nextIdFor(t, when || deadline);
   if (S.get(id)) { S.update(t.id, { nextId: id }); return null; }
   const n = S.create('task', { id, title: t.title, notes: t.notes, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
-    checklist: t.checklist.map(c => ({ ...c, done: false, due: stepShift(c.due, isDated(t) ? t.when : t.deadline, when || deadline) })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order, ...(t.remindTime ? { remindTime: t.remindTime, remindBy: t.remindBy } : {}) });
+    checklist: t.checklist.map(c => ({ ...c, done: false, due: stepShift(c.due, isDated(t) ? t.when : t.deadline, when || deadline) })), repeat: { ...r }, evening: t.evening, when, deadline, order: t.order,
+    ...(t.waitingOn && !t.waitingOn.email && kidsNamed(t.waitingOn.who, Y.kidsList()).length ? { waitingOn: { who: t.waitingOn.who, since: today } } : {}),   // a chore stays with its child
+    ...(t.remindTime ? { remindTime: t.remindTime, remindBy: t.remindBy } : {}) });
   S.update(t.id, { nextId: n.id });
   return n;
 }

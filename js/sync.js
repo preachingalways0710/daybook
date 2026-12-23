@@ -73,6 +73,10 @@ const deviceLabel = () => (/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone/iPa
 
 export async function signIn(email, password) {
   const d = await api('login', { body: { email: email.trim(), password, label: deviceLabel() } });
+  if (d.kids) {   // the kids' login: this device shows their page, not a Daybook (js/kids.js)
+    localStorage.setItem('daybook-kids-key', d.token); location.replace('kids.html');
+    return new Promise(() => {});
+  }
   saveSession({ token: d.token, user: d.user });
   return d.user;
 }
@@ -86,7 +90,7 @@ export async function signUp(email, password) {
 export async function signOut() {
   if (session) api('logout', { body: {} }).catch(() => {});
   saveSession(null);
-  shared = {}; localStorage.removeItem('daybook-shared');
+  shared = {}; localStorage.removeItem('daybook-shared'); setKidsList([]);
   await S.setMeta('syncCursor', null);
   await S.setMeta('syncUser', null);
   setStatus({ state: 'off', error: '' });
@@ -205,6 +209,12 @@ export const isShared = projectId => !!projectId && people(projectId).length > 1
 let names = {};
 try { names = JSON.parse(localStorage.getItem('daybook-names') || '{}'); } catch {}
 export const nameFor = email => names[email] || '';
+// The children on the kids' login ([{name, also}]), kept for offline use.
+let kids = [];
+try { kids = JSON.parse(localStorage.getItem('daybook-kids') || '[]'); } catch {}
+export const kidsList = () => kids;
+export function setKidsList(list) { kids = list || []; localStorage.setItem('daybook-kids', JSON.stringify(kids)); }
+export const kidsApi = body => api('kids', body ? { body } : {});
 export const knownPeople = () => [...new Set(Object.values(shared).flat())];
 export async function setName(name) {
   const r = await api('name', { body: { name } });
@@ -214,6 +224,7 @@ export async function setName(name) {
 }
 async function refreshShared() {
   const res = await api('shared');
+  if (JSON.stringify(res.kids || []) !== JSON.stringify(kids)) setKidsList(res.kids);
   const next = res.projects || {}, nextNames = res.names || {};
   if (JSON.stringify(next) !== JSON.stringify(shared) || JSON.stringify(nextNames) !== JSON.stringify(names)) {
     shared = next; localStorage.setItem('daybook-shared', JSON.stringify(shared));

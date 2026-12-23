@@ -26,3 +26,12 @@ Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `publi
 ## Reminders (v1.21.0)
 A to-do's `remindTime` ("HH:MM") sits on its When date; the app keeps `remindAt` (ms, the device's time zone) in step and `remindBy` (who set it). `send_due_reminders()` in `api/webpush.php` sends one push per reminder (table `#__reminders_sent`), for reminders due in the last 3 hours, to `remindBy` or the owner. It runs from the host's cron every minute (`php …/todo/api/cron.php`, set in hPanel › Advanced › Cron Jobs), and at most once a minute after any API request as a backup. Tapping the notification opens `#/open/<taskId>`.
 - A record over 1 MB is refused by the server. `sync.js` keeps it marked as not uploaded and Settings names it. Uploads go in batches of up to 400 records or about 4 MB.
+
+## Kids' login
+One shared email (or username) and password for the children, set by a parent in Settings › Kids' login (`api/kids.php`, page `kids.html` + `js/kids.js`).
+- It is not an account. Its keys are in `kids_sessions`, not `sessions`, so every normal endpoint, the connector and sync refuse them. They open only `kids_list` and `kids_done`.
+- `kids_list` sends the names and the to-dos Waiting On one of them: title, dates, who, done. Notes and steps only if the parent ticks that box. Never projects, tags, comments or files.
+- Names are compared whole, ignoring capitals and accents, with other spellings and "Tom and Bea" (`kids_named()` in PHP, `js/kidnames.js` in the app: keep them the same).
+- The normal sign-in form accepts it too and moves on to `kids.html`. Nobody can create an account with that email.
+- A finished to-do gets `doneBy {name, at}`; the parent sees "Done by Tom" and gets a notification. A child can take back only what was checked off there.
+- A new password, or Turn off, signs out every device.
