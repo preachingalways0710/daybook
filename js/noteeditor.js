@@ -309,7 +309,7 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
       if (cmd) { e.preventDefault(); format(root, cmd); changed(); return; }
       if (k.toLowerCase() === 'u') { const b = curBlock(root); if (b && b.matches('.b-task')) { e.preventDefault(); toggleTask(b); changed(); } return; }
     }
-    if (mod && e.altKey && k.toLowerCase() === 't') { e.preventDefault(); insertTable(root); changed(); return; }
+    if (mod && e.altKey && e.code === 'KeyT') { e.preventDefault(); insertTable(root); changed(); return; }
     if (k === 'Escape') { e.preventDefault(); changed(true); root.blur(); return; }
     const an = getSelection().anchorNode, cell = an && (an.nodeType === 1 ? an : an.parentElement).closest('td');
     if (cell && root.contains(cell)) {

@@ -28,7 +28,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.65.2';
+export const APP_VERSION = '1.65.3';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -357,7 +357,7 @@ function renderSidebar() {
   const projects = S.list('project', p => p.status === 'open');
   const areas = S.list('area');
   const brand = `<div class="brand"><span class="brand-name">Daybook <span class="ver">v${APP_VERSION}</span></span>
-    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings">${I.settings}</a>${Tab.sideButton()}</span></div>`;
+    <span class="brand-tools"><button class="top-btn" data-act="theme-cycle" aria-label="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}" title="${isDarkNow() ? 'Switch to light mode' : 'Switch to dark mode'}">${isDarkNow() ? I.moon : I.sun}</button><button class="top-btn" data-act="find" aria-label="Find" title="Find (⌘F or /)">${I.search}</button><a class="top-btn" href="#/settings" aria-label="Settings" title="Settings (⌘,)">${I.settings}</a>${Tab.sideButton()}</span></div>`;
   const switcher = `<div class="mode-switch" role="tablist" aria-label="Tasks or Notes" title="Switch Tasks / Notes (\\)">
     <button role="tab" data-act="mode" data-mode="tasks" aria-selected="${state.mode === 'tasks'}">Tasks</button>
     ${feat('notes') ? `<button role="tab" data-act="mode" data-mode="notes" aria-selected="${state.mode === 'notes'}">Notes</button>` : ''}
@@ -830,13 +830,14 @@ function renderMain() {
 function renderMainNow() {
   const r = state.route;
   const main = $('#main');
+  // Notes and Journal scroll inside their own columns; every other screen scrolls the pane itself.
+  main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
+  main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = Settings.settingsView(); return; }
   if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
-  main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   if (NOTE_ROUTES.includes(r.name)) { const k = (r.name === 'notes' ? r.id : state.notesKey) || 'all'; if (k !== noteLimitFor) { noteLimit = N.PAGE; noteLimitFor = k; } main.innerHTML = notesMain(r); mountEditor(); noteListDrawn(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
-  main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
   if (r.name === 'goals') { main.innerHTML = Gl.view(r); Gl.mount(); return; }
@@ -1902,8 +1903,8 @@ function notesKey(e) {
 
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
-  ['Lists', [['1 – 8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Assigned to Others, Someday, Logbook'], ['Shift N', 'New project or area']]],
-  ['To-dos', [['N', 'New to-do'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['Lists', [['⌘,  or  G then ,', 'Settings'], ['1 – 8  or  ⌘1 – ⌘8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/N/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Notes, Assigned to Others, Someday, Logbook'], ['⇧N  or  ⌥⌘N', 'New project or area']]],
+  ['To-dos', [['N  or  ⌘N', 'New to-do (⌘N only in the installed app: in a browser tab it opens a new window)'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
@@ -1913,6 +1914,9 @@ const SHORTCUTS = [
 ];
 function showShortcuts() {
   ask({ title: 'Keyboard shortcuts', ok: 'Got it', info: true, extra: `<div class="keys">${SHORTCUTS.map(([g, rows]) => `<h3>${g}</h3>${rows.map(([k, d]) => `<div class="krow"><kbd>${k}</kbd><span>${d}</span></div>`).join('')}`).join('')}</div>` });
+  // The focused “Got it” button sits at the bottom; start the list at the top.
+  const top = () => { for (let n = $('#prompt .keys'); n && n.id !== 'app' && n !== document.body; n = n.parentElement) n.scrollTop = 0; };
+  top(); requestAnimationFrame(top); setTimeout(top, 80);
 }
 
 function rowIds() { return [...document.querySelectorAll('#main .task')].map(el => el.dataset.id); }
@@ -2032,13 +2036,13 @@ function commands() {
   const th = prefs.theme || 'auto';
   return [
     { label: 'New To-Do', key: 'N', run: () => newTodo() },
-    { label: 'New Project or Area', key: '⇧N', run: newList },
+    { label: 'New Project or Area', key: '⌥⌘N', run: newList },
     { label: 'New Note', run: () => { if (state.mode !== 'notes') go('#/notes'); setTimeout(() => newNote(), 30); } },
     ...visibleLists().map((k, i) => ({ label: 'Go to ' + LISTS[k].title, key: i < 8 ? '⌘' + (i + 1) : '', go: '#/' + k })),
     { label: 'Go to Calendar', go: '#/calendar' },
     { label: 'Go to Notes', key: '\\', go: '#/notes' },
     { label: 'Focus timer', key: 'F', go: '#/timer' },
-    { label: 'Settings', go: '#/settings' },
+    { label: 'Settings', key: '⌘,', go: '#/settings' },
     ...(S.canUndo() ? [{ label: 'Undo', key: '⌘Z', run: doUndo }] : []),
     ...(S.canRedo() ? [{ label: 'Redo', key: '⇧⌘Z', run: doRedo }] : []),
     { label: th === 'dark' ? 'Light mode' : 'Dark mode', run: () => setTheme(th === 'dark' ? 'light' : 'dark') },
@@ -2097,6 +2101,20 @@ function doUndo() { if (S.undo()) { haptic(); toast('Undone', doRedo, 'Redo'); }
 function doRedo() { if (S.redo()) toast('Redone'); else toast('Nothing to redo'); }
 // ⌘Z / ⇧⌘Z undo the last change anywhere (not while typing: then the text box undoes its own typing).
 // ⌘K opens the command palette when no to-do is selected (with one selected it completes it, like Things).
+// ⌘, opens Settings, ⌘/ hides the sidebar and ⌥⌘N makes a project, from any screen and also while typing.
+// Browsers let a page take these; ⌘N, ⌘T and ⌘W they keep for themselves in a tab.
+window.addEventListener('keydown', e => {
+  const mac = /Mac/.test(navigator.platform), cmd = e.metaKey || (e.ctrlKey && !mac); if (!cmd || e.shiftKey) return;
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const other = [...document.querySelectorAll('dialog[open]')].some(d => d.id !== 'sheet' && d.id !== 'find');
+  if (e.key === ',' && !e.altKey) {
+    if (!e.metaKey && selectedIds().length) return;   // Ctrl , moves a deadline
+    stop(); if (other) return;
+    $('#find')?.close(); if ($('#sheet').open) $('#sheet').close();
+    go('#/settings');
+  } else if (e.key === '/' && !e.altKey && !document.querySelector('dialog[open]')) { stop(); toggleSidebar(); }
+  else if (e.altKey && e.code === 'KeyN' && !document.querySelector('dialog[open]')) { stop(); newList(); }
+}, true);
 window.addEventListener('keydown', e => {
   const cmd = e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform)); if (!cmd || e.altKey) return;
   const low = e.key.toLowerCase(), el = e.target;
@@ -2130,11 +2148,10 @@ initMagicPlus({ onDrop(spot) {
 window.addEventListener('keydown', e => {
   if ($('#sheet').open || $('#prompt').open || $('#find')?.open) return;
   const el = e.target, typing = el.closest && el.closest('input, textarea, select, [contenteditable]');
-  if (typing || (state.mode !== 'tasks' && state.mode !== 'calendar')) return;
+  if (typing || (state.mode !== 'tasks' && state.mode !== 'calendar' && state.route.name !== 'settings')) return;
   const k = e.key, low = k.toLowerCase(), cmd = e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform));
   const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
   if ((cmd && low === 'f') || (k === '/' && !e.metaKey && !e.ctrlKey)) { stop(); quickFind(); return; }
-  if (cmd && k === '/') { stop(); toggleSidebar(); return; }
   if (e.ctrlKey && !e.metaKey && ['BracketRight', 'BracketLeft', 'Period', 'Comma'].includes(e.code) && selectedIds().length) {
     stop(); const sign = e.code === 'BracketRight' || e.code === 'Period' ? 1 : -1;
     nudge(e.code.startsWith('Bracket') ? 'when' : 'deadline', sign * (e.shiftKey ? 7 : 1)); return;
@@ -2143,7 +2160,7 @@ window.addEventListener('keydown', e => {
   if (!e.metaKey && !e.ctrlKey && !e.altKey && k === 'h' && state.route.name === 'project') { stop(); newHeading(); return; }
   if (cmd && low === 'a' && document.querySelector('#main .task')) { stop(); const ids = rowIds(); state.multi = new Set(ids); state.sel = ids[0]; paintSel(); return; }
   if (cmd && low === 'd' && selectedIds().length) { stop(); duplicateTasks(); return; }
-  if (cmd && e.altKey && low === 'k' && selectedIds().length) { stop(); each(id => { state.keep.add(id); S.update(id, { status: 'canceled', completedAt: Date.now() }); }); toast('Canceled'); return; }
+  if (cmd && e.altKey && e.code === 'KeyK' && selectedIds().length) { stop(); each(id => { state.keep.add(id); S.update(id, { status: 'canceled', completedAt: Date.now() }); }); toast('Canceled'); return; }
   if (cmd && (k === 'ArrowUp' || k === 'ArrowDown') && state.sel) { stop(); moveWithin(e.altKey ? (k === 'ArrowUp' ? 'top' : 'bottom') : (k === 'ArrowUp' ? -1 : 1)); return; }
   if (e.shiftKey && !cmd && (k === 'ArrowUp' || k === 'ArrowDown')) { stop(); extendSel(k === 'ArrowUp' ? -1 : 1); return; }
   // With several selected, act on all of them.
@@ -2237,7 +2254,7 @@ document.addEventListener('keydown', e => {
 
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
-    const dest = { c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
+    const dest = { ',': 'settings', n: 'notes', c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
     if (dest) { e.preventDefault(); go('#/' + dest); }
     return;
   }
