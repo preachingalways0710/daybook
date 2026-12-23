@@ -27,7 +27,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.63.0';
+export const APP_VERSION = '1.64.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -144,7 +144,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today'],
   ['goals', 'Weekly goals on top', true, 'Today', 'Up to three for the week, set on the Goals page'],
-  ['planDay', 'Plan my day / Shut down', true, 'Today'],
+  ['planDay', 'Plan my day / Shut down', true, 'Today', 'Morning and evening, under Plan'],
   ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
   ['organize', 'Organize', true, 'Today', 'Suggestions on Today and Inbox'],
   ['stalled', 'Stalled projects', true, 'Today', 'Organize asks about them'],
@@ -158,11 +158,21 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble (talk or type), morning brief, Ask AI in Organize'],
 ];
 // 'ai' is on by itself on every device once an AI key is saved (unless switched off on that device).
-const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (k === 'ai' && A.hasKey() ? true : f ? f[2] : true); };
+// A new person starts light (prefs.light, set on the first launch): only these are on until they switch on more.
+const LIGHT = ['notes', 'calendar', 'todayEvents', 'contacts'], LIGHT_SINCE = Date.UTC(2026, 11, 23);
+const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (k === 'ai' && A.hasKey() ? true : f ? (prefs.light ? LIGHT.includes(k) : f[2]) : true); };
+// After the first sync on this device: an account older than the light start keeps the usual add-ons.
+function checkLight() {
+  if (prefs.light !== 'new') return;
+  prefs.light = true; savePrefs();
+  if (!['area', 'tag', 'note', 'task'].some(type => S.list(type, r => !r.projectId && r.createdAt < LIGHT_SINCE).length)) return;
+  delete prefs.light; savePrefs(); render();
+}
 // v1.60: Waiting On became Assigned to Others; show it once even if Waiting On was hidden.
 if (!prefs.othersShown) { prefs.othersShown = true; delete prefs.hidden.waiting; savePrefs(); }
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
 const NAV_LISTS = ['inbox', 'today', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
+const goalsOn = () => ['bestYear', 'todayGoals', 'goals'].some(feat);   // the Goals page is in use
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
 function parseRoute() {
@@ -365,7 +375,7 @@ function renderSidebar() {
   for (const k of ['upcoming', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
-  h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
+  if (show('goals') && goalsOn()) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   // pinned projects: also listed up here, while they stay in their area below
@@ -447,19 +457,19 @@ function syncText() {
 }
 // ---------- Organize: a few quick questions (see js/organize.js) ----------
 let orgList = [], orgPicked = new Set();
-function organizePanel() {
-  if (!state.orgOpen) return '';
+function organizePanel(inPlan = false) {   // inPlan: the Organize tab of the Plan panel on Today, which has its own frame
+  const card = body => inPlan ? body : `<section class="org card">${body}</section>`;
   orgList = [...A.orgQuestions(), ...O.questions()];
   const q = orgList[0];
-  if (!q) return `<section class="org card"><p>All set. Nothing needs a decision right now.</p><div class="row">${A.orgButton()}<button class="btn-small" data-act="organize">Close</button></div></section>`;
-  const head = `<div class="org-head"><span class="muted small">Organize · ${orgList.length} question${orgList.length > 1 ? 's' : ''} left${q.key.startsWith('ai:') ? ' · AI idea' : ''}</span><span class="org-hb">${q.key.startsWith('ai:') ? '' : A.orgButton()}<button class="icon-btn" data-act="organize" aria-label="Close Organize">${I.x}</button></span></div>`;
+  if (!q) return card(`<p>All set. Nothing needs a decision right now.</p><div class="row">${A.orgButton()}<button class="btn-small" data-act="organize">Close</button></div>`);
+  const head = `<div class="org-head"><span class="muted small">${inPlan ? '' : 'Organize · '}${orgList.length} question${orgList.length > 1 ? 's' : ''} left${q.key.startsWith('ai:') ? ' · AI idea' : ''}</span><span class="org-hb">${q.key.startsWith('ai:') ? '' : A.orgButton()}${inPlan ? '' : `<button class="icon-btn" data-act="organize" aria-label="Close Organize">${I.x}</button>`}</span></div>`;
   if (q.kind === 'pick') {
-    return `<section class="org card">${head}<p class="org-q">${esc(q.q)}</p>
+    return card(`${head}<p class="org-q">${esc(q.q)}</p>
       ${q.tasks.map(t => `<label class="org-pick"><input type="checkbox" data-org-pick="${t.id}"${orgPicked.has(t.id) ? ' checked' : ''}> ${esc(t.title || 'New To-Do')}</label>`).join('')}
-      <div class="row"><button class="btn-small primary" data-act="org-pick-done">Put them first</button><button class="btn-small ghost" data-act="org-skip">Skip</button></div></section>`;
+      <div class="row"><button class="btn-small primary" data-act="org-pick-done">Put them first</button><button class="btn-small ghost" data-act="org-skip">Skip</button></div>`);
   }
-  return `<section class="org card">${head}<p class="org-t"><b>${esc(q.task.title || 'New To-Do')}</b></p><p class="org-q">${esc(q.q)}</p>
-    <div class="row">${q.options.map(([l], i) => `<button class="btn-small${i === 0 ? ' primary' : ''}" data-act="org-ans" data-i="${i}">${esc(l)}</button>`).join('')}<button class="btn-small ghost" data-act="org-skip">Skip</button></div></section>`;
+  return card(`${head}<p class="org-t"><b>${esc(q.task.title || 'New To-Do')}</b></p><p class="org-q">${esc(q.q)}</p>
+    <div class="row">${q.options.map(([l], i) => `<button class="btn-small${i === 0 ? ' primary' : ''}" data-act="org-ans" data-i="${i}">${esc(l)}</button>`).join('')}<button class="btn-small ghost" data-act="org-skip">Skip</button></div>`);
 }
 
 async function syncAuth(form, mode) {
@@ -637,7 +647,6 @@ const allTasksOf = v => v.groups.flatMap(g => g.tasks);
 const fmtMins = m => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`;
 function todayTop(tasks) {
   let h = '';
-  if (state.dayPanel) h += dayPanel();
   h += goalPins('today');
   if (feat('estimates') && VO.on('today', 'planned')) {
     const open = tasks.filter(t => t.status === 'open'), mins = open.reduce((s, t) => s + (t.estimate || 0), 0), n = open.filter(t => t.estimate).length;
@@ -683,18 +692,26 @@ async function editGoals() {
 // ---------- Plan my day (morning) and Shut down (evening): a short routine on Today ----------
 const dayLog = () => { try { return JSON.parse(localStorage.getItem('daybook.daylog') || '{}'); } catch { return {}; } };
 const setDayLog = k => localStorage.setItem('daybook.daylog', JSON.stringify({ ...dayLog(), [k]: T() }));
-function dayButton() {
-  if (!feat('planDay')) return '';
-  const hr = new Date().getHours(), log = dayLog();
-  if (hr < 15 && log.plan !== T()) return `<button class="btn-small org-btn" data-act="day-panel" data-v="plan">Plan my day</button>`;
-  if (hr >= 15 && log.shut !== T()) return `<button class="btn-small org-btn" data-act="day-panel" data-v="shut">Shut down</button>`;
-  return '';
+// One Plan button on Today: plan the morning, shut down the evening, or answer Organize's questions.
+const planTabs = () => [...(feat('planDay') ? [['plan', 'Plan my day'], ['shut', 'Shut down']] : []),
+  ...(feat('organize') ? [['org', O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize']] : [])];
+function planButton() {
+  const tabs = planTabs(); if (!tabs.length) return '';
+  const log = dayLog(), now = new Date().getHours() < 15 ? 'plan' : 'shut';
+  const first = tabs.length > 1 && (!feat('organize') || log[now] !== T()) ? now : 'org';   // what this time of day calls for
+  return `<button class="btn-small org-btn" data-act="day-panel" data-v="${state.dayPanel ? '' : first}" aria-expanded="${!!state.dayPanel}">${tabs.length > 1 ? 'Plan' : tabs[0][1]}</button>`;
+}
+function planPanel() {
+  const tabs = planTabs(); if (!tabs.some(([k]) => k === state.dayPanel)) return '';
+  return `<section class="org card day-panel"><div class="org-head">${tabs.length > 1 ? `<div class="seg" role="group" aria-label="Plan">${tabs.map(([k, l]) => `<button type="button" data-act="day-panel" data-v="${k}" class="${state.dayPanel === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : `<b>${tabs[0][1]}</b>`}<button class="icon-btn" data-act="day-panel" data-v="" aria-label="Close">${I.x}</button></div>
+    ${state.dayPanel === 'org' ? organizePanel(true) : dayPanel()}</section>`;
 }
 function dayPanel() {
-  const t0 = T(), today = openTasks(t => inToday(t) && projectActive(t));
+  // Routine to-dos come back by themselves, so there is nothing to decide about them.
+  const t0 = T(), today = openTasks(t => inToday(t) && projectActive(t) && !(feat('routines') && isRoutine(t)));
   const row = (t, btns) => `<div class="dp-row"><span class="dp-t">${esc(t.title || 'New To-Do')}${t.estimate && feat('estimates') ? ` <span class="muted small">${fmtMins(t.estimate)}</span>` : ''}</span><span class="dp-b">${btns}</span></div>`;
   const b = (id, v, l) => `<button class="btn-small" data-act="dp-move" data-id="${id}" data-v="${v}">${l}</button>`;
-  let h = `<section class="org card day-panel"><div class="org-head"><b>${state.dayPanel === 'plan' ? 'Plan my day' : 'Shut down'}</b><button class="icon-btn" data-act="day-panel" data-v="" aria-label="Close">${I.x}</button></div>`;
+  let h = '';
   if (state.dayPanel === 'plan') {
     const late = today.filter(t => isDated(t) && t.when < t0);
     if (late.length) h += `<h3 class="dp-h">Left from before</h3>${late.map(t => row(t, b(t.id, 'today', 'Today') + b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'someday', 'Someday'))).join('')}`;
@@ -715,7 +732,7 @@ function dayPanel() {
     h += `<p class="muted small">Tomorrow so far: ${nTm} to-do${nTm === 1 ? '' : 's'}${evTm ? `, ${evTm} event${evTm === 1 ? '' : 's'}` : ''}.</p>`;
     h += `<div class="row"><button class="btn primary" data-act="day-done" data-v="shut">Close the day</button></div>`;
   }
-  return h + '</section>';
+  return h;
 }
 // ---------- phone numbers, emails and addresses in notes: Call, Email, Map ----------
 const RE_MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
@@ -846,17 +863,18 @@ function renderMainNow() {
       <button class="icon-btn more" data-act="area-menu" aria-label="Area options" title="Area options">${I.more}</button>`;
   } else {
     h += `<span class="v-ic">${I[r.name] || ''}</span><h1>${esc(v.title)}</h1>`;
-    if (r.name === 'today') h += dayButton();
     if (r.name === 'inbox') h += A.rambleButton();
     if (r.name === 'today') h += A.briefButton();
-    if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">${O.isReviewDay() && O.questions().some(q => q.key.startsWith('rv-')) ? 'Weekly review' : 'Organize'}</button>`;
+    if (r.name === 'today') h += planButton();
+    if (r.name === 'inbox' && feat('organize')) h += `<button class="btn-small org-btn" data-act="organize" aria-expanded="${!!state.orgOpen}">Organize</button>`;
     h += VO.button(r.name);
   }
   h += `</header>`;
   h += VO.panel(r.name);
   if (r.name === 'inbox') h += A.ramblePanel();
   if (r.name === 'today') h += A.briefPanel();
-  if ((r.name === 'today' || r.name === 'inbox') && feat('organize')) h += organizePanel();
+  if (r.name === 'today') h += planPanel();
+  if (r.name === 'inbox' && feat('organize') && state.orgOpen) h += organizePanel();
   if (r.name === 'today') h += todayTop(allTasksOf(v));
 
   if (v.project) {
@@ -1216,7 +1234,7 @@ function showWelcome(force = false) {
     { art: emptyState('inbox', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Capture, then plan', body: phone ? 'Tap + to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Swipe right to schedule, swipe left to select.' : 'Press N or Space to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Press ⌘K to jump anywhere.' },
     invited
       ? { art: emptyState('mine', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'A project is waiting for you', body: 'Someone shared a project with you. Create your account on the next screen and it appears in your sidebar. Comments, assignments and alerts keep you both in step.' }
-      : { art: emptyState('today', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Share and focus', body: 'Share a project to plan together, with comments, assignments and gentle nudges. Press F, or the timer, to focus on one thing at a time.' + (phone && !matchMedia('(display-mode: standalone)').matches ? ' Tip: Share › Add to Home Screen makes Daybook a real app.' : '') },
+      : { art: emptyState('today', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Share and focus', body: 'Share a project to plan together, with comments, assignments and gentle nudges. Goals, a focus timer, a journal and more are waiting in Settings › Features when you want them.' + (phone && !matchMedia('(display-mode: standalone)').matches ? ' Tip: Share › Add to Home Screen makes Daybook a real app.' : '') },
   ];
   let i = 0;
   let d = $('#welcome');
@@ -1641,13 +1659,13 @@ document.addEventListener('click', async e => {
     case 'check-update': checkForUpdate(true); break;
     case 'do-update': doUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
-    case 'organize': state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
+    case 'organize': if (state.route.name === 'today') state.dayPanel = state.dayPanel === 'org' ? null : 'org'; else state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
     case 'org-skip': { const q = orgList[0]; if (q) { O.skip(q.key); A.orgAnswered(q.key); } renderMain(); break; }
     case 'goals-edit': editGoals(); break;
     case 'board-toggle': { const id = state.route.id; prefs.boards = { ...(prefs.boards || {}), [id]: !prefs.boards?.[id] }; savePrefs(); renderMain(); break; }
     case 'board-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); break; }
     case 'goal-toggle': { const g = S.get(el.dataset.id); if (g) S.update(g.id, { done: !g.done }); break; }
-    case 'day-panel': state.dayPanel = el.dataset.v || null; renderMain(); break;
+    case 'day-panel': orgPicked.clear(); state.dayPanel = el.dataset.v || null; renderMain(); break;
     case 'day-done': setDayLog(el.dataset.v); state.dayPanel = null; toast(el.dataset.v === 'plan' ? 'Day planned. One thing at a time.' : 'Day closed. Rest well.'); renderMain(); break;
     case 'dp-move': { const v = el.dataset.v, when = v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : 'someday'; S.update(el.dataset.id, { when, evening: false }); break; }
     case 'dp-est': S.update(el.dataset.id, { estimate: +el.dataset.v }); break;
@@ -1655,7 +1673,7 @@ document.addEventListener('click', async e => {
       const q = orgList[0]; if (!q) break;
       const [label, patch] = q.options[+el.dataset.i];
       O.skip(q.key); A.orgAnswered(q.key);
-      if (patch && patch.open) { state.orgOpen = false; go('#/project/' + q.task.id); break; }
+      if (patch && patch.open) { state.orgOpen = false; state.dayPanel = null; go('#/project/' + q.task.id); break; }
       if (patch && patch.nudge) { Y.pushApi('nudge', { task: q.task.id }).then(r => toast(r.sent ? `Nudged ${Team.plainName(q.task.assignee)}` : `${Team.plainName(q.task.assignee)} hasn't turned on notifications yet`), err => toast(err.message)); renderMain(); break; }
       if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
       renderMain(); break;
@@ -2571,7 +2589,7 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSo
   } });
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
 VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render: () => renderMain() });
-Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.orgOpen = true; go('#/today'); renderMain(); } });
+Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.dayPanel = 'org'; go('#/today'); renderMain(); } });
 A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 A.initHoldToRamble();
 Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
@@ -2590,6 +2608,7 @@ document.addEventListener('visibilitychange', () => {
   if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && !/^#\/project\/[^/]+\/./.test(location.hash) && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
 });
 await S.init();
+if (S.firstRun) { prefs.light = 'new'; savePrefs(); }
 if (prefs.sideHidden) $('#app').classList.add('no-side');
 Tab.initTablet({ app: $('#app'), route: () => state.route.name, isWideRoute: n => Jr.ROUTES.includes(n), sideHidden: () => !!prefs.sideHidden, setSideHidden: toggleSidebar });
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
@@ -2597,7 +2616,7 @@ F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state
   tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
 if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
-Y.onStatus(st => { if (st.state === 'ok') uploadSoon(); renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
+Y.onStatus(st => { if (st.state === 'ok') { checkLight(); uploadSoon(); } renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
 applyTextSize();
 render();
 quickEntryFromHash();

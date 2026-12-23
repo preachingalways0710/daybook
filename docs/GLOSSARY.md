@@ -19,7 +19,10 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Add-on (feature)** | An optional part switched on in Settings › Features (goals, journal, prayer, matrix, AI…). Off by default unless noted. |
 | **Waiting on / Assigned to Others** | "Waiting on" is the field on a to-do (`waitingOn`): who has it. "Assigned to Others" is the list of those to-dos, plus the ones assigned to someone in a shared project, by person. |
 | **Kids' login** | One shared sign-in for the children, set in Settings › Kids' login. Opens only `kids.html`: tap a name, see and check off the to-dos Waiting On that child. Not an account (`api/kids.php`). |
-| **Organize** | The panel that suggests tidy-ups; never changes anything without a yes. |
+| **Organize** | Quick questions that suggest tidy-ups; never changes anything without a yes. A button on Inbox, a tab of Plan on Today. |
+| **Plan** | The one planning button on Today. Its panel has three tabs: Plan my day, Shut down and Organize; it opens on the one that fits the time of day. |
+| **The whole year** | The full Goals page (`#/goals/all`): quarters, life domains, the five steps and every goal. Goals itself shows this week and this quarter. |
+| **Light start** | A new person begins with only Notes and Calendar on (`prefs.light`). Devices from before v1.64, and new devices of older accounts, keep the usual add-ons. |
 | **Action** | What a button, form or switch does, named by its `data-act` and registered in `js/actions.js`. |
 | **Sheet** | The to-do details card (`#sheet` dialog), built in `js/sheet.js`; on phones a new to-do opens it as the compose card. |
 | **Card** | One box on the Settings screen (Appearance, Sidebar, Features, Connections…), built in `js/settings.js`. |
