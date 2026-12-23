@@ -28,7 +28,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.65.1';
+export const APP_VERSION = '1.65.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2447,6 +2447,18 @@ document.addEventListener('drop', e => {
   if (order != null) S.update(hid, { order });
 });
 
+// The screen can be redrawn (a sync, an upload) while the file picker is open. The button that opened it is
+// then no longer on the page and its choice would be lost, so put it back out of sight and hand the choice on.
+let picking = null;   // also keeps the browser from dropping the detached button
+document.addEventListener('click', e => {
+  const el = e.target; if (!el.matches?.('#main input[type="file"]')) return;
+  picking = el;
+  el.onchange = () => {
+    if (el.isConnected) return;
+    const spot = document.createElement('div'); spot.hidden = true; spot.append(el); document.body.append(spot);
+    el.dispatchEvent(new Event('change', { bubbles: true })); spot.remove();
+  };
+}, true);
 document.addEventListener('change', async e => {
   const el = e.target;
   if (runAction('change', el.dataset.act, el, e)) return;
@@ -2481,17 +2493,6 @@ document.addEventListener('change', async e => {
   if (el.dataset.act === 'haptics') { localStorage.setItem('daybook.haptics', el.checked ? 'on' : 'off'); if (el.checked) haptic(); return; }
   if (el.dataset.act === 'toggle-list') { prefs.hidden[el.dataset.list] = !el.checked; savePrefs(); renderSidebar(); return; }
   if (el.dataset.tagname) { S.update(el.dataset.tagname, { title: el.value.trim() }); return; }
-  if (el.dataset.act === 'import' && el.files[0]) {
-    try {
-      const f = el.files[0];
-      const text = /\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
-      const data = JSON.parse(text);
-      if (Lock.isLockedImport(data)) await Lock.runLockedImport(data);
-      else { await S.importAll(data); toast('Imported'); renderMain(); }
-    }
-    catch (err) { toast('Could not import: ' + err.message); }
-    el.value = '';
-  }
 });
 
 document.addEventListener('input', e => { if (e.target.matches?.('[data-act="comment-new"]')) updateMentionPop(e.target); });
