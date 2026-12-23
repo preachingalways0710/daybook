@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed', 'goal', 'entry', 'prayerlist', 'prayer'];
+const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'lock', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed', 'goal', 'entry', 'prayerlist', 'prayer'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',
@@ -459,6 +459,21 @@ function file_put(PDO $db, array $u, string $id): array {
   if ($n === false || $n === 0 || $n > MAX_FILE_BYTES) { @unlink($tmp); fail(400, 'Upload failed'); }
   rename($tmp, files_dir() . '/' . $id);
   return ['ok' => true, 'size' => $n];
+}
+// Files replaced by a locked copy (js/lock.js): remove the old readable copy from the disk and from Dropbox.
+// Only the person's own attachments, and only ones already deleted and marked `gone`.
+function file_drop(PDO $db, array $u, $ids): array {
+  $done = [];
+  foreach (array_slice(is_array($ids) ? $ids : [], 0, 500) as $id) {
+    if (!is_string($id) || !preg_match('/^[a-zA-Z0-9-]{8,64}$/', $id)) continue;
+    $row = one($db, "SELECT data FROM #__records WHERE id = ? AND type = 'attachment' AND owner_id = ?", [$id, $u['id']]);
+    $r = $row ? json_decode($row['data']) : null;
+    if (!$r || empty($r->deleted) || empty($r->gone)) continue;
+    if (is_file(files_dir() . '/' . $id)) unlink(files_dir() . '/' . $id);
+    $done[] = $id;
+  }
+  if ($done && function_exists('dbx_drop_files')) dbx_drop_files($db, $u['id'], $done);
+  return ['ok' => true, 'dropped' => count($done)];
 }
 function file_get(PDO $db, array $u, string $id): never {
   $rec = file_record($db, $u, $id);

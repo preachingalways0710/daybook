@@ -642,6 +642,15 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .aa-row { display: flex; gap: 4px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
 .aa-row button { flex: 1; text-align: center; padding: 6px 0; border-radius: 7px; font-size: var(--fs-md); }
 
+.n-lock { display: inline-block; width: 13px; height: 13px; margin-right: 5px; vertical-align: -1px; color: #c98a00; }
+.n-lock svg { width: 13px; height: 13px; display: block; }
+.n-shut { padding: 0 24px 12vh; }
+.n-shut h2 { margin: 10px 0 4px; font-size: var(--fs-lg); color: var(--ink); }
+.n-shut p { margin: 0 0 16px; font-size: var(--fs-base); }
+.n-shut-ic svg { width: 40px; height: 40px; color: #c98a00; }
+.n-info [data-act^="lock-"] { justify-content: flex-start; gap: 8px; }
+.lock-warn { padding: 10px 12px; border-radius: 8px; background: rgba(240,165,0,.14); font-size: var(--fs-sm); line-height: 1.5; }
+.lock-err { color: var(--red, #d33); }
 .n-page { width: 100%; max-width: 860px; margin: 0 auto; padding: 14px 44px 30vh; }
 .n-when { text-align: center; font-size: var(--fs-xs); color: var(--ink3); margin-bottom: 8px; }
 .n-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 14px; }
@@ -686,6 +695,7 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
   .n-col-list, .n-col-ed { height: 100%; border: 0; }
   .notes3.show-ed .n-col-list, .notes3:not(.show-ed) .n-col-ed { display: none; }
   .n-col-list { background: var(--card); }
+  .n-tools [data-act="lock-now"] { position: absolute; right: 14px; top: calc(8px + var(--safe-top)); }
   .n-up { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 100%; font-size: var(--fs-lg); min-height: 40px; }
   .n-up svg, .n-tools .n-back svg { width: 22px; height: 22px; }
   .n-list-title h1, .n-folder-name { font-size: var(--fs-4xl) !important; }

@@ -27,6 +27,7 @@
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
 //   GET  file     &id=<attachment id>   download it
+//   POST file_drop {ids}                remove old files that a locked copy replaced
 //
 // The Claude connector (MCP) lives in mcp.php, its sign-in in oauth.php.
 
@@ -83,6 +84,7 @@ try {
     case 'nudge': out(push_nudge($db, auth($db), $in)); break;
     case 'push_test': out(push_test($db, auth($db))); break;
     case 'file_put': out(file_put($db, auth($db), (string)($_GET['id'] ?? ''))); break;
+    case 'file_drop': out(file_drop($db, auth($db), $in['ids'] ?? null)); break;
     case 'file': file_get($db, auth($db), (string)($_GET['id'] ?? ''));
     case 'ical': $txt = ical_get($db, auth($db), (string)($_GET['id'] ?? '')); header('Content-Type: text/calendar; charset=utf-8'); header('Cache-Control: no-store'); echo $txt; exit;
     case 'capture': out(capture($db, auth($db), $in)); break;

@@ -1,5 +1,6 @@
 import * as S from './store.js';
 import * as N from './notes.js';
+import * as Lock from './lock.js';
 import * as E from './noteeditor.js';
 import { kidsNamed } from './kidnames.js';
 import { isMine, givenTo, groupByPerson } from './assigned.js';
@@ -27,7 +28,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.64.0';
+export const APP_VERSION = '1.65.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1000,10 +1001,15 @@ function mountEditor() {
   if (!root) return;
   const id = root.dataset.noteEd;
   E.normalize(root);
+  // Only what was typed here is saved: an editor left open must not put its old text over changes from another device.
+  let base = JSON.stringify(E.serialize(root));
   noteEd = E.attach(root, {
     ctx: { esc, linkify },
     onChange: ({ title, body }) => {
-      const n = S.get(id); if (!n || (n.title === title && n.body === body)) return;
+      const n = S.get(id), now = JSON.stringify({ title, body }); if (!n || now === base) return;
+      base = now;
+      if (n.enc) { if (Lock.save(id, { title, body })) refreshNoteList(); return; }
+      if (n.title === title && n.body === body) return;
       if (body.length > 900000 && !warnedBig) { warnedBig = true; toast('This note is too big to sync. Move part of it to another note.'); }
       S.update(id, { title, body });
       refreshNoteList();
@@ -1026,8 +1032,9 @@ async function addPhotos(root, files) {
     const noteId = root.dataset.noteEd, srcs = [];
     for (const f of [...files]) {
       const p = await prepFile(f); if (!p) continue;
-      const a = S.create('attachment', { noteId, taskId: noteId, ...p.fields });
-      await S.setMeta('file:' + a.id, p.blob);
+      let a;
+      if (S.get(noteId)?.enc) { a = await Lock.addFile(noteId, p.blob, p.fields); if (!a) return; }
+      else { a = S.create('attachment', { noteId, taskId: noteId, ...p.fields }); await S.setMeta('file:' + a.id, p.blob); }
       srcs.push(a.mime.startsWith('image/') ? 'att:' + a.id : { id: a.id, name: a.name.replace(/[[\]\n]/g, ' ') });
     }
     if (!srcs.length) return;
@@ -1079,6 +1086,7 @@ async function folderMenu() {
 }
 function deleteNote(id) {
   const n = S.get(id); if (!n) return;
+  if (Lock.isShut(n)) { toast('Open this locked note before deleting it'); return; }
   const ids = [id, ...S.list('attachment', a => a.noteId === id).map(a => a.id)];   // its photos and files go with it
   ids.forEach(x => S.update(x, { deleted: true }));
   toast('Note deleted', () => ids.forEach(x => S.update(x, { deleted: false })));
@@ -1364,7 +1372,8 @@ function attBlock(t) {
 // uploaded to the Daybook server's disk; other devices download it when opened.
 const MAX_FILE = 25 * 1024 * 1024;
 const attUrls = new Map();   // attachment id -> object URL for thumbnails
-async function fileBlob(id) {
+async function fileBlob(id) { return Lock.readable(id, await storedBlob(id)); }   // locked files: only while open
+async function storedBlob(id) {
   let b = await S.getMeta('file:' + id).catch(() => null);
   if (!b && Y.user()) { b = await Y.downloadFile(id).catch(() => null); if (b) S.setMeta('file:' + id, b).catch(() => {}); }
   return b;
@@ -1372,7 +1381,7 @@ async function fileBlob(id) {
 async function hydrateAtt() {
   for (const img of document.querySelectorAll('#sheet img[data-att-img]:not([src]), .notes3 img[data-att-img]:not([src])')) {
     const id = img.dataset.attImg;
-    if (!attUrls.has(id)) { const b = await fileBlob(id); if (!b) continue; attUrls.set(id, URL.createObjectURL(b)); }
+    if (!attUrls.has(id)) { const b = await fileBlob(id); if (!b || (S.get(id)?.enc && !Lock.isOpen())) continue; attUrls.set(id, URL.createObjectURL(b)); }
     img.src = attUrls.get(id);
   }
 }
@@ -1406,7 +1415,7 @@ async function prepFile(f) {
 }
 $('#att-input').addEventListener('change', e => { const files = [...e.target.files]; e.target.value = ''; if (state.openTask && files.length) addAttachments(state.openTask, files); });
 async function openAttachment(id) {
-  const a = S.get(id); if (!a) return;
+  const a = Lock.seeFile(S.get(id)); if (!a) return;
   const b = await fileBlob(id);
   if (!b) { toast(Y.user() ? 'This file has not reached the server yet. Try again in a moment.' : 'Sign in to sync to get this file.'); return; }
   const url = URL.createObjectURL(b);
@@ -1428,6 +1437,10 @@ async function uploadPending() {
       try { await Y.uploadFile(a.id, b); S.update(a.id, { stored: true }); }
       catch (err) { toast(`Couldn't upload ${a.name}: ${err.message}`); break; }
     }
+    // Files replaced by a locked copy leave the server once the new copy is there.
+    const old = S.goneFiles().filter(a => !a._dirty && (!a.goneTo || S.wasDeleted(a.goneTo) || S.get(a.goneTo)?.stored));
+    if (old.length) { await Y.dropFiles(old.map(a => a.id)); old.forEach(a => S.update(a.id, { dropped: true })); S.forgetUndo(old.map(a => a.id)); }
+  } catch { /* tried again after the next sync */
   } finally { uploading = false; }
 }
 // Attachments follow their to-do: same project (so sharing works), and gone when it is deleted.
@@ -1538,6 +1551,7 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
       <h2>${esc(title)}</h2>${extra}
       ${fields.map(f => f.type === 'date' ? `<input type="date" name="${f.name}" value="${esc(f.value || '')}" aria-label="${esc(f.name)}">` : f.type === 'choice'
         ? `<div class="pr-choice${f.stack ? ' stack' : ''}">${f.options.map(o => `<button value="${o.value}" class="btn${o.primary ? ' primary' : ''}">${esc(o.label)}</button>`).join('')}</div>`
+        : f.type === 'password' ? `<input type="password" name="${f.name}" placeholder="${esc(f.placeholder)}" aria-label="${esc(f.placeholder)}" autocomplete="${f.auto}" required>`
         : `<input name="${f.name}" value="${esc(f.value || '')}" placeholder="${esc(f.placeholder || '')}" aria-label="${esc(f.placeholder || f.name)}">`).join('')}
       <div class="pr-foot">${fields.some(f => f.type === 'choice') ? '' : `<button value="ok" class="btn ${danger ? 'danger-fill' : 'primary'}">${esc(ok)}</button>`}${info ? '' : '<button value="" class="btn" formnovalidate>Cancel</button>'}</div>
     </form>`;
@@ -1545,12 +1559,12 @@ function ask({ title, fields = [], ok = 'OK', danger = false, extra = '', info =
       const val = d.returnValue;
       if (!val) return resolve(null);
       const out = { value: val };
-      d.querySelectorAll('input[name]').forEach(i => out[i.name] = i.value);
+      d.querySelectorAll('input[name]').forEach(i => { out[i.name] = i.value; if (i.type === 'password') i.value = ''; });
       resolve(out);
     };
     d.returnValue = '';
     d.showModal();
-    const first = d.querySelector('input'); if (first) first.focus();
+    const first = d.querySelector('input:not([hidden])'); if (first) first.focus();
   });
 }
 
@@ -2471,7 +2485,9 @@ document.addEventListener('change', async e => {
     try {
       const f = el.files[0];
       const text = /\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await f.text();
-      await S.importAll(JSON.parse(text)); toast('Imported'); renderMain();
+      const data = JSON.parse(text);
+      if (Lock.isLockedImport(data)) await Lock.runLockedImport(data);
+      else { await S.importAll(data); toast('Imported'); renderMain(); }
     }
     catch (err) { toast('Could not import: ' + err.message); }
     el.value = '';
@@ -2579,6 +2595,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
 SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
 Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet: Tab.isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
+Lock.initLock({ ask, toast, esc, feat, fileBlob, uploadSoon, signedIn: () => !!Y.user(),
+  render: () => { document.activeElement?.closest?.('[data-note-ed]')?.blur(); render(); },
+  refresh: () => { renderSidebar(); if (typingInMain()) dirty = true; else renderMain(); },
+  flushEditor: () => { if (noteEd && $('[data-note-ed]')) noteEd.flush(); },
+  dropUrls: ids => ids.forEach(id => { if (attUrls.has(id)) { URL.revokeObjectURL(attUrls.get(id)); attUrls.delete(id); } }) });
 Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
   PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION });
 Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),

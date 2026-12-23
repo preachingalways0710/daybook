@@ -80,6 +80,7 @@ function reqP(req) {
 
 async function getMeta(key) { return reqP((await tx('meta')).get(key)); }
 async function setMeta(key, val) { return reqP((await tx('meta', 'readwrite')).put(val, key)); }
+export async function delMeta(key) { return reqP((await tx('meta', 'readwrite')).delete(key)); }
 
 // Other windows of Daybook on this device (an entry in its own window) see each change at once.
 const peers = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('daybook-store') : null;
@@ -130,7 +131,10 @@ const DEFAULTS = {
   heading: { title: '', projectId: null, order: 0 },
   tag: { title: '', order: 0 },
   // Markdown note, filed under a project or area (or neither), optionally linked to a to-do.
-  note: { title: '', body: '', folderId: null, projectId: null, areaId: null, taskId: null, pinned: false, order: 0 },
+  // Locked: enc holds the sealed title and body (js/lock.js), and title/body only say "Locked note".
+  note: { title: '', body: '', folderId: null, projectId: null, areaId: null, taskId: null, pinned: false, enc: null, order: 0 },
+  // The key for locked notes, wrapped with the person's password (js/lockbox.js). Never deleted: without it the notes can't be opened.
+  lock: { wrap: null, hint: '', order: 0 },
   folder: { title: '', order: 0 },
   // Shared projects: a comment on a to-do, and an activity entry ("who changed what").
   comment: { taskId: null, projectId: null, body: '', author: '', order: 0 },
@@ -149,6 +153,7 @@ const DEFAULTS = {
   entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], template: false, order: 0 },
 };
 
+export const defaultsOf = type => structuredClone(DEFAULTS[type]);
 export function create(type, fields = {}) {
   const t = stamp();
   const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: fields.id || uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
@@ -246,6 +251,15 @@ function replay(s) {
   } finally { replaying = false; }
   return inverse;
 }
+// Undo must never bring back what a note said before it was locked: drop these records from the history.
+export function forgetUndo(ids) {
+  const gone = new Set(ids);
+  for (const stack of [undoStack, redoStack]) {
+    for (const s of stack) { s.items = s.items.filter(it => !gone.has(it.id)); s.sig = null; }
+    stack.splice(0, stack.length, ...stack.filter(s => s.items.length));
+  }
+  step = null;
+}
 export function canUndo() { return undoStack.length > 0; }
 export function canRedo() { return redoStack.length > 0; }
 export function undo() { const s = undoStack.pop(); if (!s) return false; step = null; redoStack.push(replay(s)); return true; }
@@ -270,6 +284,7 @@ export function taskHome(kind, id) {
 }
 export function moveTask(taskId, kind, id) { update(taskId, taskHome(kind, id)); }
 
+export const wasDeleted = id => !!records.get(id)?.deleted;
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
 
 export function list(type, filter) {
@@ -290,6 +305,14 @@ export function tagByName(name, createIfMissing = true) {
 // higher deviceId (the server's push_records uses the same rule).
 // `_dirty` is a local-only flag: "changed here, not uploaded yet".
 function mergeOne(remote, markDirty) {
+  const changed = mergeFields(remote, markDirty), r = records.get(remote.id);
+  // A file replaced by a locked copy (js/lock.js): its readable contents leave this device too.
+  if (changed && r.type === 'attachment' && r.deleted && r.gone) delMeta('file:' + r.id).catch(() => {});
+  return changed;
+}
+// Attachments replaced by a new copy, whose old file is still on the server.
+export const goneFiles = () => [...records.values()].filter(r => r.type === 'attachment' && r.deleted && r.gone && !r.dropped);
+function mergeFields(remote, markDirty) {
   remote = { ...remote }; delete remote._dirty;
   const local = records.get(remote.id);
   if (!local) {

@@ -148,6 +148,19 @@ function dbx_backup(PDO $db, string $uid, bool $snapshot = true, int $maxSec = 4
   }
 }
 
+// Delete the Dropbox copies of these attachments (file_drop in lib.php). Throws if Dropbox can't be reached, so the app tries again.
+function dbx_drop_files(PDO $db, string $uid, array $ids): void {
+  $doneFile = backup_dir($uid) . '/dropbox-files.txt';
+  $copied = is_file($doneFile) ? array_intersect($ids, file($doneFile, FILE_IGNORE_NEW_LINES) ?: []) : [];
+  $c = $copied ? dbx_get($db, $uid) : null;
+  if (!$c || empty($c['refresh'])) return;
+  try {
+    $tok = dbx_token($db, $uid, $c);
+    foreach (dbx_list($tok, '/Attachments') as $e)
+      foreach ($copied as $id) if (str_starts_with($e['name'], $id . '-')) dbx_rpc($tok, 'files/delete_v2', ['path' => $e['path_lower']]);
+  } catch (RuntimeException $e) { fail(502, 'Dropbox: ' . $e->getMessage()); }
+}
+
 // From cron.php, every minute: each connected person once a day, plus leftover attachments.
 function run_dropbox_backups(PDO $db): void {
   if (!setting($db, 'dropbox_app')) return;
