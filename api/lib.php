@@ -116,9 +116,12 @@ function bearer(): string {
 function token_user(PDO $db, string $token): ?array {
   if ($token === '') return null;
   $th = hash('sha256', $token);
-  $u = one($db, 'SELECT u.id, u.email, s.token_hash FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
+  $u = one($db, 'SELECT u.id, u.email, s.token_hash, s.label, s.created_at FROM #__sessions s JOIN #__users u ON u.id = s.user_id WHERE s.token_hash = ?', [$th]);
   if (!$u) return null;
   $db->prepare('UPDATE #__sessions SET last_used = NOW() WHERE token_hash = ?')->execute([$th]);
+  // The Reminders Shortcut keeps one key: once a newer one is in use, the older ones stop working.
+  if ($u['label'] === REMINDERS_KEY) $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND label = ? AND created_at < ?')->execute([$u['id'], REMINDERS_KEY, $u['created_at']]);
+  unset($u['label'], $u['created_at']);
   return $u;
 }
 
@@ -139,8 +142,11 @@ function token_list(PDO $db, array $u): array {
   return ['tokens' => $out];
 }
 
+const REMINDERS_KEY = 'Reminders Shortcut (token)';
 function token_new(PDO $db, array $u, string $name): array {
   $name = trim(preg_replace('/\s+/', ' ', $name)) ?: 'Assistant';
+  // A new Reminders key replaces earlier ones that were never used; one in use stays until the new one is used.
+  if ($name . ' (token)' === REMINDERS_KEY) $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND label = ? AND last_used IS NULL')->execute([$u['id'], REMINDERS_KEY]);
   return ['token' => new_session($db, $u['id'], mb_substr($name, 0, 80) . ' (token)')];
 }
 
