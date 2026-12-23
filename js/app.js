@@ -26,7 +26,7 @@ import * as VO from './viewopts.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.60.0';
+export const APP_VERSION = '1.61.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -238,7 +238,7 @@ function counts() {
   return {
     inbox: all.filter(inInbox).length,
     today: all.filter(t => inToday(t) && projectActive(t)).length,
-    waiting: all.filter(t => givenTo(t, wc)).length,
+    waiting: all.filter(t => givenTo(t, wc)).length + Y.otherParent().tasks.length,
     mine: all.filter(t => isMine(t, wc) && projectActive(t)).length,
   };
 }
@@ -293,7 +293,7 @@ function viewData(r) {
     }
     case 'waiting': {
       const tasks = openTasks(t => !!givenTo(t, Team.who())).sort((a, b) => (a.waitingOn?.since || '9').localeCompare(b.waitingOn?.since || '9'));
-      return { ...LISTS.waiting, groups: groupByPerson(tasks, Team.who(), Team.plainName).map(g => ({ title: g.title, sub: String(g.tasks.length), tasks: g.tasks })), defaults: { waitingOn: { who: '', since: t0 } }, note: tasks.length ? '' : 'Give a to-do to someone, or mark it as waiting on them, and it shows up here under their name.' };
+      return { ...LISTS.waiting, groups: groupByPerson(tasks, Team.who(), Team.plainName, Y.otherParent().tasks).map(g => ({ title: g.title, sub: String(g.tasks.length + g.others.length), tasks: g.tasks, others: g.others })), defaults: { waitingOn: { who: '', since: t0 } }, note: tasks.length || Y.otherParent().tasks.length ? '' : 'Give a to-do to someone, or mark it as waiting on them, and it shows up here under their name.' };
     }
     case 'mine': {
       const tasks = openTasks(t => isMine(t, Team.who()) && projectActive(t));
@@ -803,6 +803,17 @@ function taskRow(t, ctx) {
   </div>`;
 }
 
+// A to-do the other parent gave one of the kids: look, don't touch. Opens to its notes and steps, if any.
+function otherRow(t) {
+  const meta = [`<span class="chip chip-by">From ${esc(t.by)}</span>`];
+  if (isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${esc(fmtDate(t.when))}</span>`);
+  if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
+  if (t.steps?.length) meta.push(`<span class="m-icon">${I.list}${t.steps.filter(c => c.done).length}/${t.steps.length}</span>`);
+  if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
+  const line = `<span class="ot-dot" aria-hidden="true"></span><span class="t-body"><span class="t-title">${esc(t.title || 'New To-Do')}</span><span class="t-meta">${meta.join('')}</span></span>`;
+  if (!t.notes && !t.steps?.length) return `<div class="ot">${line}</div>`;
+  return `<details class="ot-more"><summary class="ot">${line}</summary><div class="ot-in">${t.notes ? `<p>${linkify(t.notes)}</p>` : ''}${t.steps?.length ? `<ul>${t.steps.map(c => `<li class="${c.done ? 'done' : ''}">${esc(c.title)}</li>`).join('')}</ul>` : ''}</div></details>`;
+}
 function renderMain() {
   const r = state.route;
   flip($('#main'), r.name + '/' + (r.id || ''), renderMainNow);
@@ -906,11 +917,11 @@ function renderMainNow() {
     h += `<button class="bcol bcol-new" data-act="board-heading">${I.plus}Add column</button></div>`;
   }
   for (const g of board ? [] : v.groups) {
-    const tasks = g.tasks.filter(pass);
-    if (!tasks.length && !g.always) continue;
+    const tasks = g.tasks.filter(pass), others = state.tags.size ? [] : g.others || [];
+    if (!tasks.length && !others.length && !g.always) continue;
     if (!tasks.length && state.tags.size && !g.heading) continue;
     if (!tasks.length && !g.heading && !g.title && v.project) { h += `<section class="group empty-drop" data-drop-heading=""></section>`; continue; }
-    shown += tasks.length;
+    shown += tasks.length + others.length;
     if (g.routine) {
       const mins = tasks.reduce((n, t) => n + (t.estimate || 0), 0), open = !!prefs.routinesOpen;
       h += `<section class="group routines"><button class="g-head routine-head" data-act="routines-toggle" aria-expanded="${open}">${I.repeat}<span>Routines</span><span class="g-sub">${tasks.length} left${mins ? ' · ' + fmtMins(mins) : ''}</span><span class="r-chev">${open ? '▾' : '▸'}</span></button>${open ? tasks.map(t => taskRow(t, r.name)).join('') : ''}</section>`;
@@ -926,7 +937,7 @@ function renderMainNow() {
     } else if (g.title) {
       h += `<h2 class="g-head">${g.link ? `<a href="${g.link}">${esc(g.title)}</a>` : esc(g.title)}${g.sub ? `<span class="g-sub">${esc(g.sub)}</span>` : ''}</h2>`;
     }
-    h += tasks.map(t => taskRow(t, r.name)).join('');
+    h += tasks.map(t => taskRow(t, r.name)).join('') + others.map(otherRow).join('');
     h += `</section>`;
   }
   if (!shown && !board && !v.groups.some(g => g.always)) {

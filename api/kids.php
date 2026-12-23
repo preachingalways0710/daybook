@@ -166,22 +166,44 @@ function kid_who_did(array $t): string {
   $d = $t['doneBy'] ?? null;
   return ($t['status'] ?? '') === 'done' && is_array($d) && ($d['at'] ?? 0) === ($t['completedAt'] ?? null) ? (string)($d['name'] ?? '') : '';
 }
+const WAITING = '%"waitingOn":{%';   // for load(): only to-dos that wait on someone
+// The part of a to-do that leaves its owner's Daybook, for the kids' page and the other parent:
+// no project, tags, comments, files or people. Notes and steps only if that is switched on.
+function kids_view(array $t, array $for, array $row): array {
+  $o = ['id' => $t['id'], 'title' => (string)($t['title'] ?? ''), 'when' => $t['when'] ?? null, 'deadline' => $t['deadline'] ?? null, 'kids' => $for];
+  if ($row['notes']) {
+    $o['notes'] = (string)($t['notes'] ?? '');
+    $o['steps'] = array_map(fn($c) => ['title' => (string)($c['title'] ?? ''), 'done' => !empty($c['done'])], array_values((array)($t['checklist'] ?? [])));
+  }
+  return $o;
+}
+// What the other parent gave the kids, still open, so the two don't over-assign. View only.
+// To-dos in a project both are in are left out: those sync the normal way.
+function kids_other_parent(PDO $db, array $u): array {
+  $owner = kids_row($db, $u['id']) ? $u : kids_linked_to($db, $u['id']);
+  if (!$owner) return ['with' => [], 'tasks' => []];
+  $row = kids_row($db, $owner['id']); $with = []; $tasks = [];
+  if (!$row) return ['with' => [], 'tasks' => []];
+  foreach (kids_parents($db, $owner) as $p) {
+    if ($p['id'] === $u['id']) continue;
+    $with[] = $name = display_name($p['email']);
+    foreach (load($db, $p, ['task'], WAITING) as $t) {
+      if (($t['status'] ?? 'open') !== 'open' || !($for = kids_of($t, $row['kids'])) || can_access($db, $u, scope_of((object)$t))) continue;
+      $tasks[] = kids_view($t, $for, $row) + ['by' => $name, 'since' => (string)($t['waitingOn']['since'] ?? '')];
+    }
+  }
+  return ['with' => $with, 'tasks' => $tasks];
+}
 function kids_list(PDO $db): array {
   [$u, $row] = kids_auth($db);
   $tasks = []; $since = now_ms() - KIDS_DONE_FOR_MS;
   $all = [];
-  foreach (kids_parents($db, $u) as $p) $all += load($db, $p, ['task']);   // a shared to-do comes once
+  foreach (kids_parents($db, $u) as $p) $all += load($db, $p, ['task'], WAITING);   // a shared to-do comes once
   foreach ($all as $t) {
     $for = kids_of($t, $row['kids']); if (!$for) continue;
     $by = kid_who_did($t);
     if (($t['status'] ?? 'open') !== 'open' && ($by === '' || $t['completedAt'] < $since)) continue;
-    // Only these fields leave the server: no project, tags, comments, files or people.
-    $o = ['id' => $t['id'], 'title' => (string)($t['title'] ?? ''), 'when' => $t['when'] ?? null, 'deadline' => $t['deadline'] ?? null, 'kids' => $for, 'doneBy' => $by, 'doneAt' => $by !== '' ? $t['completedAt'] : null];
-    if ($row['notes']) {
-      $o['notes'] = (string)($t['notes'] ?? '');
-      $o['steps'] = array_map(fn($c) => ['title' => (string)($c['title'] ?? ''), 'done' => !empty($c['done'])], array_values((array)($t['checklist'] ?? [])));
-    }
-    $tasks[] = $o;
+    $tasks[] = kids_view($t, $for, $row) + ['doneBy' => $by, 'doneAt' => $by !== '' ? $t['completedAt'] : null];
   }
   return ['kids' => array_column($row['kids'], 'name'), 'tasks' => $tasks];
 }

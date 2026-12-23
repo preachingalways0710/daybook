@@ -218,6 +218,7 @@ function kidsCard() {
   if (K.linked) return section('kids', 'Kids’ login', K.on ? 'On' : 'Off', `
     <p>You and ${esc(K.linked)} can both give the kids to-dos. Open a to-do, tap <b>@</b> or <b>Waiting on</b>, and choose ${esc(K.kids.map(k => k.name).join(', '))}.</p>
     <p>The kids’ page shows only the to-dos you mark that way${K.notes ? ', with their notes and steps' : ''}. The rest of your Daybook stays private.</p>
+    <p>You and ${esc(K.linked)} see what each other gave the kids, in <b>Assigned to Others</b>, so you don’t give them too much.</p>
     <div class="row"><button class="btn" data-act="kids-leave">Stop sharing mine</button></div>
     <p class="muted small">${esc(K.linked)} looks after the names and the password.</p>`);
   return section('kids', 'Kids’ login', K.on ? 'On' : 'Off', `
@@ -232,7 +233,7 @@ function kidsCard() {
       <div class="row"><button class="btn primary">${K.on ? 'Save' : 'Turn on'}</button>${K.on ? '<button type="button" class="btn" data-act="kids-off">Turn off</button>' : ''}</div>
     </form>
     ${K.on ? `<p class="muted small">Signed in on ${many(K.devices, 'device')}. A new password signs them all out.</p>` : ''}
-    ${(K.parents || []).map(p => `<div class="tok-row"><span><b>${esc(p.name)}</b><br><span class="muted small">Can give the kids to-dos too</span></span><button class="btn-small" data-act="kids-unparent" data-email="${esc(p.email)}">Remove</button></div>`).join('')}`);
+    ${(K.parents || []).map(p => `<div class="tok-row"><span><b>${esc(p.name)}</b><br><span class="muted small">Gives the kids to-dos too. You see each other’s in Assigned to Others.</span></span><button class="btn-small" data-act="kids-unparent" data-email="${esc(p.email)}">Remove</button></div>`).join('')}`);
 }
 async function loadKids(body, btn) {
   if (kidsLoading && !body) return; kidsLoading = true;

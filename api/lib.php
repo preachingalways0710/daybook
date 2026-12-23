@@ -323,7 +323,8 @@ function shared(PDO $db, array $u): array {
     if (!in_array($row['email'], $out[$row['project_id']], true)) $out[$row['project_id']][] = $row['email'];
   }
   $emails = [$u['email']]; foreach ($out as $list) $emails = array_merge($emails, $list);
-  return ['projects' => (object)$out, 'names' => (object)names_for($db, $emails), 'kids' => function_exists('kids_names') ? kids_names($db, $u['id']) : []];
+  return ['projects' => (object)$out, 'names' => (object)names_for($db, $emails), 'kids' => function_exists('kids_names') ? kids_names($db, $u['id']) : [],
+          'otherParent' => function_exists('kids_other_parent') ? kids_other_parent($db, $u) : null];
 }
 
 function share(PDO $db, array $u, string $project, string $email): array {

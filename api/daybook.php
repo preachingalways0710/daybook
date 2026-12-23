@@ -27,14 +27,15 @@ function today_iso(array $cfg): string {
 }
 
 // Every live record of these types the user can see (own + shared projects), by id.
-function load(PDO $db, array $u, array $types): array {
+// $like narrows it in the database, e.g. '%"waitingOn":{%'.
+function load(PDO $db, array $u, array $types, string $like = '%'): array {
   $in = implode(',', array_fill(0, count($types), '?'));
   $st = $db->prepare(
     "SELECT data FROM #__records
-     WHERE type IN ($in) AND (owner_id = ?
+     WHERE type IN ($in) AND data LIKE ? AND (owner_id = ?
        OR scope IN (SELECT id FROM (SELECT id FROM #__records WHERE type = 'project' AND owner_id = ?) own)
        OR scope IN (SELECT project_id FROM #__project_members WHERE email = ?))");
-  $st->execute([...$types, $u['id'], $u['id'], $u['email']]);
+  $st->execute([...$types, $like, $u['id'], $u['id'], $u['email']]);
   $out = [];
   foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $j) {
     $r = json_decode($j, true);

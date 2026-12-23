@@ -90,7 +90,7 @@ export async function signUp(email, password) {
 export async function signOut() {
   if (session) api('logout', { body: {} }).catch(() => {});
   saveSession(null);
-  shared = {}; localStorage.removeItem('daybook-shared'); setKidsList([]);
+  shared = {}; localStorage.removeItem('daybook-shared'); setKidsList([]); setOther(null);
   await S.setMeta('syncCursor', null);
   await S.setMeta('syncUser', null);
   setStatus({ state: 'off', error: '' });
@@ -214,6 +214,11 @@ let kids = [];
 try { kids = JSON.parse(localStorage.getItem('daybook-kids') || '[]'); } catch {}
 export const kidsList = () => kids;
 export function setKidsList(list) { kids = list || []; localStorage.setItem('daybook-kids', JSON.stringify(kids)); }
+// What the other parent gave the kids (view only, never stored as records): { with: [names], tasks: [{id, title, kids, by, …}] }.
+let other = null;
+try { other = JSON.parse(localStorage.getItem('daybook-other-parent') || 'null'); } catch {}
+export const otherParent = () => other || { with: [], tasks: [] };
+function setOther(o) { other = o || null; if (other) localStorage.setItem('daybook-other-parent', JSON.stringify(other)); else localStorage.removeItem('daybook-other-parent'); }
 export const kidsApi = body => api('kids', body ? { body } : {});
 export const knownPeople = () => [...new Set(Object.values(shared).flat())];
 export async function setName(name) {
@@ -225,6 +230,7 @@ export async function setName(name) {
 async function refreshShared() {
   const res = await api('shared');
   if (JSON.stringify(res.kids || []) !== JSON.stringify(kids)) setKidsList(res.kids);
+  if (JSON.stringify(res.otherParent || null) !== JSON.stringify(other)) { setOther(res.otherParent); setStatus({}); }
   const next = res.projects || {}, nextNames = res.names || {};
   if (JSON.stringify(next) !== JSON.stringify(shared) || JSON.stringify(nextNames) !== JSON.stringify(names)) {
     shared = next; localStorage.setItem('daybook-shared', JSON.stringify(shared));
