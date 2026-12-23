@@ -117,7 +117,6 @@ const ART = {
   today: art('<circle cx="60" cy="52" r="17" class="fill"/><path d="M60 22v-8M35 33l-6-6M85 33l6-6M27 56h-9M102 56h-9"/><path d="M14 70h92M30 78h60" opacity=".55"/>'),
   inbox: art('<path d="M24 50l10-26h52l10 26v20a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4z" class="fill"/><path d="M24 50h22l4 8h20l4-8h22"/><path d="M50 36l7 7 13-14"/>'),
   upcoming: art('<rect x="26" y="22" width="68" height="54" rx="8" class="fill"/><path d="M26 38h68M44 14v14M76 14v14"/><path d="M42 52h8M56 52h8M70 52h8M42 63h8M56 63h8" opacity=".6"/>'),
-  week: art('<rect x="26" y="22" width="68" height="54" rx="8" class="fill"/><path d="M26 38h68M44 14v14M76 14v14"/><path d="M48 57l8 7 16-16"/>'),
   anytime: art('<path d="M60 76c-20-8-30-24-26-48 22 2 36 14 26 48z" class="fill"/><path d="M60 76c4-22 14-36 30-42-2 22-12 36-30 42z"/><path d="M60 76V44"/>'),
   someday: art('<path d="M36 64a14 14 0 0 1 2-28 18 18 0 0 1 34-4 15 15 0 0 1 12 32z" class="fill"/><path d="M46 74h28" opacity=".55"/>'),
   waiting: art('<path d="M42 16h36M42 76h36M46 16c0 18 28 18 28 30S46 58 46 76M74 16c0 18-28 18-28 30s28 12 28 30" class="fill"/><path d="M52 70h16" opacity=".6"/>'),

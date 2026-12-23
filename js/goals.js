@@ -192,7 +192,7 @@ export function todayStrip() {
   return `<section class="group gt"><h2 class="g-head"><a href="#/goals">${gy} Goals</a>${yearBar}</h2>${list.map(row).join('')}${more > 0 ? `<a class="gt-more" href="#/goals">${more} more</a>` : ''}</section>`;
 }
 
-// One quiet line per open year goal, for the pinned goals at the top of Today / Next 7 Days.
+// One quiet line per open year goal, for the pinned goals at the top of Today.
 // The year shown on Today: this year, or next year in December when only next year's goals exist.
 export function pinYear() {
   const y = +S.today().slice(0, 4), open = g => g.status === 'open' || !g.status;

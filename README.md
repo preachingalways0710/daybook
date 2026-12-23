@@ -6,7 +6,7 @@ A calm, Things-style task manager that works offline and installs on iPhone and 
 
 ## What's in step 1
 
-- Inbox, Today, Upcoming, Next 7 Days, Anytime, Someday, Assigned to Me, Assigned to Others, Logbook
+- Inbox, Today, Upcoming, Anytime, Someday, Assigned to Me, Assigned to Others, Logbook
 - Areas, projects, and headings inside projects
 - Tags (type `#tag` while adding) with a filter bar on every list
 - Assigned to Others: what you gave to someone or are waiting on them for, by person

@@ -379,11 +379,12 @@ export function removeImport(importId) {
 
 // The first-run sample data (see seed() below). Imported records use
 // name-based (v5) UUIDs, so only this device's random (v4) sample records match.
+// Titles from older versions stay here so those devices are still cleaned.
 const SAMPLES = {
   area: ['Ministry', 'Home'],
   tag: ['Sermon', 'Errand', 'Phone'],
-  project: ['Welcome to Daybook', 'Sermon series: John', 'Christmas at home'],
-  task: ['Outline John 3', 'Pick up printer ink', 'Hear back about the van repair quote'],
+  project: ['Welcome to Daybook', 'Sermon series: John', 'Christmas at home', 'Plan a family trip'],
+  task: ['Outline John 3', 'Pick up printer ink', 'Hear back about the van repair quote', 'Call the dentist about a checkup'],
 };
 export function removeSamples() {
   for (const r of [...records.values()]) {
@@ -404,20 +405,17 @@ export function addDays(isoStr, n) { const d = new Date(isoStr + 'T12:00:00'); d
 
 // ---------- first-run sample data ----------
 async function seed() {
-  const ministry = create('area', { title: 'Ministry' });
   const home = create('area', { title: 'Home' });
-  const sermon = create('tag', { title: 'Sermon' });
   const errand = create('tag', { title: 'Errand' });
-  create('tag', { title: 'Phone' });
+  const phone = create('tag', { title: 'Phone' });
   const p = create('project', { title: 'Welcome to Daybook', areaId: null, notes: 'A few sample tasks to show how things work. Delete this project when you are ready.' });
   const h1 = create('heading', { title: 'Try these', projectId: p.id });
   create('task', { title: 'Tap a task to open it', projectId: p.id, headingId: h1.id, notes: 'Add notes, a date, a deadline, tags, a checklist, or mark it as waiting on someone.' });
   create('task', { title: 'Check this one off', projectId: p.id, headingId: h1.id, when: today() });
   create('task', { title: 'Add the app to your Home Screen', projectId: p.id, headingId: h1.id, notes: 'iPhone: open in Safari, tap Share, then "Add to Home Screen".\nMac: in Safari, File > Add to Dock. In Chrome, the install icon in the address bar.' });
   create('task', { title: 'Back up your tasks now and then', projectId: p.id, notes: 'Settings > Export backup saves a file. Turn on sync in Settings to keep your devices in step.' });
-  create('project', { title: 'Sermon series: John', areaId: ministry.id });
-  create('project', { title: 'Christmas at home', areaId: home.id });
-  create('task', { title: 'Outline John 3', when: today(), tagIds: [sermon.id] });
+  create('project', { title: 'Plan a family trip', areaId: home.id });
+  create('task', { title: 'Call the dentist about a checkup', when: today(), tagIds: [phone.id] });
   create('task', { title: 'Pick up printer ink', tagIds: [errand.id] });
   create('task', { title: 'Hear back about the van repair quote', waitingOn: { who: 'Mechanic', since: addDays(today(), -3) } });
 }
