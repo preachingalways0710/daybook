@@ -460,6 +460,7 @@ export function settingsView() {
       <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
       ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
     </section>
+    ${importCard()}
     ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), lockCard(section), keysCard())}
     ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
     ${group('To-dos', focusCard(), tagsCard())}
@@ -468,7 +469,20 @@ export function settingsView() {
   </div>`;
 }
 
-// ---------- backups: on this device (export/import), daily on the server, and to Dropbox ----------
+// ---------- Import: notes from another app, or a backup file; Take out undoes an import of notes ----------
+function importCard() {
+  const done = S.imports();
+  return `<section class="card">
+      <h2>Import</h2>
+      <p>Bring in a file: notes from another app (like Apple Notes), or a Daybook backup (.json or .json.gz). It only adds, nothing you have is removed.</p>
+      <div class="row"><label class="btn">Choose a file to import<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
+      ${done.length ? `<div class="set-list imp-list">${section('imported', 'Imported so far', many(done.reduce((n, g) => n + g.notes, 0), 'note'), `
+        <p>Take out removes everything that came in with that import.</p>
+        ${done.map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${many(g.notes, 'note')} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}`)}</div>` : ''}
+    </section>`;
+}
+
+// ---------- backups: on this device (export), daily on the server, and to Dropbox ----------
 let backupCache = null, backupLoading = false, dbx = null, dbxLoading = false, dbxList = null;
 function backupCard() {
   const on = Y.configured() && Y.user();
@@ -477,17 +491,15 @@ function backupCard() {
   if (!on) { backupCache = null; dbx = null; dbxList = null; }
   const list = backupCache?.backups || [];
   const server = on ? `<h3 class="small">Daily server backups</h3>
-      <p>Every night your server keeps a full copy of your Daybook (the last 14 days). Download one and use Import to restore it.</p>
+      <p>Every night your server keeps a full copy of your Daybook (the last 14 days). Download one, then use Import (under Features) to restore it.</p>
       ${backupCache ? (list.length ? list.slice(0, 5).map(b => `<div class="tok-row"><span><b>${esc(fmtDate(b.name.slice(8, 18)))}</b> <span class="muted small">${fmtSize(b.size)}</span></span><button class="btn-small" data-act="backup-get" data-name="${esc(b.name)}">Download</button></div>`).join('') : '<p class="muted small">No server backup yet. The first one is made tonight, or now:</p>') : '<p class="muted small">Loading…</p>'}
       <div class="row"><button class="btn" data-act="backup-now">Server backup now</button></div>` : '<p class="muted small">Turn on sync to get automatic daily backups on your server and in Dropbox.</p>';
   const status = !on ? '' : dbx?.connected ? (dbx.error ? '<span class="feed-err">Dropbox problem</span>' : 'Dropbox, every night') : backupCache ? 'Server, every night' : '';
   return section('backup', 'Backup', status, `
       ${on ? dropboxPart() : ''}
       <h3 class="small">On this device</h3>
-      <p>Export saves everything on this device to a file. Import adds a backup file back in (nothing is removed). Dropbox and server backups (.json.gz) import too.</p>
-      <div class="row"><button class="btn" data-act="export">Export backup</button>
-      <label class="btn">Import backup<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label></div>
-      ${S.imports().map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${g.notes} note${g.notes === 1 ? '' : 's'} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}
+      <p>Export saves everything on this device to a file. To put a backup back, use <b>Import</b>, its own box under Features.</p>
+      <div class="row"><button class="btn" data-act="export">Export backup</button></div>
       ${server}`);
 }
 function dropboxPart() {
