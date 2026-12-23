@@ -179,7 +179,7 @@ function assistantCard() {
     <p class="muted small">In Claude, the <b>+</b> menu › Daybook has two ready prompts: <b>Morning brief</b> (what's due, late and waiting, plus a top 3) and <b>Ramble to to-dos</b> (type or dictate everything on your mind, in English or Portuguese, and Claude turns it into to-dos after you say yes).</p>
     <h3 class="small">Siri and Reminders</h3>
     <p>Say “Hey Siri, Add to Daybook”, or let anything you tell Siri to “remind me” move into your Inbox. Typed dates and #tags work, like “Call Pedro friday #church” or “Pagar luz amanhã”.</p>
-    <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button></div>
+    <div class="row"><button class="btn" data-act="siri-setup">Set up Siri</button>${REMINDERS_SHORTCUT ? '<button class="btn" data-act="rem-setup">Set up Reminders</button>' : ''}</div>
     <p class="muted small">Or, while Daybook is open in that browser, open <code>${esc(location.origin + location.pathname)}#/add?t=Your%20to-do</code>.</p>
     <h3 class="small">Devices, assistants and tokens</h3>
     ${tokenCache ? rows : '<p class="muted small">Loading…</p>'}
@@ -280,6 +280,28 @@ async function newToken() {
 
 // Siri / Reminders: make a token, then show the two Shortcuts step by step with everything filled in.
 const CAPTURE_URL = API_URL + 'index.php?a=capture';
+// iCloud link of the ready-made "Reminders to Daybook" Shortcut (made once in the Shortcuts app; iOS installs
+// shared Shortcuts only from icloud.com links). Its import question asks for the Authorization value.
+const REMINDERS_SHORTCUT = 'https://www.icloud.com/shortcuts/65c40005eb3446028d923b1892765973';
+async function remSetup(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Making a key…'; }
+  let tok;
+  try { tok = await Y.newToken('Reminders Shortcut'); }
+  catch (err) { toast(err.message); return; }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Set up Reminders'; } }
+  tokenCache = null;
+  await ask({ title: 'Set up Reminders', info: true, ok: 'Done', extra: `<div class="siri-steps">
+    <p>Do this on your iPhone. Anything you tell Siri to “remind me” then moves into your Daybook Inbox.</p>
+    <ol>
+      <li>Tap the button below. It copies your Daybook key and opens Shortcuts.</li>
+      <li>Tap <b>Set Up Shortcut</b>, paste the key when asked, then <b>Add Shortcut</b>.</li>
+      <li>Run it once and tap <b>Allow</b> so it can read Reminders.</li>
+      <li>To make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › Daily › <b>Run Immediately</b> › Reminders to Daybook. Add a few times, plus <b>Charger</b> › <i>Is Connected</i>.</li>
+    </ol>
+    <div class="row"><button type="button" class="btn" data-act="rem-open" data-text="${esc('Bearer ' + tok)}">Copy key and add Shortcut</button></div>
+  </div>` });
+  if (state.route.name === 'settings') renderMain();
+}
 async function siriSetup(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Making a token…'; }
   let tok;
@@ -304,9 +326,10 @@ async function siriSetup(btn) {
       <li>New shortcut <b>Reminders to Daybook</b>. Add <b>Find Reminders</b> where <i>Is Not Completed</i>.</li>
       <li>Add <b>Repeat with Each</b>. Inside it, copy the same <b>Get Contents of URL</b> action, with <b>title</b> = <i>Repeat Item › Title</i> and <b>notes</b> = <i>Repeat Item › Notes</i>.</li>
       <li>Still inside, add <b>Remove Reminders</b> with <i>Repeat Item</i>.</li>
-      <li>Automation tab › <b>+</b> › <b>App</b> › Reminders › <i>Is Closed</i> › <b>Run Immediately</b> › this shortcut.</li>
+      <li>Easiest: tap <b>Set up Reminders</b> in Settings for a ready-made copy of this Shortcut. Then make it run by itself: Automation tab › <b>+</b> › <b>Time of Day</b> › 7:00 AM › Daily › <b>Run Immediately</b> › this shortcut. Repeat for a few more times (say 10 AM, 1 PM, 4 PM, 7 PM, 10 PM).</li>
+      <li>Also add <b>Charger</b> › <i>Is Connected</i>, and <b>App</b> › Reminders › <i>Is Opened</i> and <i>Is Closed</i>, each <b>Run Immediately</b> › this shortcut.</li>
     </ol>
-    <p class="muted small">Now “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox the next time you close Reminders.</p>
+    <p class="muted small">iPhone can't run a Shortcut the moment Siri adds a reminder, so these triggers sweep them over: “Hey Siri, remind me to call Pedro tomorrow” lands in your Inbox within a few hours, or right away when you plug in or open Reminders. For instant capture, say “Hey Siri, Add to Daybook” instead.</p>
   </div>` });
   if (state.route.name === 'settings') renderMain();
 }
@@ -486,6 +509,11 @@ registerActions('click', {
     }
   },
   'siri-setup': el => siriSetup(el),
+  'rem-setup': el => remSetup(el),
+  'rem-open': el => {   // copy and open in the same tap: iPhone only allows the copy right after a tap
+    navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Key copied'), () => toast('Copy the key from Settings › New token'));
+    location.href = REMINDERS_SHORTCUT;
+  },
   'mail-edit': () => { mailCache.editing = true; renderMain(); },
   'mail-cancel': () => { mailCache.editing = false; renderMain(); },
   'people-remove': el => loadPeople({ do: 'remove', email: el.dataset.email }),
