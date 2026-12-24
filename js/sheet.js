@@ -4,6 +4,7 @@
 import * as S from './store.js';
 import * as N from './notes.js';
 import * as F from './focus.js';
+import * as Tm from './time.js';
 import * as Team from './team.js';
 import * as Mx from './matrix.js';
 import * as Y from './sync.js';
@@ -127,7 +128,8 @@ export function renderSheet() {
   if (P === 'more') panel = `<div class="more-list menu">
       ${feat('blockedBy') ? `<button type="button" data-act="panel" data-p="blocked">${I.lock}Blocked by…</button>` : ''}
       ${feat('estimates') ? `<button type="button" data-act="panel" data-p="estimate">${I.hourglass}Time estimate${t.estimate ? ': ' + fmtMins(t.estimate) : ''}</button>` : ''}
-      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer${t.focusMin ? ` · ${F.fmtFocus(t.focusMin)} so far` : ''}</button>` : ''}
+      ${t.status === 'open' && feat('timer') ? `<button type="button" data-act="s-focus">${I.timer}Start focus timer${Tm.taskMin(t) ? ` · ${Tm.fmtMin(Tm.taskMin(t))} so far` : ''}</button>` : ''}
+      ${feat('time') ? `<button type="button" data-act="s-time">${I.plus}Add time by hand</button>` : ''}
       ${feat('matrix') ? `<button type="button" data-act="panel" data-p="quad">${Mx.ICON}Matrix${t.quad ? ': ' + esc(Mx.quadName(t.quad)) : '…'}</button>` : ''}
       <button type="button" data-act="panel" data-p="goal">${I.target}Goal${t.goalId && S.get(t.goalId) ? ': ' + esc(S.get(t.goalId).title || 'Goal') : '…'}</button>
       <button type="button" data-act="panel" data-p="repeat">${I.repeat}Repeat${t.repeat ? ': ' + esc(repeatText(t.repeat)) : ''}${hint('⇧⌘R')}</button>
@@ -295,6 +297,7 @@ registerActions('click', {
   },
   's-cancel': (el, ev) => { const tid = state.openTask; S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); },
   's-focus': (el, ev) => { const tid = state.openTask; F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); },
+  's-time': async () => { await Tm.addTime({ taskId: state.openTask }); if (state.openTask) renderSheet(); },
   'assign': (el, ev) => { const tid = state.openTask; S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); },
   's-delete': (el, ev) => { const tid = state.openTask; $('#sheet').close(); deleteTask(tid); },
   'qa-cancel': (el, ev) => { const tid = state.openTask; S.remove(tid); $('#sheet').close(); },

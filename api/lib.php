@@ -2,7 +2,7 @@
 // Daybook sync API internals. See index.php for the endpoint list.
 declare(strict_types=1);
 
-const TYPES = ['task', 'project', 'area', 'heading', 'tag', 'lock', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed', 'goal', 'entry', 'prayerlist', 'prayer'];
+const TYPES = ['task', 'time', 'project', 'area', 'heading', 'tag', 'lock', 'note', 'folder', 'comment', 'activity', 'attachment', 'feed', 'goal', 'entry', 'prayerlist', 'prayer'];
 const ALLOWED_ORIGINS = [
   'https://todo.brazilministry.com',
   'https://preachingalways0710.github.io',
@@ -164,7 +164,7 @@ function token_revoke(PDO $db, array $u, string $id): array {
 function scope_of(object $r): ?string {
   $t = $r->type ?? '';
   if ($t === 'project') return (string)$r->id;
-  if (in_array($t, ['task', 'heading', 'comment', 'activity', 'attachment'], true)) return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
+  if (in_array($t, ['task', 'time', 'heading', 'comment', 'activity', 'attachment'], true)) return isset($r->projectId) && $r->projectId !== '' ? (string)$r->projectId : null;
   return null;
 }
 

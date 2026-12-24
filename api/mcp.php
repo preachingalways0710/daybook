@@ -126,7 +126,7 @@ function tools(): array {
     ['name' => 'complete_task', 'title' => 'Complete a to-do', 'annotations' => $rw, 'description' => 'Mark a to-do done.',
      'inputSchema' => ['type' => 'object', 'properties' => ['id' => $s('To-do id')], 'required' => ['id']]],
     ['name' => 'list_projects', 'title' => 'Areas, projects and tags', 'annotations' => $ro,
-     'description' => 'Areas with their open projects (and headings, open to-do counts), plus tags and note folders.',
+     'description' => 'Areas with their open projects (and headings, open to-do counts, minutes spent), plus tags and note folders.',
      'inputSchema' => ['type' => 'object', 'properties' => (object)[]]],
     ['name' => 'add_project', 'title' => 'Add a project', 'annotations' => $rw, 'description' => 'Add a project, optionally in an area.',
      'inputSchema' => ['type' => 'object', 'properties' => ['title' => $s('Project name'), 'area' => $s('Area id or name'), 'notes' => $s('Notes'), 'deadline' => $date], 'required' => ['title']]],
@@ -260,7 +260,7 @@ function show_task(array $t, array $ctx, bool $full = false): array {
   if ($full) {
     if ($t['notes'] !== '') $o['notes'] = $t['notes'];
     if (!empty($t['checklist'])) $o['checklist'] = array_map(fn($c) => ($c['done'] ? '[x] ' : '[ ] ') . $c['title'] . (!empty($c['due']) ? " (due {$c['due']})" : ''), $t['checklist']);
-    if (!empty($t['focusMin'])) $o['focus_minutes'] = $t['focusMin'];
+    if ($m = ($t['focusMin'] ?? 0) + ($ctx['time'][$t['id']] ?? 0)) $o['focus_minutes'] = $m;
     if (!empty($t['completedAt'])) $o['completed_at'] = date('c', intdiv((int)$t['completedAt'], 1000));
   } elseif ($t['notes'] !== '') $o['has_notes'] = true;
   return $o;
@@ -269,6 +269,8 @@ function show_task(array $t, array $ctx, bool $full = false): array {
 function ctx(PDO $db, array $u): array {
   $all = load($db, $u, ['project', 'area', 'heading', 'tag']); $c = ['project' => [], 'area' => [], 'heading' => [], 'tag' => []];
   foreach ($all as $r) $c[$r['type']][$r['id']] = $r;
+  $c['time'] = [];   // minutes logged per to-do
+  foreach (load($db, $u, ['time']) as $r) if (!empty($r['taskId'])) $c['time'][$r['taskId']] = ($c['time'][$r['taskId']] ?? 0) + (int)($r['min'] ?? 0);
   return $c;
 }
 
@@ -351,9 +353,14 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
       return ['completed' => show_task($t, ctx($db, $u))];
     }
     case 'list_projects': {
-      $ctx = ctx($db, $u); $open = [];
-      foreach (load($db, $u, ['task']) as $t) if ($t['status'] === 'open' && !empty($t['projectId'])) $open[$t['projectId']] = ($open[$t['projectId']] ?? 0) + 1;
-      $proj = fn($p) => array_filter(['id' => $p['id'], 'title' => $p['title'], 'open_todos' => $open[$p['id']] ?? 0, 'deadline' => $p['deadline'] ?? null,
+      $ctx = ctx($db, $u); $open = []; $spent = [];
+      foreach (load($db, $u, ['task']) as $t) {
+        if (empty($t['projectId'])) continue;
+        if ($t['status'] === 'open') $open[$t['projectId']] = ($open[$t['projectId']] ?? 0) + 1;
+        if (!empty($t['focusMin'])) $spent[$t['projectId']] = ($spent[$t['projectId']] ?? 0) + $t['focusMin'];
+      }
+      foreach (load($db, $u, ['time']) as $r) if (!empty($r['projectId'])) $spent[$r['projectId']] = ($spent[$r['projectId']] ?? 0) + ($r['min'] ?? 0);
+      $proj = fn($p) => array_filter(['id' => $p['id'], 'title' => $p['title'], 'open_todos' => $open[$p['id']] ?? 0, 'minutes_spent' => $spent[$p['id']] ?? null, 'deadline' => $p['deadline'] ?? null,
         'headings' => array_values(array_map(fn($h) => $h['title'], array_filter($ctx['heading'], fn($h) => $h['projectId'] === $p['id'])))], fn($v) => $v !== null && $v !== []);
       $live = array_filter($ctx['project'], fn($p) => $p['status'] === 'open');
       $areas = [];
