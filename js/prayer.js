@@ -290,7 +290,7 @@ function listsView() {
   let h = `<h1 class="pr-h">My Lists</h1>
     <div class="pr-chips"><a class="pr-chip" href="${inbox ? '#/prayer/l:' + inbox.id : '#/prayer/lists'}" data-pact="${inbox ? '' : 'inbox'}">${P.inbox}Inbox${inbox ? ` <b>${subjects(inbox.id).length}</b>` : ''}</a><a class="pr-chip" href="#/prayer/schedule">${P.cal}Schedules</a><a class="pr-chip" href="#/prayer/answered">${P.praise}Answered</a><a class="pr-chip" href="#/prayer/archive">${P.box}Archive${nArch ? ` <b>${nArch}</b>` : ''}</a></div>
     <div class="pr-lists">`;
-  for (const l of ls.filter(l => !l.inbox)) {
+  for (const l of ls.filter(l => !l.inbox && !l.hidden)) {
     const n = subjects(l.id).length;
     h += `<a class="pr-list" href="#/prayer/l:${l.id}"><span class="pr-lic">${C.esc(l.icon || '🙏')}</span><span class="pr-list-t">${C.esc(l.title || 'New list')}</span><span class="pr-list-n">${l.always ? 'every session' : `${+(l.perDay ?? 1)}/session`}${l.pick === 'random' ? ` ${P.shuffle}` : ''}<b>${n}</b></span></a>`;
   }
@@ -441,7 +441,7 @@ async function addMany(lid) {
 }
 async function chooseLists() {
   const d = document.getElementById('prompt'), only = onlyLists() || [];
-  const r = await C.ask({ title: 'Pray for specific lists', ok: 'Pray', extra: `<div class="pr-pick">${lists().map(l => `<label class="chk"><input type="checkbox" data-only="${l.id}"${only.includes(l.id) ? ' checked' : ''}> ${C.esc(l.icon || '🙏')} ${C.esc(l.title)}</label>`).join('')}</div><p class="muted small">Just for today. Your other lists wait until tomorrow.</p>` });
+  const r = await C.ask({ title: 'Pray for specific lists', ok: 'Pray', extra: `<div class="pr-pick">${lists().filter(l => !l.hidden).map(l => `<label class="chk"><input type="checkbox" data-only="${l.id}"${only.includes(l.id) ? ' checked' : ''}> ${C.esc(l.icon || '🙏')} ${C.esc(l.title)}</label>`).join('')}</div><p class="muted small">Just for today. Your other lists wait until tomorrow.</p>` });
   if (!r) return;
   const ids = [...d.querySelectorAll('[data-only]:checked')].map(x => x.dataset.only);
   localStorage.removeItem(setKey);
@@ -482,7 +482,8 @@ async function uuidFrom(s) {
   const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('prayermate:' + s)))].map(x => x.toString(16).padStart(2, '0')).join('');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
-const pmDate = s => (typeof s === 'string' && /^\d{4}-\d\d-\d\d/.test(s)) ? s.slice(0, 10) : null;
+// Older backups write local time ("2020-05-22T09:37"), newer ones UTC ("…T09:37:58.000Z"): use the local date.
+const pmDate = s => typeof s !== 'string' || !/^\d{4}-\d\d-\d\d/.test(s) ? null : /Z$|[+-]\d\d:?\d\d$/.test(s) && !isNaN(new Date(s)) ? S.iso(new Date(s)) : s.slice(0, 10);
 function pmSchedule(src) {
   const m = +src.schedulingMode || 0;
   if (m === 1 && src.dayOfTheWeekMask) return { every: 'weekday', dows: DOW.map((_, i) => i).filter(i => src.dayOfTheWeekMask & (1 << i)) };
@@ -490,6 +491,9 @@ function pmSchedule(src) {
   if (m === 3 && Array.isArray(src.scheduledDaysOfMonth) && src.scheduledDaysOfMonth.length) return { every: 'monthly', doms: src.scheduledDaysOfMonth.map(Number) };
   return null;
 }
+// A first icon for an imported list, from its name (PrayerMate's icons aren't in the backup). Change it any time.
+const ICONS = [[/fam[ií]l/i, '👨‍👩‍👧'], [/igreja|church/i, '⛪'], [/mission/i, '🌎'], [/friend|amig/i, '🤝'], [/unsaved|lost|perdid|salva[çc]/i, '✝️'], [/newly|novo convert|saved/i, '🌱'], [/jove|youth|teen/i, '🧑‍🤝‍🧑'], [/support|sustent|apoio|promised/i, '🤲'], [/gov|na[çc][aã]o|nation|countr|pa[ií]s/i, '🏛️'], [/personal|pessoal|me\b|myself/i, '🙏']];
+const iconFor = n => (ICONS.find(([re]) => re.test(n || '')) || [0, '🙏'])[1];
 const later = (a, b) => (a || '') > (b || '') ? a : b;
 export function pickImport() {
   const inp = document.createElement('input');
@@ -501,26 +505,26 @@ async function importBackup(buf) {
   const data = JSON.parse(decodeText(buf));
   const cats = Array.isArray(data.Categories) ? data.Categories : null;
   if (!cats) throw new Error('No Categories');
-  const nSub = cats.reduce((n, c) => n + (c.subjects || []).length, 0);
-  const ok = await C.ask({ title: 'Import from PrayerMate?', ok: 'Import', extra: `<p class="muted small">${cats.length} lists and ${nSub} people and causes, with how many times you prayed for each and when you last did. Importing the same backup again updates them instead of making copies.</p>` });
+  const shown = cats.filter(c => c.visible !== false), nSub = shown.reduce((n, c) => n + (c.subjects || []).length, 0), nArch = cats.filter(c => c.visible === false).reduce((n, c) => n + (c.subjects || []).filter(s => !s.isInbox).length, 0);
+  const ok = await C.ask({ title: 'Import from PrayerMate?', ok: 'Import', extra: `<p class="muted small">${shown.length} lists and ${nSub} people and causes${nArch ? `, plus ${nArch} from your PrayerMate Archive (they stay archived)` : ''}, with how many times you prayed for each and when you last did. Importing the same backup again updates them instead of making copies.</p>` });
   if (!ok) return;
   let made = 0, updated = 0;
   for (const [ci, c] of cats.entries()) {
-    const subs = c.subjects || [];
-    const isInbox = subs.length && subs.every(s => s.isInbox);
-    const lid = isInbox ? inboxList().id : await uuidFrom('c|' + (c.syncID || c.name));
-    if (!isInbox) {
-      const per = c.manualSessionLimit ?? c.itemsPerSession ?? 1;
-      const lf = { title: c.name || 'List', perDay: c.visible === false ? 0 : Math.max(0, +per || 0), always: !!c.pinned, order: ci + 2 };
-      if (S.get(lid)) S.update(lid, lf); else S.create('prayerlist', { id: lid, icon: '🙏', pick: 'turn', ...lf });
-    }
+    // PrayerMate keeps its Archive as a hidden list (visible: false). Its people come in archived, in a hidden list.
+    const subs = (c.subjects || []).filter(s => !(s.isInbox && !(s.cards || []).length) && !/^\+\+\+/.test(s.name || ''));
+    const archive = c.visible === false;
+    const lid = await uuidFrom('c|' + (c.syncID || (c.name || '') + '|' + (c.createdDate || '')));
+    // Items per session: manualSessionLimit (newer: -1 = all of them every session, missing = none) or itemsPerSession (older backups).
+    const lim = c.manualSessionLimit, per = lim === -1 ? 0 : lim ?? ('itemsPerSession' in c ? c.itemsPerSession : 0);
+    const lf = { title: archive ? 'PrayerMate archive' : c.name || 'List', perDay: archive ? 0 : Math.max(0, +per || 0), always: !archive && (lim === -1 || !!c.pinned), hidden: archive, order: ci + 2 };
+    if (S.get(lid)) S.update(lid, lf); else S.create('prayerlist', { id: lid, icon: archive ? '🗄️' : iconFor(c.name), pick: 'turn', ...lf });
     for (const [si, s] of subs.entries()) {
-      const sid = await uuidFrom('s|' + (s.syncID || c.name + '/' + s.name));
+      const sid = await uuidFrom('s|' + (s.syncID || (c.name || '') + '/' + s.name + '/' + (s.createdDate || '')));
       const cards = s.cards || [];
       const points = [];
       for (const k of cards) {
         if (!String(k.text || '').trim()) continue;
-        points.push({ id: (await uuidFrom('k|' + (k.syncID || sid + k.text))).slice(0, 8), text: String(k.text).trim(), archived: !!k.archived });
+        points.push({ id: (await uuidFrom('k|' + (k.syncID || k.threadId || sid + k.text))).slice(0, 8), text: String(k.text).trim(), archived: !!k.archived });
       }
       const sch = pmSchedule(s) || cards.map(pmSchedule).find(Boolean) || (s.priorityLevel >= 10000 ? { every: 'daily' } : { every: 'rotate' });
       const pr = s.priorityLevel >= 10000 ? 0 : s.priorityLevel > 0 ? 1 : s.priorityLevel < 0 ? -1 : 0;
@@ -528,10 +532,10 @@ async function importBackup(buf) {
       const cur = S.get(sid);
       if (cur) {
         const keep = new Set(pointsOf(cur).map(x => x.id));
-        S.update(sid, { count: Math.max(cur.count || 0, +s.seenCount || 0), lastPrayed: later(cur.lastPrayed, last), points: [...pointsOf(cur), ...points.filter(x => !keep.has(x.id))] });
+        S.update(sid, { count: Math.max(cur.count || 0, +s.seenCount || 0), lastPrayed: later(cur.lastPrayed, last), ...(archive ? { archived: true } : {}), points: [...pointsOf(cur), ...points.filter(x => !keep.has(x.id))] });
         updated++;
       } else {
-        S.create('prayer', { id: sid, listId: lid, title: String(s.name || 'Untitled').trim(), points, count: +s.seenCount || 0, lastPrayed: last, added: pmDate(s.createdDate) || S.today(), priority: pr, order: si + 1, ...sch });
+        S.create('prayer', { id: sid, listId: lid, title: String(s.name || 'Untitled').trim(), points, archived: archive, count: +s.seenCount || 0, lastPrayed: last, added: pmDate(s.createdDate) || S.today(), priority: pr, order: si + 1, ...sch });
         made++;
       }
     }
@@ -570,7 +574,12 @@ export function initPrayer(ctx) {
       case 'answered': markAnswered(id); break;
       case 'unanswer': S.update(id, { answered: false, answeredAt: null }); break;
       case 'archive': S.update(id, { archived: true }); C.toast('Moved to the Archive', () => S.update(id, { archived: false })); break;
-      case 'unarchive': S.update(id, { archived: false }); C.toast('Restored'); break;
+      case 'unarchive': {
+        S.update(id, { archived: false });
+        if (S.get(S.get(id)?.listId)?.hidden) { subTab = 'settings'; C.go('#/prayer/p:' + id); C.toast('Restored. Choose which list it goes in.'); }
+        else C.toast('Restored');
+        break;
+      }
       case 'contact': chooseMessage(id, b.dataset.via); break;
       case 'todo': makeTodo(id); break;
       case 'subtab': subTab = b.dataset.t; C.render(); break;
