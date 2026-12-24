@@ -767,7 +767,6 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .sb-done { color: var(--blue); font-weight: 600; font-size: var(--fs-lg); padding: 0 10px; min-height: 44px; }
 .sb-n { color: var(--ink3); font-size: var(--fs-base); }
 body.picking .fab { display: none; }
-.theme-seg button { min-height: 36px; }
 .nav-foot { gap: 0; } .nav-foot .btn-ghost.icon-only { padding: 8px 7px; } .nav-foot .btn-ghost:first-child { padding-left: 8px; padding-right: 6px; }
 /* Phones and tablets without a keyboard: no shortcut hints */
 @media (hover: none) and (pointer: coarse) { .kbd-hint, .kbd-only { display: none !important; } }
@@ -901,9 +900,6 @@ body.picking .fab { display: none; }
 :root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
 :root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
 :root[data-icons="mono"] .sidebar { --ic-today: var(--ink2); }
-.theme-seg + .badge-row { margin-top: 10px; }
-.ap-h { margin: 16px 0 0; color: var(--ink2); font-weight: 600; }
-.ap-h:first-of-type { margin-top: 14px; }
 /* The Timer tab takes the palette's deep color, like the sidebar */
 :root[data-palette="forest"] .main:has(.timer-view) { background: #152e29; --ink: #fffdf0; --ink2: #dbe8ca; --ink3: #dbe8ca; --line: #456054; --hover: #2b443b; --card: #2b443b; }
 :root[data-palette="navy"] .main:has(.timer-view) { background: #242b57; --ink: #ecf0ff; --ink2: #dce4ff; --ink3: #dce4ff; --line: #596595; --hover: #303d76; --card: #303d76; }
@@ -1193,10 +1189,50 @@ input.sw:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .set-sec[open] > summary .set-chev svg { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .set-chev svg { transition: none; } }
 .set-body { padding: 2px 12px 16px; }
-.set-body .btn:not(.primary), .set-body .btn-small:not(.primary) { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
-@media (hover: hover) { .set-body .btn:not(.primary):hover, .set-body .btn-small:not(.primary):hover { background: var(--hover); } }
-.imp-list { margin-top: 14px; }
-.side-lists { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
+.set-pad .btn, .set-body .btn:not(.primary), .set-body .btn-small:not(.primary) { background: var(--card); box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: hover) { .set-pad .btn:hover, .set-body .btn:not(.primary):hover, .set-body .btn-small:not(.primary):hover { background: var(--hover); } }
+/* Each group is a heading with one box under it; every line in a box has the same height, inset and text size */
+.set-card { border: 0; border-radius: 0; padding: 0; margin-top: 32px; }
+.v-head + .set-card { margin-top: 24px; }
+.set-card > h2 { margin: 0 0 10px; font-size: var(--fs-lg); }
+.set-card > h2 + p { margin: -6px 0 10px; }
+.set-card .set-list, .set-card .feat-list { border: 1px solid var(--line); border-radius: 12px; }
+.set-card .set-row, .set-card .feat-row, .set-card .set-sec > summary { min-height: 48px; padding: 10px 14px; font-size: var(--fs-md); }
+.set-row { display: flex; align-items: center; gap: 12px; }
+.set-row + .set-row, .set-row + .feat-row, .feat-row + .set-row, .set-pad + .set-sec { border-top: 1px solid var(--line); }
+.set-row.col { flex-direction: column; align-items: stretch; gap: 10px; padding-bottom: 14px; }
+.set-row .palettes { margin-top: 0; grid-template-columns: repeat(6, 1fr); }
+@media (max-width: 1000px) { .set-row .palettes { grid-template-columns: repeat(3, 1fr); } }
+.set-row .pal { background: var(--card); }
+.set-row select { flex: none; max-width: 50%; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.set-card .feat-txt { gap: 2px; }
+.set-card .feat-txt small { white-space: normal; line-height: 1.35; }
+.set-card .feat-group { margin: 20px 0 8px; }
+.set-seg { flex: none; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--line); }
+.set-seg button { justify-content: center; text-align: center; min-height: 30px; padding: 0 12px; border-radius: 7px; font-size: var(--fs-sm); color: var(--ink2); }
+.set-seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+/* night: the chosen part is lighter than its track, as on a Mac */
+:root[data-theme="dark"] .set-seg button.on { background: var(--cbline); }
+.set-pad { padding: 12px 14px 14px; }
+.set-card .set-body { padding: 0 14px 18px; font-size: var(--fs-base); }
+.set-body > :first-child, .set-pad > :first-child { margin-top: 0; }
+.set-body > p { margin: 8px 0; }
+.set-body > .row { margin: 12px 0; }
+.set-body > :last-child { margin-bottom: 0; }
+.set-body h3.small { margin: 22px 0 6px; font-size: var(--fs-base); color: var(--ink); }
+.set-body .focus-prefs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 24px; }
+.side-lists { display: grid; grid-template-columns: 1fr 1fr; }
+.set-card .side-lists .feat-row { border-top: 0; border-bottom: 1px solid var(--line); margin-bottom: -1px; }
+.side-lists .feat-row:nth-child(odd) { border-right: 1px solid var(--line); }
+.set-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 28px; }
+.set-foot .muted { margin-right: 6px; }
+@media (max-width: 760px) {
+  .side-lists { grid-template-columns: 1fr; }
+  .side-lists .feat-row:nth-child(odd) { border-right: 0; }
+  .set-row:has(.set-seg) { flex-wrap: wrap; }
+  .set-row .set-seg { flex: 1 0 100%; }
+  .set-seg button { flex: 1; min-height: 36px; padding: 0 4px; }
+}
 
 /* ---------- Journal add-on (Day One look: sky-blue journal header, white sheet, day badges) ---------- */
 .mode-switch.four button { font-size: var(--fs-xs); padding: 0 2px; }
