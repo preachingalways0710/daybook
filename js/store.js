@@ -21,7 +21,7 @@ let lastStamp = 0;
 const records = new Map();
 const listeners = new Set();
 
-function uuid() {
+export function uuid() {
   return crypto.randomUUID ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
         const r = Math.random() * 16 | 0;
@@ -116,7 +116,7 @@ const DEFAULTS = {
     checklist: [],       // [{id, title, done}]
     waitingOn: null,     // null | {who, since: 'YYYY-MM-DD'}
     assignee: null,      // email of the person doing it (shared projects)
-    focusMin: 0,         // minutes of focus (Pomodoro) logged on it
+    focusMin: 0,         // minutes of focus logged before v1.67 (now `time` records, see js/time.js)
     repeat: null,        // null | {every, unit: day|weekday|week|month|year, dow?, dom?, after?}
     nextId: null,        // the next repeat, once this one is done
     evening: false,      // This Evening (in Today)
@@ -148,6 +148,8 @@ const DEFAULTS = {
   goal: { kind: 'week', title: '', week: '', done: false, goalId: null, order: 0 },
   // Journal entry (Journal add-on). Private to its owner. Photos are attachments with entryId. template: true = the daily template.
   // Prayer add-on: a list (category) and a subject in it. every: rotate | daily | weekday (dow) | monthly (dom).
+  // One session of work (js/time.js): minutes on a day, on a to-do and/or a project. startedAt is empty when added by hand.
+  time: { taskId: null, projectId: null, date: '', min: 0, startedAt: null, by: '', order: 0 },
   prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', always: false, inbox: false, hidden: false, order: 0 },
   prayer: { listId: null, title: '', notes: '', points: [], phone: '', email: '', icon: '', on: null, history: [], every: 'rotate', dow: 0, dom: 1, dows: [], doms: [], dates: [], priority: 0, added: null, contacted: null, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
   entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], template: false, order: 0 },
@@ -198,7 +200,7 @@ export function remove(id) {
   if (rec.type === 'project') {
     for (const r of records.values()) {
       if (r.deleted) continue;
-      if (r.projectId === id && (r.type === 'task' || r.type === 'heading')) remove(r.id);
+      if (r.projectId === id && (r.type === 'task' || r.type === 'heading' || r.type === 'time')) remove(r.id);
       // notes are kept: they move up to the project's area (or Unfiled)
       if (r.projectId === id && r.type === 'note') update(r.id, { projectId: null, areaId: rec.areaId || null });
     }
@@ -424,6 +426,7 @@ export function iso(d) {
 // An order that puts a new to-do above every open one (new to-dos go to the top).
 export const topOrder = () => list('task', t => t.status === 'open').reduce((m, t) => Math.min(m, t.order || 0), Date.now()) - 1000;
 export function today() { return iso(new Date()); }
+export const isoDay = ms => iso(new Date(ms || Date.now()));
 export function addDays(isoStr, n) { const d = new Date(isoStr + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); }
 
 // ---------- first-run sample data ----------

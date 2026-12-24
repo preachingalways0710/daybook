@@ -46,6 +46,11 @@ Private to its owner (no project scope on the server). Photos are `attachment` r
 ## Prayer (`prayerlist`, `prayer`, Prayer add-on)
 `prayerlist`: `title, icon, perDay` (subjects per session), `pick ('turn'|'random')`, `always` (every subject every session), `inbox` (Quick add's list). `prayer`: `listId, title, points[] ({id, text, answered, answeredAt, answer, archived}), notes (old single text), phone, email, every ('rotate'|'daily' = every session|'weekday'|'monthly'|'date'), dows[] / doms[] / dates[] (dow, dom, on are the older single values), priority (1 high, 0, -1 low), added, lastPrayed, count, history[], contacted {at, via}, answered, answeredAt, answer, archived` (= in the Archive). Private to the owner. Today's session is worked out from these (js/prayer.js `session()`), so every device shows the same ones; session size, "specific lists" and "new set" are per device (localStorage `daybook.praySize`, `daybook.prayOnly`, `daybook.praySet`). Messages: localStorage `daybook.prayMsg` {lang auto|en|pt, en[], pt[]}; auto = Portuguese when the device's time zone is in Brazil/Portugal/Angola/Mozambique. PrayerMate backups (JSON, UTF-16 on iPhone) import with ids from their syncID.
 
+## Time (`time`)
+`taskId, projectId, date 'YYYY-MM-DD', min, startedAt (ms, null when added by hand), by (email)`
+
+One session per finished or stopped focus. Shared with the project. `projectId` follows the to-do when it moves; a deleted to-do leaves its time with the project. Before v1.67 minutes were kept on the to-do (`focusMin`, `focusDays`); those are only read now and still count in every total. The running timer itself is per device (localStorage `daybook-focus`).
+
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)
 

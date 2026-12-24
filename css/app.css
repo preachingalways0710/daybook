@@ -944,6 +944,43 @@ body.picking .fab { display: none; }
 .fv-stats-f { margin-top: 4px; }
 .fv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
+/* Time tracking (js/time.js) */
+.p-meta { flex-wrap: wrap; }
+.tt-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 15px; background: var(--chip); color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tt-chip:hover { background: var(--hover); }
+.tt-chip svg { width: 14px; height: 14px; }
+.tt-chip.on { background: #d3363f; color: #fff; }
+.p-meta:has(.tt-chip) { align-items: center; }
+.tt-on { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.tt-pick { max-width: min(320px, 100%); min-height: 40px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; text-align: center; text-align-last: center; }
+.tt-live { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tt-live a { font-size: var(--fs-sm); color: var(--ink3); text-decoration: underline; text-underline-offset: 3px; }
+.tt-total { font-size: 30px; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tt-proj { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.tt-proj i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.tt-report .fv-lens { margin-bottom: 6px; }
+.tt-report a.fv-row { color: inherit; padding: 4px 0; margin: -4px 0; }
+.tt-report a.fv-row:hover .fv-name { text-decoration: underline; }
+.tt-area { display: flex; justify-content: space-between; margin-top: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; color: var(--ink2); }
+.tt-back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--blue); }
+.tt-back svg { width: 18px; height: 18px; }
+:root[data-palette] .timer-view .tt-back { color: var(--ink2); }
+.tt-page { max-width: 460px; margin: 0 auto; padding-top: 3vh; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.tt-page .tt-total { font-size: 56px; font-weight: 300; line-height: 1; }
+.tt-sums { display: flex; gap: 28px; } .tt-sums span { display: flex; flex-direction: column; align-items: center; font-size: var(--fs-sm); color: var(--ink3); }
+.tt-sums b { color: var(--ink); font-size: var(--fs-md); }
+.tt-btns { display: flex; gap: 10px; margin: 6px 0 10px; }
+.tt-day { width: 100%; }
+.tt-day h2 { display: flex; justify-content: space-between; margin: 0; padding-bottom: 5px; border-bottom: 1px solid var(--line); font-size: var(--fs-base); font-weight: 600; }
+.tt-row { display: flex; align-items: center; gap: 4px; }
+.tt-main { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 4px 0; text-align: left; color: inherit; }
+.tt-what { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.tt-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .tt-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--ink2); min-width: 0; }
+@media (max-width: 420px) { .timer-view .fv-lens { gap: 5px; } .timer-view .fv-lens button { padding: 5px 8px; } }
+.timer-view .btn:not(.primary) { background: var(--hover); }
+.tt-form label:last-child { grid-column: 1 / -1; }
+.tt-form input { width: 100%; min-width: 0; }
+
 /* ---------- polish (v1.27) ---------- */
 /* Check-off: the box pops and the check draws itself. */
 .task.pop .cb { animation: cbpop .42s cubic-bezier(.2,.9,.3,1.4); }

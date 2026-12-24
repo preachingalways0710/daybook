@@ -25,6 +25,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Plan** | The one planning button on Today. Its panel has three tabs: Plan my day, Shut down and Organize; it opens on the one that fits the time of day. |
 | **The whole year** | The full Goals page (`#/goals/all`): quarters, life domains, the five steps and every goal. Goals itself shows this week and this quarter. |
 | **Light start** | A new person begins with only Notes and Calendar on (`prefs.light`). Devices from before v1.64, and new devices of older accounts, keep the usual add-ons. |
+| **Time / session** | One stretch of work: minutes on a day, on a project and/or a to-do (`time` record, `js/time.js`). Made when the focus timer stops, or added by hand. A project's **total** is all of them. |
 | **Action** | What a button, form or switch does, named by its `data-act` and registered in `js/actions.js`. |
 | **Sheet** | The to-do details card (`#sheet` dialog), built in `js/sheet.js`; on phones a new to-do opens it as the compose card. |
 | **Card** | One box on the Settings screen (Appearance, Sidebar, Features, Connections…), built in `js/settings.js`. |

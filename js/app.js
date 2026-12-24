@@ -7,6 +7,7 @@ import { isMine, givenTo, groupByPerson } from './assigned.js';
 import * as Y from './sync.js';
 import * as Team from './team.js';
 import * as F from './focus.js';
+import * as Tm from './time.js';
 import * as O from './organize.js';
 import * as Feeds from './feeds.js';
 import { haptic, flip, initMagicPlus, emptyState } from './polish.js';
@@ -28,7 +29,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.66.2';
+export const APP_VERSION = '1.67.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,6 +155,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['moved', 'Moved counter', true, 'To-dos', '“Moved 3×” when pushed back'],
   ['contacts', 'Contact buttons', true, 'To-dos', 'WhatsApp, Call, Email, Map'],
   ['board', 'Board view', true, 'Projects'],
+  ['time', 'Time tracking', false, 'Projects', 'Total time spent on each project, from the focus timer'],
   ['timeblock', 'Time-blocking', true, 'Projects', 'Day view in Calendar'],
   ['emailIn', 'Email to Inbox', true, 'Projects', 'Forward emails as to-dos'],
   ['ai', 'AI assistant', false, 'AI', 'Your own Groq (free), Claude or OpenAI key: Ramble (talk or type), morning brief, Ask AI in Organize'],
@@ -792,7 +794,7 @@ function taskRow(t, ctx) {
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
-  if (t.focusMin) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${F.fmtFocus(t.focusMin)}</span>`);
+  { const fm = (t.focusMin || 0) + (Tm.taskTimes().get(t.id) || 0); if (fm) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${Tm.fmtMin(fm)}</span>`); }
   const today = ctx === 'today' && !done, tTime = today ? (feat('timeblock') && t.blockAt) || t.remindTime || null : null;
   if (t.blockAt && feat('timeblock') && !done && isDated(t) && !today) meta.push(`<span class="m-icon m-block" title="Time block">${I.timer}${esc(fmtTime(t.blockAt))}</span>`);
   if (t.estimate && feat('estimates') && !done) meta.push(`<span class="m-icon" title="Time estimate">${I.hourglass}${fmtMins(t.estimate)}</span>`);
@@ -835,7 +837,7 @@ function renderMainNow() {
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (r.name === 'home') { main.innerHTML = ''; return; }
   if (r.name === 'settings') { main.innerHTML = Settings.settingsView(); return; }
-  if (r.name === 'timer') { main.innerHTML = F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
+  if (r.name === 'timer') { main.innerHTML = r.id && feat('time') ? Tm.projectView(r.id) : F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
   if (NOTE_ROUTES.includes(r.name)) { const k = (r.name === 'notes' ? r.id : state.notesKey) || 'all'; if (k !== noteLimitFor) { noteLimit = N.PAGE; noteLimitFor = k; } main.innerHTML = notesMain(r); mountEditor(); noteListDrawn(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
@@ -885,7 +887,8 @@ function renderMainNow() {
     const meta = [];
     if (pr.deadline) meta.push(`<span class="chip chip-dl${pr.deadline <= T() ? ' late' : ''}">${I.flag}Due ${esc(fmtDate(pr.deadline))}</span>`);
     if (pr.routine && feat('routines')) meta.push(`<span class="chip" title="On Today these to-dos fold into one Routines line">${I.repeat}Routine</span>`);
-    { const fm = F.projectFocus(pr.id); if (fm) meta.push(`<span class="chip" title="Focus time on this project">${I.timer}${F.fmtFocus(fm)} focused</span>`); }
+    if (feat('time') && pr.status === 'open') meta.push(Tm.projectChips(pr.id));
+    else { const fm = Tm.projectMin(pr.id); if (fm) meta.push(`<span class="chip" title="Focus time on this project">${I.timer}${Tm.fmtMin(fm)} focused</span>`); }
     if (meta.length) h += `<div class="p-meta">${meta.join('')}</div>`;
     h += notesBlock('pnotes', pr.notes);
     h += linkedNotes(N.notesIn('project:' + pr.id), 'project:' + pr.id);
@@ -2272,7 +2275,7 @@ document.addEventListener('keydown', e => {
     case 'Escape': select(null); paintSel(); return;
   }
   if (/^[1-8]$/.test(k)) { const l = visibleLists()[+k - 1]; if (l) go('#/' + l); return; }
-  if (k === 'f' && feat('timer')) { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null); return; }
+  if (k === 'f' && feat('timer')) { e.preventDefault(); F.start(sel && S.get(sel) ? sel : null, feat('time') && state.route.name === 'project' ? state.route.id : null); return; }
   if (!sel) return;
   switch (k) {
     case 'Enter': e.preventDefault(); openSheet(sel); break;
@@ -2611,6 +2614,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && T(
 
 // ---------- boot ----------
 initCalendar({ esc, I, openSheet, toggleTask, toast, go, feat });
+Tm.initTime({ esc, I, toast, ask, go, fmtDate, live: F.live, start: F.start, pick: F.pick, me: Team.me, nameOf: Team.nameOf, shared: Team.shared, render: () => renderMain() });
 SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
 Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet: Tab.isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
 Lock.initLock({ ask, toast, esc, feat, fileBlob, uploadSoon, signedIn: () => !!Y.user(),
@@ -2652,7 +2656,7 @@ if (prefs.sideHidden) $('#app').classList.add('no-side');
 Tab.initTablet({ app: $('#app'), route: () => state.route.name, isWideRoute: n => Jr.ROUTES.includes(n), sideHidden: () => !!prefs.sideHidden, setSideHidden: toggleSidebar });
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
-  tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300) });
+  tasks: () => S.list('task', t => t.status === 'open').sort((a, b) => (isDated(b) && b.when <= T()) - (isDated(a) && a.when <= T())).slice(0, 300), feat, go });
 if (location.hash.startsWith('#/join/')) { Y.setPendingInvite(location.hash.slice(7)); history.replaceState(null, '', location.pathname + '#/settings'); }
 const authRedirect = await Y.init();
 Y.onStatus(st => { if (st.state === 'ok') { checkLight(); uploadSoon(); } renderSidebar(); if (state.route.name === 'settings' && !typingInMain()) renderMain(); });
