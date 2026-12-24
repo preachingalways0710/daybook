@@ -5,6 +5,7 @@
 // The timer lives in localStorage, so it survives a reload or closing the app.
 import * as S from './store.js';
 import * as Tm from './time.js';
+import * as Fl from './floater.js';
 
 const KEY = 'daybook-focus', PREF = 'daybook-focus-prefs', LAST = 'daybook-focus-project';
 export const DEFAULTS = { focus: 25, short: 5, long: 15, every: 4 };
@@ -22,13 +23,16 @@ const save = () => { if (st) localStorage.setItem(KEY, JSON.stringify(st)); else
 let deps;
 export function initFocus(d) {
   deps = d;   // { esc, toast, selected, openTask, tasks, feat, go }
-  document.addEventListener('click', e => {
+  const click = e => {
     const b = e.target.closest('[data-f-act]'); if (!b) return;
     const act = b.dataset.fAct;
     if (act === 'begin') { start(null, tracking() ? lastProject() : null); return; }
     if (act === 'len') { setPrefs(b.dataset.min ? { focus: +b.dataset.min, open: false } : { open: true }); paint(); return; }
-    ({ pause, resume, stop, skip, next: () => start(st.taskId, st.projectId), project: () => { const p = targetProject(); if (p) d.go('#/project/' + p.id); }, open: () => st && st.taskId && d.openTask(st.taskId) })[act]?.();
-  });
+    ({ pause, resume, stop, skip, next: () => start(st.taskId, st.projectId), project: () => { const p = targetProject(); if (p) d.go('#/project/' + p.id); }, open: () => st && st.taskId && d.openTask(st.taskId),
+      float: () => Fl.floating() ? Fl.close() : Fl.open().then(paint, () => d.toast('The floating timer could not open')) })[act]?.();
+  };
+  document.addEventListener('click', click);
+  Fl.initFloater({ html: floatHtml, click, tick, closed: paint, update: doc => refresh(doc) });
   // The same timer in another window: follow what was done there, so nothing is counted twice.
   addEventListener('storage', e => { if (e.key === KEY) { try { st = JSON.parse(e.newValue || 'null'); } catch { st = null; } paint(); } });
   setInterval(tick, 1000);
@@ -116,11 +120,17 @@ function render() {
   const running = st && st.phase !== 'done';
   const tab = document.getElementById('timer-tab');
   if (tab) tab.innerHTML = tabLabel();
-  const t = document.getElementById('fv-time');
-  if (t && running) t.textContent = face();
-  if (st) for (const el of document.querySelectorAll('[data-live-total]')) el.textContent = Tm.totalText(el.dataset.liveTotal);
+  refresh(document);
+  Fl.update();
   if (running) document.title = `${face()} ${st.phase === 'focus' ? 'Focus' : 'Break'} · Daybook`;
   else if (document.title.endsWith('· Daybook')) document.title = 'Daybook';
+}
+// The clock and the live totals, in Daybook and in the floating window.
+function refresh(doc) {
+  if (!st) return;
+  const t = doc.getElementById('fv-time');
+  if (t && st.phase !== 'done') t.textContent = face();
+  for (const el of doc.querySelectorAll('[data-live-total]')) el.textContent = Tm.totalText(el.dataset.liveTotal);
 }
 // The timer button at the bottom of the sidebar: a clock icon, plus the time left while running.
 const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>';
@@ -130,12 +140,26 @@ export function tabLabel() {
 
 // The Timer screen (#/timer).
 export function view(back = '') { return `<div class="view timer-view">${back}<div id="focus-view">${inner()}</div></div>`; }
-function paint() { const v = document.getElementById('focus-view'); if (v) v.innerHTML = inner(); render(); }
-function inner() {
-  const esc = deps.esc;
-  const P = { pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+function paint() { const v = document.getElementById('focus-view'); if (v) v.innerHTML = inner(); Fl.paint(); render(); }
+const P = { pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' };
+const phaseLabel = () => { const p = st.left != null && st.phase !== 'done'; return st.phase === 'focus' ? (p ? 'Focus paused' : 'Focus') : st.phase === 'break' ? (p ? 'Break paused' : 'Break') : 'Break over'; };
+const round = (b, act, label, icon) => `<button class="fv-btn${b ? ' main' : ''}" data-f-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
+const floatBtn = () => Fl.canFloat() ? `<button class="btn-small fv-float" data-f-act="float">${POP}${Fl.floating() ? 'Close floating timer' : 'Float over other apps'}</button>` : '';
+const POP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></svg>';
+// The floating window (js/floater.js): the clock, what it is for, the total, and the buttons.
+function floatHtml() {
+  const esc = deps.esc, t = st?.taskId && S.get(st.taskId), p = st ? targetProject() : tracking() ? S.get(lastProject()) : null;
+  const name = p ? p.title || 'New Project' : t ? t.title || 'New To-Do' : '';
+  const idle = !st || st.phase === 'done';
+  return `<div class="fv-phase ${st?.phase || ''}">${st ? phaseLabel() : 'Ready to focus'}</div>
+    <div class="float-row"><div class="fv-time" id="fv-time">${idle ? (tracking() && prefs.open ? '0:00:00' : fmt(prefs.focus * 60000)) : face()}</div>
+      <div class="fv-ctl">${idle ? round(true, st ? 'next' : 'begin', st ? 'Focus again' : 'Start focus', P.play) : st.left != null ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)}${st ? round(false, 'stop', 'Stop', P.stop) : ''}</div></div>
+    ${name ? `<div class="float-on">${p ? `<i style="background:${esc(p.color || 'var(--ink3)')}"></i>` : ''}<span>${esc(name)}</span>${tracking() && p ? `<b><span data-live-total="${p.id}">${Tm.totalText(p.id)}</span> total</b>` : ''}</div>` : ''}`;
+}
+function inner() {
+  const esc = deps.esc;
   // What the time goes to, and the project's total so far.
   const total = pid => `<div class="tt-live"><span class="tt-total" data-live-total="${pid}">${Tm.totalText(pid)}</span><a href="#/timer/${pid}">total on this project</a></div>`;
   const pickHtml = pid => `<label class="tt-on"><span class="muted small">Working on</span>${Tm.picker(pid)}</label>${pid ? total(pid) : ''}`;
@@ -146,20 +170,20 @@ function inner() {
       ${tracking() ? pickHtml(lastProject()) : ''}
       <button class="btn primary fv-go" data-f-act="begin">Start focus</button>
       <p class="muted small">${tracking() && prefs.open ? 'Counts up until you stop it. Pause whenever you like.' : `${prefs.short} min break after each focus. Change in Settings › Focus timer.`}</p>
+      ${floatBtn()}
       ${tracking() ? Tm.report() : statsHtml()}`;
   }
   const t = st.taskId ? S.get(st.taskId) : null;
   const p = targetProject();
   const paused = st.left != null && st.phase !== 'done';
-  const label = st.phase === 'focus' ? (paused ? 'Focus paused' : 'Focus') : st.phase === 'break' ? (paused ? 'Break paused' : 'Break') : 'Break over';
-  const round = (b, act, label, icon) => `<button class="fv-btn${b ? ' main' : ''}" data-f-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
-  return `<div class="fv-phase ${st.phase}">${label}</div>
+  return `<div class="fv-phase ${st.phase}">${phaseLabel()}</div>
     <div class="fv-time" id="fv-time">${st.phase === 'done' ? fmt(prefs.focus * 60000) : face()}</div>
     ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${Tm.taskMin(t) ? ` <span class="muted">· ${Tm.fmtMin(Tm.taskMin(t))} so far</span>` : ''}</button>` : ''}
     ${!tracking() ? '' : p ? `<button class="fv-task tt-proj" data-f-act="project"><i style="background:${esc(p.color || 'var(--ink3)')}"></i>${esc(p.title || 'New Project')}</button>${total(p.id)}` : t ? '' : pickHtml(null)}
     <div class="fv-ctl">${st.phase === 'done' ? `<button class="btn primary fv-go" data-f-act="next">Focus again</button>`
       : (paused ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)) + (st.phase === 'break' ? `<button class="btn" data-f-act="skip">Skip break</button>` : '')}
-      ${round(false, 'stop', 'Stop', P.stop)}</div>`;
+      ${round(false, 'stop', 'Stop', P.stop)}</div>
+    ${floatBtn()}`;
 }
 
 function alertUser(title, body) {

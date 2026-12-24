@@ -26,6 +26,7 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **The whole year** | The full Goals page (`#/goals/all`): quarters, life domains, the five steps and every goal. Goals itself shows this week and this quarter. |
 | **Light start** | A new person begins with only Notes and Calendar on (`prefs.light`). Devices from before v1.64, and new devices of older accounts, keep the usual add-ons. |
 | **Time / session** | One stretch of work: minutes on a day, on a project and/or a to-do (`time` record, `js/time.js`). Made when the focus timer stops, or added by hand. A project's **total** is all of them. |
+| **Floating timer** | The small timer window that stays on top of other apps (`js/floater.js`). Chrome, Edge and newer Firefox on a computer; the button is hidden elsewhere. |
 | **Action** | What a button, form or switch does, named by its `data-act` and registered in `js/actions.js`. |
 | **Sheet** | The to-do details card (`#sheet` dialog), built in `js/sheet.js`; on phones a new to-do opens it as the compose card. |
 | **Card** | One box on the Settings screen (Appearance, Sidebar, Features, Connections…), built in `js/settings.js`. |
