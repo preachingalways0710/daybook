@@ -944,6 +944,20 @@ body.picking .fab { display: none; }
 .fv-stats-f { margin-top: 4px; }
 .fv-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
+/* The floating timer window (js/floater.js) */
+.fv-float { margin-top: 4px; color: var(--ink2); background: var(--hover); }
+.float-body { margin: 0; display: block; height: 100vh; overflow: hidden; padding: 0; background: var(--bg); color: var(--ink); }
+.float { box-sizing: border-box; height: 100%; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.float .fv-phase { font-size: 12px; }
+.float-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.float .fv-time { font-size: clamp(34px, 14.5vw, 84px); }
+.float .fv-ctl { gap: 8px; flex: none; }
+.float .fv-btn { width: 38px; height: 38px; } .float .fv-btn.main { width: 46px; height: 46px; }
+.float-on { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.float-on i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.float-on > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.float-on b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
 /* Time tracking (js/time.js) */
 .p-meta { flex-wrap: wrap; }
 .tt-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; padding: 0 12px; border-radius: 15px; background: var(--chip); color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
