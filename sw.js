@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached, so Daybook opens with no internet.
 // Bump VERSION whenever any file below changes so devices pick up the update.
-const VERSION = 'daybook-1.66.0';
+const VERSION = 'daybook-1.66.1';
 const SHELL = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/store.js', 'js/notes.js', 'js/lock.js', 'js/lockbox.js', 'js/noteeditor.js', 'js/calendar.js', 'js/sync.js', 'js/team.js', 'js/focus.js', 'js/organize.js', 'js/ai.js', 'js/feeds.js', 'js/journal.js', 'js/prayer.js', 'js/matrix.js', 'js/goals.js', 'js/viewopts.js', 'js/order.js', 'js/sidebar-drag.js', 'js/settings.js', 'js/actions.js', 'js/sheet.js', 'js/tablet.js', 'js/polish.js', 'js/config.js', 'js/kidnames.js', 'js/assigned.js', 'js/kids.js', 'kids.html', 'css/kids.css', 'kids.webmanifest', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
