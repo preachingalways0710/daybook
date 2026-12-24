@@ -148,8 +148,8 @@ const DEFAULTS = {
   goal: { kind: 'week', title: '', week: '', done: false, goalId: null, order: 0 },
   // Journal entry (Journal add-on). Private to its owner. Photos are attachments with entryId. template: true = the daily template.
   // Prayer add-on: a list (category) and a subject in it. every: rotate | daily | weekday (dow) | monthly (dom).
-  prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', order: 0 },
-  prayer: { listId: null, title: '', notes: '', points: [], phone: '', email: '', icon: '', on: null, history: [], every: 'rotate', dow: 0, dom: 1, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
+  prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', always: false, inbox: false, order: 0 },
+  prayer: { listId: null, title: '', notes: '', points: [], phone: '', email: '', icon: '', on: null, history: [], every: 'rotate', dow: 0, dom: 1, dows: [], doms: [], dates: [], priority: 0, added: null, contacted: null, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
   entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], template: false, order: 0 },
 };
 

@@ -28,7 +28,7 @@ import * as Tab from './tablet.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.65.3';
+export const APP_VERSION = '1.66.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2620,7 +2620,7 @@ Lock.initLock({ ask, toast, esc, feat, fileBlob, uploadSoon, signedIn: () => !!Y
   dropUrls: ids => ids.forEach(id => { if (attUrls.has(id)) { URL.revokeObjectURL(attUrls.get(id)); attUrls.delete(id); } }) });
 Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,
   PROJECT_COLORS, FEATURES, TEXT_SIZES, PALETTES, LISTS, ICON_SETS, BADGE_MODES, APP_VERSION });
-Pr.initPrayer({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, render: () => renderMain(),
+Pr.initPrayer({ esc, linkify, I, toast, go, ask, render: () => renderMain(), journalOn: () => feat('journal'), journalAppend: (h, lines) => Jr.appendToday(h, lines),
   remindDaily: hhmm => {   // one repeating "Pray" to-do with a daily reminder, reused if it exists
     let t = S.list('task', t => !t.deleted && t.status === 'open' && t.title === 'Pray 🙏' && t.repeat)[0];
     if (!t) t = S.create('task', { title: 'Pray 🙏', repeat: { every: 1, unit: 'day' }, when: T(), order: Date.now() });
@@ -2631,7 +2631,7 @@ VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.dayPanel = 'org'; go('#/today'); renderMain(); } });
 A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 A.initHoldToRamble();
-Jr.initJournal({ esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
+Jr.initJournal({ prayerOn: () => feat('prayer'), toPrayer: t => Pr.addToInbox(t), esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.

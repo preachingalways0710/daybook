@@ -341,6 +341,27 @@ export function newEntry(date = S.today(), { replace = false } = {}) {
   if (replace) location.replace('#/entry/' + e.id); else C.go('#/entry/' + e.id);
   return e;
 }
+// Add a section to today's entry (made from the daily template if needed), e.g. "Prayed for" from Prayer.
+export function appendToday(heading, lines) {
+  if (!lines.length) return false;
+  const today = S.today();
+  let e = entries().find(x => x.date === today);
+  if (!e) {
+    const t = template(), fill = s => s.replace(/\{date\}/g, longDate(today));
+    e = S.create('entry', { date: today, time: nowTime(), title: t ? fill(t.title) : '', body: fill(t ? t.body : STARTER) });
+  }
+  const body = e.body.replace(/\s+$/, ''), add = lines.map(l => '- ' + l).join('\n');
+  const h = body.split('\n').findIndex(l => l.replace(/^#+\s*/, '').trim().toLowerCase() === heading.toLowerCase() && /^#/.test(l));
+  let out;
+  if (h < 0) out = `${body}\n\n## ${heading}\n${add}\n`;
+  else {
+    const ls = body.split('\n'); let end = ls.findIndex((l, i) => i > h && /^#/.test(l)); if (end < 0) end = ls.length;
+    while (end > h + 1 && !ls[end - 1].trim()) end--;
+    ls.splice(end, 0, add); out = ls.join('\n') + '\n';
+  }
+  S.update(e.id, { body: out });
+  return true;
+}
 // Opening the Journal lands on today's entry, started from the daily template if there isn't one yet.
 export function openToday() {
   const e = entries().find(x => x.date === S.today());
@@ -426,13 +447,14 @@ function todoLines(e) {
   return out;
 }
 const isToday = s => /today|hoje|\bdia\b|daily/i.test(s);
+const isPrayer = s => /pray|ora[çc][aã]o|orar|pedidos/i.test(s);
 async function makeTodos(id) {
   const e = S.get(id); if (!e) return;
   const lines = todoLines(e), made = new Set(e.madeTodos || []);
   if (!lines.length) { C.toast('No list items in this entry yet. Write them as - or 1. lines.'); return; }
   let h = '<div class="jr-mklist">', sec = null;
   lines.forEach((l, i) => {
-    if (l.section !== sec) { sec = l.section; h += `<div class="jr-mk-sec"><b>${C.esc(sec || 'Lists')}</b><select data-mksec="${i}" aria-label="Where these go">${[['today', 'Today'], ['inbox', 'Inbox'], ['tomorrow', 'Tomorrow']].map(([v, t]) => `<option value="${v}"${(isToday(sec) ? 'today' : 'inbox') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`; }
+    if (l.section !== sec) { sec = l.section; h += `<div class="jr-mk-sec"><b>${C.esc(sec || 'Lists')}</b><select data-mksec="${i}" aria-label="Where these go">${[['today', 'Today'], ['inbox', 'Inbox'], ['tomorrow', 'Tomorrow'], ...(C.prayerOn?.() ? [['prayer', 'Prayer list']] : [])].map(([v, t]) => `<option value="${v}"${(isPrayer(sec) && C.prayerOn?.() ? 'prayer' : isToday(sec) ? 'today' : 'inbox') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`; }
     h += `<label class="chk"><input type="checkbox" data-mk="${i}"${made.has(l.text) ? '' : ' checked'}> ${C.esc(l.text)}${made.has(l.text) ? ' <span class="muted small">(added before)</span>' : ''}</label>`;
   });
   const r = await C.ask({ title: 'Make to-dos', ok: 'Add to-dos', extra: h + '</div>' });
@@ -444,6 +466,7 @@ async function makeTodos(id) {
   lines.forEach((l, i) => {
     if (secDest.has(i)) dest = secDest.get(i);
     if (!picked.has(i)) return;
+    if (dest === 'prayer') { C.toPrayer(l.text); made.add(l.text); n++; return; }
     const when = dest === 'today' ? S.today() : dest === 'tomorrow' ? S.addDays(S.today(), 1) : null;
     S.create('task', { title: l.text, when, captured: true, order: S.topOrder() });
     made.add(l.text); n++;

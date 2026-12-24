@@ -2018,3 +2018,54 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
   .sheet.compose { margin-top: calc(6vh + var(--safe-top)); }
 }
 @media (any-pointer: coarse) and (min-width: 761px) and (min-height: 501px) and (prefers-reduced-motion: reduce) { .app.tuck .sidebar, .app.tuck.side-open .sidebar { transition: none; } }
+/* Prayer v1.66: chips, end of session, praise, messages, scheduling, stats */
+.pr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 14px; }
+.pr-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; background: rgba(255,255,255,.45); color: var(--pi); font-weight: 600; font-size: var(--fs-sm); text-decoration: none; }
+:root[data-theme="dark"] .pr-chip { background: rgba(0,0,0,.2); }
+.pr-chip svg { width: 16px; height: 16px; }
+.pr-chip b { font-weight: 700; opacity: .7; }
+.pr-list-n b { margin-left: 8px; min-width: 22px; padding: 1px 7px; border-radius: 10px; background: #fbe9b8; color: var(--pi); font-weight: 700; text-align: center; }
+:root[data-theme="dark"] .pr-list-n b { background: #3c321f; }
+.pr-filter { text-align: center; margin: -6px 0 12px; color: var(--pi2); font-size: var(--fs-sm); }
+.pr-bar.left { justify-content: flex-start; margin: 0 0 12px; }
+.pr-hint.left { text-align: left; }
+.pr-bless { font-family: Georgia, 'Times New Roman', serif; font-size: 19px; line-height: 1.5; color: var(--pi); max-width: 420px; margin: 0 auto 10px; }
+.pr-end { display: flex; flex-direction: column; gap: 10px; max-width: 360px; margin: 20px auto 0; }
+.pr-endbtn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--pl); background: var(--pc); color: var(--pi); font: inherit; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: var(--fs-sm); cursor: pointer; text-decoration: none; }
+.pr-endbtn svg { width: 20px; height: 20px; flex: none; }
+.pr-endbtn.praise { background: #2f6b4a; border-color: #2f6b4a; color: #fff; }
+.pr-endbtn.finish { background: var(--pg); border-color: var(--pg); color: #3a2608; }
+.pr-done h2 { margin-top: 0; }
+.pr-card.praise { border-top: 5px solid #2f6b4a; }
+.pr-msgs { display: flex; flex-direction: column; gap: 8px; }
+.pr-msg-h { font-weight: 700; font-size: var(--fs-sm); }
+.pr-msg-h small { font-weight: 400; color: var(--ink3); }
+.pr-msgopt { display: block; padding: 10px 12px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); color: var(--ink); text-decoration: none; line-height: 1.4; }
+.pr-msgopt:hover { border-color: #25a55f; }
+.pr-msg-other summary { cursor: pointer; font-weight: 700; font-size: var(--fs-sm); margin: 4px 0; }
+.pr-msg-other .pr-msgopt { margin-top: 8px; }
+.pr-field.col { flex-direction: column; align-items: stretch; gap: 4px; }
+.pr-field.col textarea, .pr-many { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; background: var(--card); color: var(--ink); resize: vertical; }
+.pr-pick { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.pr-sec { margin: 14px 0 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--pi2); }
+.pr-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-day input { position: absolute; opacity: 0; pointer-events: none; }
+.pr-day span { display: inline-grid; place-items: center; min-width: 46px; height: 34px; padding: 0 8px; border-radius: 17px; border: 1px solid var(--pl); background: var(--pc); color: var(--pi); font-weight: 600; font-size: var(--fs-sm); cursor: pointer; }
+.pr-day input:checked + span { background: var(--pg); border-color: var(--pg2); color: #3a2608; }
+.pr-day input:focus-visible + span { outline: 2px solid var(--pg2); }
+.pr-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pr-datechip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 10px; border-radius: 14px; background: var(--pc); border: 1px solid var(--pl); font-size: var(--fs-sm); }
+.pr-datechip button { border: 0; background: none; color: var(--pi2); font-size: 16px; cursor: pointer; }
+.pr-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--pl); border-radius: 12px; overflow: hidden; }
+.pr-stats div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; background: var(--pc); }
+.pr-stats span { font-size: 12px; color: var(--pi2); }
+.pr-stats b { font-size: var(--fs-base); }
+.pr-point.archived { border-left-color: var(--pl); opacity: .8; margin-top: 10px; }
+.pr-schead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pr-sched { margin-bottom: 10px; }
+.pr-sched summary { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--pc); box-shadow: 0 2px 8px rgba(80,50,0,.08); cursor: pointer; list-style: none; }
+.pr-sched summary::-webkit-details-marker { display: none; }
+.pr-sched summary small { color: var(--pi2); }
+.pr-sched[open] summary { margin-bottom: 6px; }
+a.pr-subt { color: inherit; text-decoration: none; }
+.pr-schead .btn-small { white-space: nowrap; flex: none; }
