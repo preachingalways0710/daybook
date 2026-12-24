@@ -33,7 +33,13 @@ function section(key, title, status, body, { open = false, cls = '' } = {}) {
     <div class="set-body">${body}</div></details>`;
 }
 const CHEV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-const group = (title, ...rows) => rows.some(Boolean) ? `<section class="card set-group"><h2>${title}</h2><div class="set-list">${rows.join('')}</div></section>` : '';
+const group = (title, ...rows) => rows.some(Boolean) ? `<section class="card set-card"><h2>${title}</h2><div class="set-list">${rows.join('')}</div></section>` : '';
+// One line inside a box: its name (and a short hint) on the left, the control on the right.
+const label = (name, hint) => `<span class="feat-txt"><span>${name}</span>${hint ? `<small>${hint}</small>` : ''}</span>`;
+const row = (name, hint, control) => `<div class="set-row">${label(name, hint)}${control}</div>`;
+const switchRow = (name, hint, attrs) => `<label class="feat-row">${label(name, hint)}<input type="checkbox" class="sw" role="switch" ${attrs}></label>`;
+const seg = (act, items, on) => `<div class="set-seg">${items.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" class="${v === on ? 'on' : ''}" aria-pressed="${v === on}">${l}</button>`).join('')}</div>`;
+const swatches = (act, items, on) => `<div class="palettes">${items.map(([k, l, cs]) => `<button type="button" class="pal${k === on ? ' on' : ''}" data-act="${act}" data-v="${k}" aria-pressed="${k === on}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>`;
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 // ---------- install (Chrome/Edge keep the install offer so Settings can show an Install button) ----------
@@ -430,55 +436,51 @@ function installCard() {
 }
 
 export function settingsView() {
-  const ai = A.settingsCard();
+  const ai = A.settingsCard(), touch = matchMedia('(pointer: coarse)').matches;
   return `<div class="view settings">
     <a class="back" href="#/">${I.back}Lists</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
     ${joinCard()}
-    <section class="card">
+    <section class="card set-card">
       <h2>Appearance</h2>
-      <div class="seg theme-seg">${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto (follows your device)']].map(([v, l]) => `<button type="button" data-act="theme" data-v="${v}" class="${(prefs.theme || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <label class="pn-row badge-row">App icon badge <select data-act="badge-mode" aria-label="App icon badge">${BADGE_MODES.map(([v, l]) => `<option value="${v}"${(prefs.badge || 'today') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-      <p class="muted small">The red number on Daybook's icon in the Dock or on your Home Screen. On iPhone it shows once notifications are on for Daybook.</p>
-      <h3 class="small ap-h">Colors</h3>
-      <div class="palettes">${PALETTES.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.palette || 'classic') === k ? ' on' : ''}" data-act="palette" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
-      <h3 class="small ap-h">Text size</h3>
-      <div class="seg">${TEXT_SIZES.map(([v, l]) => `<button type="button" data-act="text-size" data-v="${v}" class="${(prefs.textSize || 'auto') === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <p class="muted small">Auto follows your ${isTablet() ? 'iPad' : 'iPhone'}'s Text Size setting.</p>
-      ${isTablet() ? '' : `<label class="chk"><input type="checkbox" data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}> Haptic taps on iPhone when you complete, swipe or drag</label>`}
-      <div class="row"><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
-      <h3 class="small ap-h">Sidebar icons</h3>
-      <div class="palettes">${ICON_SETS.map(([k, l, cs]) => `<button type="button" class="pal${(prefs.icons || 'color') === k ? ' on' : ''}" data-act="icons" data-v="${k}"><span class="pal-dots">${cs.map(c => `<i style="background:${c}"></i>`).join('')}</span>${l}</button>`).join('')}</div>
+      <div class="set-list">
+        ${row('Theme', '', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']], prefs.theme || 'auto'))}
+        ${row('Text size', touch ? `Auto follows your ${isTablet() ? 'iPad' : 'iPhone'}'s Text Size setting.` : '', seg('text-size', TEXT_SIZES, prefs.textSize || 'auto'))}
+        ${row('App icon badge', touch ? 'Needs notifications turned on' : 'The number on Daybook’s icon in the Dock', `<select data-act="badge-mode" aria-label="App icon badge">${BADGE_MODES.map(([v, l]) => `<option value="${v}"${(prefs.badge || 'today') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
+        ${touch && !isTablet() ? switchRow('Haptic taps', 'When you complete, swipe or drag', `data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}`) : ''}
+        <div class="set-row col"><span class="feat-txt">Colors</span>${swatches('palette', PALETTES, prefs.palette || 'classic')}</div>
+        <div class="set-row col"><span class="feat-txt">Sidebar icons</span>${swatches('icons', ICON_SETS, prefs.icons || 'color')}</div>
+      </div>
     </section>
-    <section class="card">
+    <section class="card set-card">
       <h2>Sidebar</h2>
       <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
-      <div class="side-lists">${['upcoming', 'anytime', 'someday', 'waiting', 'goals', 'logbook'].map(k => `<label class="chk"><input type="checkbox" data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}> ${LISTS[k]?.title || 'Goals'}</label>`).join('')}</div>
+      <div class="set-list side-lists">${['upcoming', 'anytime', 'someday', 'waiting', 'goals', 'logbook'].map(k => switchRow(LISTS[k]?.title || 'Goals', '', `data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}`)).join('')}</div>
     </section>
-    <section class="card">
+    <section class="card set-card">
       <h2>Features</h2>
-      <p class="muted small">Turn off what you don't use. Nothing is deleted.</p>
-      ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => `<label class="feat-row"><span class="feat-txt"><span>${l}</span>${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="sw" role="switch" data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}></label>`).join('')}</div>`).join('')}
+      <p>Turn off what you don't use. Nothing is deleted.</p>
+      ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => switchRow(l, hint, `data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}`)).join('')}</div>`).join('')}
     </section>
     ${importCard()}
     ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), lockCard(section), keysCard())}
     ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
     ${group('To-dos', focusCard(), tagsCard())}
     ${group('Backup and app', backupCard(), installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
-    <p class="muted small">Daybook v${APP_VERSION} <button class="btn-small" data-act="check-update">Check for updates</button></p>
+    <div class="set-foot"><span class="muted small">Daybook v${APP_VERSION}</span><button class="btn-small" data-act="check-update">Check for updates</button><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
   </div>`;
 }
 
 // ---------- Import: notes from another app, or a backup file; Take out undoes an import of notes ----------
 function importCard() {
   const done = S.imports();
-  return `<section class="card">
+  return `<section class="card set-card">
       <h2>Import</h2>
-      <p>Bring in a file: notes from another app (like Apple Notes), or a Daybook backup (.json or .json.gz). It only adds, nothing you have is removed.</p>
-      <div class="row">${importing ? '<span class="muted" role="status">Importing… keep Daybook open.</span>' : '<label class="btn">Choose a file to import<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label>'}</div>
-      ${done.length ? `<div class="set-list imp-list">${section('imported', 'Imported so far', many(done.reduce((n, g) => n + g.notes, 0), 'note'), `
+      <div class="set-list"><div class="set-pad"><p>Bring in a file: notes from another app (like Apple Notes), or a Daybook backup (.json or .json.gz). It only adds, nothing you have is removed.</p>
+      <div class="row">${importing ? '<span class="muted" role="status">Importing… keep Daybook open.</span>' : '<label class="btn">Choose a file to import<input type="file" accept="application/json,.json,.gz,application/gzip" data-act="import" hidden></label>'}</div></div>
+      ${done.length ? `${section('imported', 'Imported so far', many(done.reduce((n, g) => n + g.notes, 0), 'note'), `
         <p>Take out removes everything that came in with that import.</p>
-        ${done.map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${many(g.notes, 'note')} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}`)}</div>` : ''}
+        ${done.map(g => `<div class="tok-row"><span><b>${esc(g.name)}</b> <span class="muted small">${many(g.notes, 'note')} imported</span></span><button class="btn-small" data-act="import-undo" data-id="${esc(g.id)}">Take out</button></div>`).join('')}`)}` : ''}</div>
     </section>`;
 }
 
