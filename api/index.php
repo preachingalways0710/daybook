@@ -24,6 +24,7 @@
 //   GET/POST ai {do}                     your own AI key (Groq/Claude/OpenAI) for Ramble, brief, Organize (ai.php)
 //   GET/POST dropbox {do}                daily backups to Dropbox › Apps › Daybook (dropbox.php)
 //   GET/POST kids {do}                   the kids' shared login; kids_login / kids_list / kids_done / kids_logout are its own side (kids.php)
+//   prayer_login / prayer_logout / prayer_pull / prayer_push   ProBiblia: the prayer list and nothing else (prayers.php)
 //   push_key / push_sub / push_unsub / push_prefs / push_test   notifications (webpush.php)
 //   POST file_put &id=<attachment id>   raw file body (to-do attachments, up to 25 MB)
 //   GET  file     &id=<attachment id>   download it
@@ -40,6 +41,7 @@ require __DIR__ . '/mailin.php';
 require __DIR__ . '/dropbox.php';
 require __DIR__ . '/ai.php';
 require __DIR__ . '/kids.php';
+require __DIR__ . '/prayers.php';
 
 cors();
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') { http_response_code(204); exit; }
@@ -101,6 +103,10 @@ try {
     case 'kids_logout': out(kids_logout($db)); break;
     case 'kids_list': out(kids_list($db)); break;
     case 'kids_done': out(kids_done($db, $in)); break;
+    case 'prayer_login': out(prayer_login($db, $in)); break;
+    case 'prayer_logout': out(prayer_logout($db)); break;
+    case 'prayer_pull': prayer_pull($db, (int)($_GET['since'] ?? 0));
+    case 'prayer_push': out(prayer_push($db)); break;
     default: fail(404, 'Unknown action');
   }
 } catch (PDOException $e) {

@@ -8,12 +8,15 @@ const ALLOWED_ORIGINS = [
   'https://preachingalways0710.github.io',
   'http://localhost:8000',
 ];
+// ProBiblia may call the prayer_* actions only (prayers.php). Its Mac app serves itself on a changing local port.
+const PRAYER_ORIGINS = '~^(https://estudo\.meuibbv\.com|http://127\.0\.0\.1:\d{2,5})$~D';
 const MAX_BATCH = 500;
 const MAX_RECORD_BYTES = 1000000;
 
 function cors(): void {
   $o = $_SERVER['HTTP_ORIGIN'] ?? '';
-  if (in_array($o, ALLOWED_ORIGINS, true)) {
+  $prayers = str_starts_with((string)($_GET['a'] ?? ''), 'prayer_') && preg_match(PRAYER_ORIGINS, $o);
+  if ($prayers || in_array($o, ALLOWED_ORIGINS, true)) {
     header("Access-Control-Allow-Origin: $o");
     header('Vary: Origin');
     header('Access-Control-Allow-Headers: Authorization, Content-Type');
@@ -136,8 +139,10 @@ function auth(PDO $db): array {
 // Every token is a row in sessions; `label` says what it is for. Assistant
 // tokens end in "(token)", Claude connector ones in "(connector)".
 function token_list(PDO $db, array $u): array {
-  $st = $db->prepare('SELECT token_hash, label, created_at, last_used FROM #__sessions WHERE user_id = ? ORDER BY created_at DESC');
-  $st->execute([$u['id']]);
+  prayer_tables($db);
+  $st = $db->prepare('SELECT token_hash, label, created_at, last_used FROM #__sessions WHERE user_id = ?
+    UNION ALL SELECT token_hash, label, created_at, last_used FROM #__prayer_sessions WHERE user_id = ? ORDER BY created_at DESC');
+  $st->execute([$u['id'], $u['id']]);
   $out = [];
   foreach ($st->fetchAll() as $r) $out[] = ['id' => substr($r['token_hash'], 0, 12), 'label' => $r['label'] ?: 'Daybook app', 'created' => $r['created_at'], 'lastUsed' => $r['last_used'], 'current' => $r['token_hash'] === $u['token_hash']];
   return ['tokens' => $out];
@@ -154,6 +159,8 @@ function token_new(PDO $db, array $u, string $name): array {
 function token_revoke(PDO $db, array $u, string $id): array {
   if (!preg_match('/^[a-f0-9]{12}$/', $id)) fail(400, 'Unknown token');
   $db->prepare('DELETE FROM #__sessions WHERE user_id = ? AND token_hash LIKE ?')->execute([$u['id'], $id . '%']);
+  prayer_tables($db);
+  $db->prepare('DELETE FROM #__prayer_sessions WHERE user_id = ? AND token_hash LIKE ?')->execute([$u['id'], $id . '%']);
   $db->prepare('DELETE FROM #__oauth_refresh WHERE user_id = ? AND session_hash LIKE ?')->execute([$u['id'], $id . '%']);
   return ['ok' => true];
 }

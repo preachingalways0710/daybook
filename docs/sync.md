@@ -27,6 +27,13 @@ Copy `api/index.php`, `api/lib.php`, `api/schema.sql`, `api/.htaccess` to `publi
 A to-do's `remindTime` ("HH:MM") sits on its When date; the app keeps `remindAt` (ms, the device's time zone) in step and `remindBy` (who set it). `send_due_reminders()` in `api/webpush.php` sends one push per reminder (table `#__reminders_sent`), for reminders due in the last 3 hours, to `remindBy` or the owner. It runs from the host's cron every minute (`php …/todo/api/cron.php`, set in hPanel › Advanced › Cron Jobs), and at most once a minute after any API request as a backup. Tapping the notification opens `#/open/<taskId>`.
 - A record over 1 MB is refused by the server. `sync.js` keeps it marked as not uploaded and Settings names it. Uploads go in batches of up to 400 records or about 4 MB.
 
+## ProBiblia (prayers only)
+ProBiblia (estudo.meuibbv.com and its Mac app) shows the same prayer list. `api/prayers.php`: `prayer_login` takes the normal email and password but gives a key from its own table, `prayer_sessions`, so every normal endpoint and the connector refuse it.
+- That key reads and changes only the person's own `prayerlist` and `prayer` records. An id that belongs to anything else is skipped.
+- Other sites may call only the `prayer_*` actions (`PRAYER_ORIGINS` in `api/lib.php`). The Mac app uses `http://127.0.0.1:<port>`.
+- Settings lists these devices as "ProBiblia, prayers only" and can disconnect them.
+- If a field of `prayerlist` or `prayer` changes meaning, change ProBiblia too.
+
 ## Kids' login
 One shared email (or username) and password for the children, set by a parent in Settings › Kids' login (`api/kids.php`, page `kids.html` + `js/kids.js`).
 - It is not an account. Its keys are in `kids_sessions`, not `sessions`, so every normal endpoint, the connector and sync refuse them. They open only `kids_list` and `kids_done`.
