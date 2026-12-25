@@ -894,11 +894,11 @@ body.picking .fab { display: none; }
 .pal-dots i { width: 16px; height: 16px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); }
 
 /* Sidebar icon colors (Settings › Appearance › Sidebar icons) */
-:root[data-icons="pastel"] { --ic-inbox: #7fa7f0; --ic-mine: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
-:root[data-icons="jewel"] { --ic-inbox: #1f4fb8; --ic-mine: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
-:root[data-icons="earth"] { --ic-inbox: #4f7a8a; --ic-mine: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
-:root[data-icons="accent"] { --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
-:root[data-icons="mono"] { --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
+:root[data-icons="pastel"] { --ic-next: #b9a5ec; --ic-inbox: #7fa7f0; --ic-mine: #7fa7f0; --ic-today: #f3cf6b; --ic-upcoming: #f09ca0; --ic-calendar: #f09ca0; --ic-anytime: #82cfc6; --ic-someday: #d4b98a; --ic-waiting: #f0b26e; --ic-logbook: #8fd0a0; --ic-area: #8fcf9b; }
+:root[data-icons="jewel"] { --ic-next: #5b3aa8; --ic-inbox: #1f4fb8; --ic-mine: #1f4fb8; --ic-today: #c98a00; --ic-upcoming: #a3243b; --ic-calendar: #a3243b; --ic-anytime: #0d6e68; --ic-someday: #8a5a1c; --ic-waiting: #a35a00; --ic-logbook: #11795e; --ic-area: #1d6b34; }
+:root[data-icons="earth"] { --ic-next: #8a7196; --ic-inbox: #4f7a8a; --ic-mine: #4f7a8a; --ic-today: #c69a3c; --ic-upcoming: #b0603e; --ic-calendar: #b0603e; --ic-anytime: #5f8a7a; --ic-someday: #a08360; --ic-waiting: #b07a3a; --ic-logbook: #6c8b4a; --ic-area: #6c8b4a; }
+:root[data-icons="accent"] { --ic-next: var(--blue); --ic-inbox: var(--blue); --ic-mine: var(--blue); --ic-today: var(--blue); --ic-upcoming: var(--blue); --ic-calendar: var(--blue); --ic-anytime: var(--blue); --ic-someday: var(--blue); --ic-waiting: var(--blue); --ic-logbook: var(--blue); --ic-area: var(--blue); }
+:root[data-icons="mono"] { --ic-next: var(--ink3); --ic-inbox: var(--ink3); --ic-mine: var(--ink3); --ic-today: var(--ink3); --ic-upcoming: var(--ink3); --ic-calendar: var(--ink3); --ic-anytime: var(--ink3); --ic-someday: var(--ink3); --ic-waiting: var(--ink3); --ic-logbook: var(--ink3); --ic-area: var(--ink3); }
 :root[data-icons="mono"] .sidebar { --ic-today: var(--ink2); }
 /* The Timer tab takes the palette's deep color, like the sidebar */
 :root[data-palette="forest"] .main:has(.timer-view) { background: #152e29; --ink: #fffdf0; --ink2: #dbe8ca; --ink3: #dbe8ca; --line: #456054; --hover: #2b443b; --card: #2b443b; }
@@ -2156,3 +2156,15 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
 .pr-sched[open] summary { margin-bottom: 6px; }
 a.pr-subt { color: inherit; text-decoration: none; }
 .pr-schead .btn-small { white-space: nowrap; flex: none; }
+
+/* Next list and the leftovers card (js/next.js) */
+.nx-card { margin: 14px 0 18px; }
+.nx-head { display: flex; align-items: center; gap: 8px; }
+.nx-head .cnt { color: var(--ink3); font-size: var(--fs-sm); }
+.nx-card > p { margin: 2px 0 6px; }
+.nx-row { border-top: 1px solid var(--line); padding: 4px 0 8px; }
+.nx-b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 36px; }
+.nx-note { color: var(--ink3); font-size: var(--fs-sm); margin-right: auto; }
+.nx-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.nx-head + .nx-row { margin-top: 10px; }
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) { .nx-card { padding: 14px; } .nx-note { flex-basis: 100%; padding-left: 36px; } .nx-b { padding-left: 0; } .nx-b .btn-small { flex: 1 0 auto; justify-content: center; } }

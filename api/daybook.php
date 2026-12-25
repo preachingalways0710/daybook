@@ -7,7 +7,7 @@ declare(strict_types=1);
 
 const DEVICE = 'server-assistant';
 const DEFAULTS = [
-  'task' => ['title' => '', 'notes' => '', 'when' => null, 'deadline' => null, 'projectId' => null, 'headingId' => null, 'areaId' => null,
+  'task' => ['title' => '', 'notes' => '', 'when' => null, 'nextAt' => null, 'deadline' => null, 'projectId' => null, 'headingId' => null, 'areaId' => null,
              'tagIds' => [], 'checklist' => [], 'waitingOn' => null, 'assignee' => null, 'focusMin' => 0, 'status' => 'open', 'completedAt' => null, 'order' => 0],
   'project' => ['title' => '', 'notes' => '', 'areaId' => null, 'when' => null, 'deadline' => null, 'tagIds' => [], 'status' => 'open', 'completedAt' => null, 'order' => 0, 'color' => '#2f6fe4'],
   'area' => ['title' => '', 'order' => 0],

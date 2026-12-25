@@ -296,13 +296,13 @@ export function briefPanel() {
 function taskLine(t, n) {
   const p = t.projectId && S.get(t.projectId);
   return [`${n}. ${t.title || 'Untitled'}`, t.when && t.when !== 'someday' ? `when ${t.when}` : t.when === 'someday' ? 'someday' : '', t.deadline ? `deadline ${t.deadline}` : '',
-    p ? `project "${p.title}"` : (!t.areaId && !t.when ? 'inbox' : ''), t.waitingOn ? `waiting on ${t.waitingOn.who || 'someone'} since ${t.waitingOn.since || '?'}` : '',
+    p ? `project "${p.title}"` : (S.isNext(t) ? 'on the Next list' : !t.areaId && !t.when ? 'inbox' : ''), t.waitingOn ? `waiting on ${t.waitingOn.who || 'someone'} since ${t.waitingOn.since || '?'}` : '',
     t.estimate ? `${t.estimate} min` : '', `added ${Math.floor((Date.now() - (t.createdAt || Date.now())) / 86400000)}d ago`].filter(Boolean).join(' · ');
 }
 function openTasks(limit = 150) {
   const today = S.today(), soon = S.addDays(today, 7);
   const open = S.list('task', t => t.status === 'open' && (!t.projectId || S.get(t.projectId)?.status === 'open'));
-  const score = t => (t.when && t.when !== 'someday' && t.when <= today ? 0 : t.deadline && t.deadline <= soon ? 1 : !t.projectId && !t.areaId && !t.when ? 2 : t.waitingOn ? 3 : t.when && t.when !== 'someday' && t.when <= soon ? 4 : 5);
+  const score = t => (t.when && t.when !== 'someday' && t.when <= today ? 0 : t.deadline && t.deadline <= soon ? 1 : !t.projectId && !t.areaId && !t.when && !t.nextAt ? 2 : t.waitingOn ? 3 : t.when && t.when !== 'someday' && t.when <= soon ? 4 : 5);
   return open.sort((a, b) => score(a) - score(b)).slice(0, limit);
 }
 async function briefNew() {
@@ -326,9 +326,9 @@ export function orgAnswered(key) { orgDone.add(key); }
 async function orgAsk() {
   const ts = openTasks(150);
   const projects = S.list('project', p => p.status === 'open').map(p => p.title).filter(Boolean).slice(0, 80);
-  const sys = `You help a person organize their task list. ${dateLine()} Suggest up to 8 helpful changes, most useful first: inbox items that belong in a project, overdue items to move, things for today, items better parked as someday, things to do before a deadline.
+  const sys = `You help a person organize their task list. ${dateLine()} Suggest up to 8 helpful changes, most useful first: inbox items that belong in a project, overdue items to move, things for today, items better parked as next (needs doing, just not today) or someday (maybe one day), things to do before a deadline.
 Projects: ${JSON.stringify(projects)}.
-Return {"suggestions":[{"n":<to-do number>,"action":"today|tomorrow|someday|date|project","date":"YYYY-MM-DD","project":"exact project name","why":"one short friendly question to ask the person, in the language of the to-do"}]}. Never suggest deleting or completing.`;
+Return {"suggestions":[{"n":<to-do number>,"action":"today|tomorrow|next|someday|date|project","date":"YYYY-MM-DD","project":"exact project name","why":"one short friendly question to ask the person, in the language of the to-do"}]}. Never suggest deleting or completing.`;
   busy = 'org'; err = ''; C.render();
   try {
     const r = await run(sys, ts.map((t, i) => taskLine(t, i + 1)).join('\n'));
@@ -338,6 +338,7 @@ Return {"suggestions":[{"n":<to-do number>,"action":"today|tomorrow|someday|date
       let patch = null, label = '';
       if (s.action === 'today') { patch = { when: today }; label = 'Yes, today'; }
       else if (s.action === 'tomorrow') { patch = { when: S.addDays(today, 1) }; label = 'Yes, tomorrow'; }
+      else if (s.action === 'next') { patch = S.toNext(); label = 'Yes, Next'; }
       else if (s.action === 'someday') { patch = { when: 'someday' }; label = 'Yes, someday'; }
       else if (s.action === 'date' && isDate(s.date)) { patch = { when: s.date }; label = `Yes, ${C.fmtDate(s.date)}`; }
       else if (s.action === 'project') { const pid = findProject(s.project); if (pid && pid !== t.projectId) { patch = S.taskHome('project', pid); label = `Move to ${S.get(pid).title}`; } }
