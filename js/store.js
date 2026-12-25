@@ -110,6 +110,7 @@ const DEFAULTS = {
   task: {
     title: '', notes: '',
     when: null,          // null | 'YYYY-MM-DD' | 'someday'
+    nextAt: null,        // when it was put on the Next list (ms); only counts while `when` is empty
     deadline: null,      // null | 'YYYY-MM-DD'
     projectId: null, headingId: null, areaId: null,
     tagIds: [],
@@ -158,6 +159,7 @@ const DEFAULTS = {
 export const defaultsOf = type => structuredClone(DEFAULTS[type]);
 export function create(type, fields = {}) {
   const t = stamp();
+  if (type === 'task' && fields.when && fields.nextAt) fields = { ...fields, nextAt: null };
   const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: fields.id || uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
   if (rec.order === 0) rec.order = t;
   for (const k of Object.keys({ ...DEFAULTS[type], ...fields })) if (k !== 'id') rec.clock[k] = t;
@@ -177,6 +179,8 @@ export function onLocalChange(fn) { hooks.push(fn); }
 export function update(id, patch) {
   const rec = records.get(id);
   if (!rec) return null;
+  // Setting or clearing the date takes a to-do off Next, unless the change says otherwise.
+  if (rec.type === 'task' && 'when' in patch && !('nextAt' in patch) && rec.nextAt) patch = { ...patch, nextAt: null };
   const t = stamp();
   const keys = [], prev = {};
   for (const [k, v] of Object.entries(patch)) {
@@ -285,6 +289,10 @@ export function taskHome(kind, id) {
   return { projectId: kind === 'project' ? id : null, areaId: kind === 'area' ? id : null, headingId: null };
 }
 export function moveTask(taskId, kind, id) { update(taskId, taskHome(kind, id)); }
+
+// The Next list: needs doing, just not today. No date; project, tags and deadline stay.
+export const isNext = t => !!t.nextAt && !t.when;
+export const toNext = () => ({ when: null, evening: false, nextAt: Date.now() });
 
 export const wasDeleted = id => !!records.get(id)?.deleted;
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }

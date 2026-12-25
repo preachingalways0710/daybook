@@ -26,10 +26,11 @@ import { openSheet, renderSheet, setPanel } from './sheet.js';
 import { runAction } from './actions.js';
 import * as VO from './viewopts.js';
 import * as Tab from './tablet.js';
+import * as Nx from './next.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.68.0';
+export const APP_VERSION = '1.69.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +45,7 @@ const I = {
   upcoming: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-upcoming,#e0464e)" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-calendar,#e0464e)" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/><circle cx="12" cy="15.5" r="2" fill="#e0464e" stroke="none"/></svg>',
   anytime: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-anytime,#1f9e95)" stroke-width="2"><path d="M12 3l9 5-9 5-9-5z M3 13l9 5 9-5"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-next,#7a5bd6)" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12.5 8.5L16 12l-3.5 3.5"/></svg>',
   someday: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-someday,#b8945a)" stroke-width="2"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/></svg>',
   waiting: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-waiting,#c07a12)" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   logbook: '<svg viewBox="0 0 24 24" fill="none" style="stroke:var(--ic-logbook,#3a9a4a)" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
@@ -94,6 +96,7 @@ const I = {
 const LISTS = {
   inbox: { title: 'Inbox', color: '#2f6fe4' },
   today: { title: 'Today', color: '#f2b100' },
+  next: { title: 'Next', color: '#7a5bd6' },
   upcoming: { title: 'Upcoming', color: '#e0464e' },
   anytime: { title: 'Anytime', color: '#1f9e95' },
   someday: { title: 'Someday', color: '#b8945a' },
@@ -147,6 +150,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today'],
   ['goals', 'Weekly goals on top', true, 'Today', 'Up to three for the week, set on the Goals page'],
   ['planDay', 'Plan my day / Shut down', true, 'Today', 'Morning and evening, under Plan'],
+  ['leftovers', 'Ask about leftovers', true, 'Today', 'To-dos left from an earlier day: today, Next or another day?'],
   ['routines', 'Routines', true, 'Today', 'Routine projects fold into one line'],
   ['organize', 'Organize', true, 'Today', 'Suggestions on Today and Inbox'],
   ['stalled', 'Stalled projects', true, 'Today', 'Organize asks about them'],
@@ -162,7 +166,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
 ];
 // 'ai' is on by itself on every device once an AI key is saved (unless switched off on that device).
 // A new person starts light (prefs.light, set on the first launch): only these are on until they switch on more.
-const LIGHT = ['notes', 'calendar', 'todayEvents', 'contacts'], LIGHT_SINCE = Date.UTC(2026, 11, 23);
+const LIGHT = ['notes', 'calendar', 'todayEvents', 'contacts', 'leftovers'], LIGHT_SINCE = Date.UTC(2026, 11, 23);
 const feat = k => { const f = FEATURES.find(x => x[0] === k); return (prefs.features || {})[k] ?? (k === 'ai' && A.hasKey() ? true : f ? (prefs.light ? LIGHT.includes(k) : f[2]) : true); };
 // After the first sync on this device: an account older than the light start keeps the usual add-ons.
 function checkLight() {
@@ -174,7 +178,7 @@ function checkLight() {
 // v1.60: Waiting On became Assigned to Others; show it once even if Waiting On was hidden.
 if (!prefs.othersShown) { prefs.othersShown = true; delete prefs.hidden.waiting; savePrefs(); }
 function savePrefs() { localStorage.setItem('daybook.prefs', JSON.stringify(prefs)); }
-const NAV_LISTS = ['inbox', 'today', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
+const NAV_LISTS = ['inbox', 'today', 'next', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'logbook'];
 const goalsOn = () => ['bestYear', 'todayGoals', 'goals'].some(feat);   // the Goals page is in use
 const visibleLists = () => NAV_LISTS.filter(k => !prefs.hidden[k]);
 
@@ -241,7 +245,7 @@ const isDated = t => t.when && t.when !== 'someday';
 // "Blocked by": waits for another open to-do; hidden from Today and Upcoming until that one is done.
 const blocker = t => { if (!t.blockedBy || !feat('blockedBy')) return null; const b = S.get(t.blockedBy); return b && !b.deleted && b.status === 'open' && b.id !== t.id ? b : null; };
 const inToday = t => !blocker(t) && ((isDated(t) && t.when <= T()) || (S.dueOf(t) && S.dueOf(t) <= T()));
-const inInbox = t => !t.projectId && !t.areaId && !t.when && !t.waitingOn;
+const inInbox = t => !t.projectId && !t.areaId && !t.when && !t.nextAt && !t.waitingOn;
 function projectOf(t) { return t.projectId ? S.get(t.projectId) : null; }
 function projectActive(t) { const p = projectOf(t); return !p || p.status === 'open'; }
 
@@ -269,16 +273,22 @@ function groupByContainer(tasks) {
 }
 
 // Routine projects (non-negotiables, chores): on Today their to-dos fold into one line you can open.
+const todays = () => openTasks(t => inToday(t) && projectActive(t));
 const isRoutine = t => !!(t.projectId && S.get(t.projectId)?.routine);
 function viewData(r) {
   const t0 = T();
   switch (r.name) {
     case 'inbox': return { ...LISTS.inbox, groups: [{ tasks: openTasks(inInbox) }] };
     case 'today': {
-      const all = openTasks(t => inToday(t) && projectActive(t));
-      const rout = feat('routines') ? all.filter(isRoutine) : [], tasks = all.filter(t => !rout.includes(t));
+      const all = todays();
+      const rout = feat('routines') ? all.filter(isRoutine) : [], own = all.filter(t => !rout.includes(t));
+      const left = Nx.leftoversOf(own), tasks = own.filter(t => !left.includes(t));   // the card on top asks about these
       const eve = tasks.filter(t => t.evening);
-      return { ...LISTS.today, groups: [{ ...(feat('todayEvents') && Cal.eventsOn(t0).length ? { title: 'To-dos' } : {}), tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 } };
+      return { ...LISTS.today, groups: [{ ...(feat('todayEvents') && Cal.eventsOn(t0).length ? { title: 'To-dos' } : {}), tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 }, left };
+    }
+    case 'next': {
+      const all = openTasks(t => S.isNext(t) && !inToday(t) && projectActive(t)), stale = Nx.staleOf(all);
+      return { ...LISTS.next, groups: groupByContainer(all.filter(t => !stale.includes(t))), defaults: { nextAt: Date.now() }, note: all.length ? 'Needs doing, just not today.' : '', stale };
     }
     case 'upcoming': {
       const tasks = openTasks(t => !blocker(t) && ((isDated(t) && t.when > t0) || (!t.when && S.dueOf(t) && S.dueOf(t) > t0)));
@@ -375,7 +385,7 @@ function renderSidebar() {
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
   h += navItem('today', 'Today', I.today, c.today);
-  for (const k of ['upcoming', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
+  for (const k of ['next', 'upcoming', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
   if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
   if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
   if (show('goals') && goalsOn()) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
@@ -716,8 +726,8 @@ function dayPanel() {
   const b = (id, v, l) => `<button class="btn-small" data-act="dp-move" data-id="${id}" data-v="${v}">${l}</button>`;
   let h = '';
   if (state.dayPanel === 'plan') {
-    const late = today.filter(t => isDated(t) && t.when < t0);
-    if (late.length) h += `<h3 class="dp-h">Left from before</h3>${late.map(t => row(t, b(t.id, 'today', 'Today') + b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'someday', 'Someday'))).join('')}`;
+    const late = Nx.leftoversOf(today).length ? [] : today.filter(t => isDated(t) && t.when < t0);   // the leftovers card already asks
+    if (late.length) h += `<h3 class="dp-h">Left from before</h3>${late.map(t => row(t, b(t.id, 'today', 'Today') + b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'next', 'Next') + b(t.id, 'someday', 'Someday'))).join('')}`;
     const cand = openTasks(t => !inToday(t) && !blocker(t) && projectActive(t) && ((isDated(t) && t.when <= S.addDays(t0, 3)) || (t.deadline && t.deadline <= S.addDays(t0, 7)) || inInbox(t))).slice(0, 8);
     if (cand.length) h += `<h3 class="dp-h">Add to today?</h3>${cand.map(t => row(t, b(t.id, 'today', '+ Today'))).join('')}`;
     if (feat('estimates')) {
@@ -730,7 +740,7 @@ function dayPanel() {
   } else {
     const doneToday = S.list('task', t => t.status === 'done' && t.completedAt && S.iso(new Date(t.completedAt)) === t0).length;
     h += `<p>${doneToday ? `You finished <b>${doneToday}</b> to-do${doneToday > 1 ? 's' : ''} today.` : 'Nothing checked off today, and that’s all right.'}</p>`;
-    if (today.length) h += `<h3 class="dp-h">Still open on Today</h3>${today.map(t => row(t, b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'someday', 'Someday'))).join('')}`;
+    if (today.length) h += `<h3 class="dp-h">Still open on Today</h3>${today.map(t => row(t, b(t.id, 'tomorrow', 'Tomorrow') + b(t.id, 'next', 'Next') + b(t.id, 'someday', 'Someday'))).join('')}`;
     const tm = S.addDays(t0, 1), nTm = openTasks(t => isDated(t) && t.when === tm).length, evTm = feat('todayEvents') ? Cal.eventsOn(tm).length : 0;
     h += `<p class="muted small">Tomorrow so far: ${nTm} to-do${nTm === 1 ? '' : 's'}${evTm ? `, ${evTm} event${evTm === 1 ? '' : 's'}` : ''}.</p>`;
     h += `<div class="row"><button class="btn primary" data-act="day-done" data-v="shut">Close the day</button></div>`;
@@ -783,6 +793,7 @@ function taskRow(t, ctx) {
   { const b = blocker(t); if (b && !done) meta.push(`<span class="chip chip-block" title="Waits until this is done">${I.lock}After “${esc(b.title || 'New To-Do')}”</span>`); }
   if (t.waitingOn) meta.push(`<span class="chip chip-wait">${ctx === 'waiting' && givenTo(t, Team.who())?.key !== t.assignee ? I.waiting : waitWho(t.waitingOn, 'Someone') + ' · '}${sinceText(t.waitingOn.since || T())}</span>`);   // Assigned to Others has the name as its heading
   if (ctx !== 'today' && ctx !== 'upcoming' && isDated(t)) meta.push(`<span class="chip chip-date${t.when < T() ? ' late' : ''}">${t.when <= T() ? I.today : ''}${esc(fmtDate(t.when))}</span>`);
+  if (ctx !== 'next' && !done && S.isNext(t)) meta.push(`<span class="chip chip-date chip-next">${I.next}Next</span>`);
   if (t.status === 'done' && t.doneBy?.name && t.doneBy.at === t.completedAt) meta.push(`<span class="chip chip-kid">Done by ${esc(t.doneBy.name)}</span>`);   // checked off on the kids' page
   if (t.deadline) meta.push(`<span class="chip chip-dl${t.deadline <= T() ? ' late' : ''}">${I.flag}${esc(fmtDate(t.deadline))}</span>`);
   { const sd = !done && S.stepDue(t), st = sd && t.checklist.find(c => !c.done && c.due === sd); if (sd) meta.push(`<span class="chip chip-dl chip-step${sd <= T() ? ' late' : ''}" title="Step due: ${esc(st.title)}">${I.list}${esc(fmtDate(sd))}</span>`); }
@@ -879,7 +890,7 @@ function renderMainNow() {
   if (r.name === 'today') h += A.briefPanel();
   if (r.name === 'today') h += planPanel();
   if (r.name === 'inbox' && feat('organize') && state.orgOpen) h += organizePanel();
-  if (r.name === 'today') h += todayTop(allTasksOf(v));
+  if (r.name === 'today') h += Nx.leftoversCard(v.left) + todayTop(allTasksOf(v));
 
   if (v.project) {
     const pr = v.project;
@@ -899,6 +910,7 @@ function renderMainNow() {
     h += linkedNotes(S.list('note', n => n.areaId === v.area.id && !n.projectId).sort((a, b) => b.updatedAt - a.updatedAt), 'area:' + v.area.id);
   }
   if (v.note) h += `<p class="v-note">${esc(v.note)}</p>`;
+  if (v.stale) h += Nx.staleCard(v.stale);
 
   if (tagIds.length && (!VO.has(r.name) || VO.on(r.name, 'tagBar'))) {
     h += `<div class="tagbar" role="group" aria-label="Filter by tag">
@@ -917,7 +929,7 @@ function renderMainNow() {
     h += `<button class="show-done" data-act="someday-toggle">${prefs.somedayHidden ? `Show ${allTasks.length} parked item${allTasks.length > 1 ? 's' : ''}` : 'Hide items'}</button>`;
     if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
   }
-  let shown = 0;
+  let shown = (v.left || v.stale || []).length;
   const board = v.project && feat('board') && prefs.boards?.[v.project.id];
   if (board) {   // Board view: one column per heading; drag cards between columns (Mac) or move them from the to-do
     h += `<div class="board">`;
@@ -1297,10 +1309,10 @@ function renderSelbar() {
 async function askWhen(n) {
   const r = await ask({ title: n > 1 ? `When (${n} to-dos)` : 'When', fields: [{ type: 'choice', stack: true, options: [
     { value: 'today', label: 'Today', primary: true }, { value: 'evening', label: 'This Evening' }, { value: 'tomorrow', label: 'Tomorrow' },
-    { value: 'someday', label: 'Someday' }, { value: 'pick', label: 'Pick a date…' }, { value: 'none', label: 'Remove date' }] }] });
+    { value: 'next', label: 'Next' }, { value: 'someday', label: 'Someday' }, { value: 'pick', label: 'Pick a date…' }, { value: 'none', label: 'Remove date' }] }] });
   if (!r) return null;
   if (r.value === 'pick') { const d = await ask({ title: 'Pick a date', fields: [{ type: 'date', name: 'd', value: T() }] }); return d && d.d ? { when: d.d, evening: false } : null; }
-  return { today: { when: T(), evening: false }, evening: { when: T(), evening: true }, tomorrow: { when: S.addDays(T(), 1), evening: false }, someday: { when: 'someday', evening: false }, none: { when: null, evening: false } }[r.value];
+  return { today: { when: T(), evening: false }, evening: { when: T(), evening: true }, tomorrow: { when: S.addDays(T(), 1), evening: false }, next: S.toNext(), someday: { when: 'someday', evening: false }, none: { when: null, evening: false } }[r.value];
 }
 $('#selbar').addEventListener('click', async e => {
   const b = e.target.closest('[data-sb]'); if (!b) return;
@@ -1685,7 +1697,7 @@ document.addEventListener('click', async e => {
     case 'goal-toggle': { const g = S.get(el.dataset.id); if (g) S.update(g.id, { done: !g.done }); break; }
     case 'day-panel': orgPicked.clear(); state.dayPanel = el.dataset.v || null; renderMain(); break;
     case 'day-done': setDayLog(el.dataset.v); state.dayPanel = null; toast(el.dataset.v === 'plan' ? 'Day planned. One thing at a time.' : 'Day closed. Rest well.'); renderMain(); break;
-    case 'dp-move': { const v = el.dataset.v, when = v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : 'someday'; S.update(el.dataset.id, { when, evening: false }); break; }
+    case 'dp-move': { const v = el.dataset.v, when = v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : 'someday'; S.update(el.dataset.id, v === 'next' ? S.toNext() : { when, evening: false }); break; }
     case 'dp-est': S.update(el.dataset.id, { estimate: +el.dataset.v }); break;
     case 'org-ans': {
       const q = orgList[0]; if (!q) break;
@@ -1693,7 +1705,7 @@ document.addEventListener('click', async e => {
       O.skip(q.key); A.orgAnswered(q.key);
       if (patch && patch.open) { state.orgOpen = false; state.dayPanel = null; go('#/project/' + q.task.id); break; }
       if (patch && patch.nudge) { Y.pushApi('nudge', { task: q.task.id }).then(r => toast(r.sent ? `Nudged ${Team.plainName(q.task.assignee)}` : `${Team.plainName(q.task.assignee)} hasn't turned on notifications yet`), err => toast(err.message)); renderMain(); break; }
-      if (patch) { const before = Object.fromEntries(Object.keys(patch).map(k => [k, q.task[k]])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
+      if (patch) { const before = Object.fromEntries([...Object.keys(patch), ...('when' in patch ? ['nextAt'] : [])].map(k => [k, q.task[k] ?? null])); S.update(q.task.id, patch); toast(`${label}: ${q.task.title}`, () => S.update(q.task.id, before)); }
       renderMain(); break;
     }
     case 'org-pick-done': {
@@ -1906,9 +1918,9 @@ function notesKey(e) {
 
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
-  ['Lists', [['⌘,  or  G then ,', 'Settings'], ['1 – 8  or  ⌘1 – ⌘8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/U/C/N/W/S/L', 'Go to Inbox, Today, Upcoming, Calendar, Notes, Assigned to Others, Someday, Logbook'], ['⇧N  or  ⌥⌘N', 'New project or area']]],
+  ['Lists', [['⌘,  or  G then ,', 'Settings'], ['1 – 8  or  ⌘1 – ⌘8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/Q/U/C/N/W/S/L', 'Go to Inbox, Today, Next, Upcoming, Calendar, Notes, Assigned to Others, Someday, Logbook'], ['⇧N  or  ⌥⌘N', 'New project or area']]],
   ['To-dos', [['N  or  ⌘N', 'New to-do (⌘N only in the installed app: in a browser tab it opens a new window)'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
-  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
+  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['Q', 'Next (no date, just not today)'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
@@ -2005,7 +2017,7 @@ function duplicateTasks() {
   let last = null;
   for (const id of selectedIds()) {
     const t = S.get(id);
-    last = S.create('task', { title: t.title, notes: t.notes, when: t.when, deadline: t.deadline, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
+    last = S.create('task', { title: t.title, notes: t.notes, when: t.when, nextAt: t.nextAt || null, deadline: t.deadline, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, tagIds: [...t.tagIds],
       checklist: t.checklist.map(c => ({ ...c, id: crypto.randomUUID ? crypto.randomUUID() : String(Math.random()), done: false })), waitingOn: t.waitingOn ? { ...t.waitingOn } : null, order: t.order + 0.1 });
   }
   if (last) { requestAnimationFrame(() => select(last.id)); toast('Duplicated'); }
@@ -2140,7 +2152,7 @@ initMagicPlus({ onDrop(spot) {
   if (sec.dataset.day) fields.when = sec.dataset.day;
   if (sec.dataset.evening) fields.evening = true;
   const near = b || a;
-  if (near && ['anytime', 'someday', 'mine'].includes(state.route.name)) Object.assign(fields, { projectId: near.projectId, areaId: near.areaId, headingId: near.headingId });
+  if (near && ['next', 'anytime', 'someday', 'mine'].includes(state.route.name)) Object.assign(fields, { projectId: near.projectId, areaId: near.areaId, headingId: near.headingId });
   fields.order = Ord.between(b, a);
   state.compose = isPhone() || Tab.isTablet();
   const t = S.create('task', fields);
@@ -2170,7 +2182,7 @@ window.addEventListener('keydown', e => {
   if (state.multi.size > 1 && !cmd) {
     const map = { ' ': () => each(id => toggleTask(id), '# to-dos updated'), x: () => each(id => toggleTask(id), '# to-dos updated'),
       t: () => each(id => S.update(id, { when: T() }), '# moved to Today'), T: () => each(id => S.update(id, { when: S.addDays(T(), 1) }), '# moved to Tomorrow'),
-      s: () => each(id => S.update(id, { when: 'someday' }), '# moved to Someday'), 0: () => each(id => S.update(id, { when: null }), 'Dates removed from #'),
+      q: () => each(id => S.update(id, S.toNext()), '# moved to Next'), s: () => each(id => S.update(id, { when: 'someday' }), '# moved to Someday'), 0: () => each(id => S.update(id, { when: null }), 'Dates removed from #'),
       m: bulkMove, Backspace: bulkDelete, Delete: bulkDelete };
     if (map[k]) { stop(); map[k](); }
   }
@@ -2202,7 +2214,7 @@ document.addEventListener('paste', e => {
   if (el.matches && el.matches('#sheet .sh-title') && lines.length > 1) {
     e.preventDefault();
     const t = S.get(state.openTask); el.value = (el.value + lines[0]).trim(); S.update(t.id, { title: el.value });
-    lines.slice(1).forEach((title, i) => S.create('task', { title, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, when: t.when, tagIds: [...t.tagIds], order: t.order + (i + 1) / 100 }));
+    lines.slice(1).forEach((title, i) => S.create('task', { title, projectId: t.projectId, headingId: t.headingId, areaId: t.areaId, when: t.when, nextAt: t.nextAt || null, tagIds: [...t.tagIds], order: t.order + (i + 1) / 100 }));
     toast(`Added ${lines.length - 1} more to-do${lines.length > 2 ? 's' : ''}`); return;
   }
   if ((el.closest && el.closest('input, textarea, [contenteditable], dialog')) || state.mode !== 'tasks') return;
@@ -2257,7 +2269,7 @@ document.addEventListener('keydown', e => {
 
   if (gPending && Date.now() - gPending < 1200) {
     gPending = 0;
-    const dest = { ',': 'settings', n: 'notes', c: 'calendar', i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
+    const dest = { ',': 'settings', n: 'notes', c: 'calendar', i: 'inbox', t: 'today', q: 'next', u: 'upcoming', a: 'anytime', s: 'someday', w: 'waiting', l: 'logbook' }[k.toLowerCase()];
     if (dest) { e.preventDefault(); go('#/' + dest); }
     return;
   }
@@ -2284,6 +2296,7 @@ document.addEventListener('keydown', e => {
     case 'T': setWhen(sel, S.addDays(T(), 1)); break;
     case 'e': S.update(sel, { when: T(), evening: true }); toast('Moved to This Evening'); break;
     case 'r': openSheet(sel, 'repeat'); break;
+    case 'q': S.update(sel, S.toNext()); toast('Moved to Next'); break;
     case 's': setWhen(sel, 'someday'); break;
     case '0': setWhen(sel, null); break;
     case 'd': openSheet(sel, 'deadline'); break;
@@ -2366,6 +2379,7 @@ const TASK_LIST_DROPS = {
   inbox: () => ({ ...S.taskHome(null), when: null }),
   today: () => ({ when: T() }),
   upcoming: () => ({ when: S.addDays(T(), 1) }),
+  next: () => S.toNext(),
   someday: () => ({ when: 'someday' }),
   logbook: () => ({ status: 'done', completedAt: Date.now() }),
 };
@@ -2558,7 +2572,7 @@ const shortTitle = t => t.title.length > 32 ? t.title.slice(0, 30).trim() + '…
 function sayWhereNew(t) {
   const v = viewData(state.route); if (!v || v.noAdd || v.groups.some(g => g.tasks.some(x => x.id === t.id))) return;
   const p = projectOf(t), future = isDated(t) && t.when > T();
-  const [route, where] = blocker(t) ? [] : inToday(t) ? ['today', 'Today'] : future ? ['upcoming', `Upcoming, ${fmtDate(t.when)}`] : t.when === 'someday' ? ['someday', 'Someday'] : p ? ['project/' + p.id, p.title || 'New Project'] : inInbox(t) ? ['inbox', 'Inbox'] : [];
+  const [route, where] = blocker(t) ? [] : inToday(t) ? ['today', 'Today'] : future ? ['upcoming', `Upcoming, ${fmtDate(t.when)}`] : t.when === 'someday' ? ['someday', 'Someday'] : S.isNext(t) ? ['next', 'Next'] : p ? ['project/' + p.id, p.title || 'New Project'] : inInbox(t) ? ['inbox', 'Inbox'] : [];
   if (!route || route.split('/')[0] === state.route.name) return;
   toast(`“${shortTitle(t)}” is now in ${where}`, () => go('#/' + route), 'Show');
 }
@@ -2631,6 +2645,7 @@ Pr.initPrayer({ esc, linkify, I, toast, go, ask, render: () => renderMain(), jou
     setReminder(t.id, hhmm);
   } });
 Mx.initMatrix({ esc, I, toast, ask, prefs, savePrefs, taskRow, projectActive, inToday, blocker, sel: () => state.sel, render: () => renderMain() });
+Nx.initNext({ esc, feat, toast, ask, fmtDate, taskRow, todays: () => todays().filter(t => !(feat('routines') && isRoutine(t))), render: () => renderMain() });
 VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render: () => renderMain() });
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.dayPanel = 'org'; go('#/today'); renderMain(); } });
 A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });

@@ -15,7 +15,7 @@ Common fields on every record:
 | `order` | sort key |
 
 ## Task
-`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done,due}] (due: optional 'YYYY-MM-DD'; the earliest open step's due date makes the to-do show up in Today/Upcoming like a deadline), waitingOn ({who, since, email?} | null), doneBy ({name, at}: checked off on the kids' page; counts only while `at` equals `completedAt`), status ('open'|'done'|'canceled'), completedAt`
+`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), nextAt (ms it was put on the Next list, or null; only counts while `when` is null), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done,due}] (due: optional 'YYYY-MM-DD'; the earliest open step's due date makes the to-do show up in Today/Upcoming like a deadline), waitingOn ({who, since, email?} | null), doneBy ({name, at}: checked off on the kids' page; counts only while `at` equals `completedAt`), status ('open'|'done'|'canceled'), completedAt`
 
 ## Project
 `title, notes, areaId, when, deadline, tagIds, status, completedAt, color`
@@ -55,7 +55,8 @@ One session per finished or stopped focus. Shared with the project. `projectId` 
 `title` (+ `projectId` for headings)
 
 ## How lists are derived
-- **Inbox:** open, no project, no area, no date, not waiting
+- **Inbox:** open, no project, no area, no date, not on Next, not waiting
+- **Next:** `nextAt` set and no `when`, and not in Today through its deadline. Setting or clearing `when` clears `nextAt` (`S.update`)
 - **Today:** dated today or earlier, or deadline today or earlier
 - **Upcoming:** dated after today (or only a future deadline)
 - **Anytime:** everything active that is not in Inbox, Someday, future-dated or waiting

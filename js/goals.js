@@ -369,7 +369,7 @@ function weekView() {
   const lastBig = weekGoals(last), big = weekGoals(wk);
   const t0 = S.today(), from = new Date(last + 'T00:00:00').getTime(), to = new Date(wk + 'T00:00:00').getTime();
   const finished = S.list('task', t => t.status === 'done' && t.completedAt >= from && t.completedAt < to).length;
-  const n = k => ({ inbox: S.list('task', t => t.status === 'open' && !t.projectId && !t.areaId && !t.when && !t.waitingOn).length, waiting: S.list('task', t => t.status === 'open' && givenTo(t, Team.who())).length })[k];
+  const n = k => ({ inbox: S.list('task', t => t.status === 'open' && !t.projectId && !t.areaId && !t.when && !t.nextAt && !t.waitingOn).length, waiting: S.list('task', t => t.status === 'open' && givenTo(t, Team.who())).length })[k];
   const inQ = (y, q) => yearGoals(y).filter(g => (g.status === 'open' || !g.status) && +g.q === q);
   const [ny, nq] = previewQuarter();
   let focus = inQ(+wk.slice(0, 4), qOf(wk)); if (!focus.length) focus = inQ(ny, nq);

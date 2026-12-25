@@ -33,7 +33,7 @@ export function questions() {
   for (const t of todays.filter(t => t.when && t.when !== 'someday' && t.when < today).slice(0, 5)) {
     const n = days(t.when, today);
     add({ key: `late:${t.id}:${t.when}`, task: t, q: `Planned ${n === 1 ? 'yesterday' : plural(n, 'day') + ' ago'}. Still doing it today?`,
-      options: [['Yes, today', { when: today }], ['Tomorrow', { when: tomorrow }], ['Someday', { when: 'someday' }]] });
+      options: [['Yes, today', { when: today }], ['Tomorrow', { when: tomorrow }], ['Next', S.toNext()], ['Someday', { when: 'someday' }]] });
   }
   // 2. Deadlines coming up that are not on Today yet.
   for (const t of open.filter(t => !inToday(t) && t.deadline && days(today, t.deadline) <= 3).slice(0, 3)) {
@@ -49,9 +49,9 @@ export function questions() {
       options: [['Yes, today', { when: today }], ['Not yet', null]] });
   }
   // 5. Old Inbox items.
-  for (const t of open.filter(t => !t.projectId && !t.areaId && !t.when && !t.waitingOn && ageDays(t) >= 14).slice(0, 3)) {
+  for (const t of open.filter(t => !t.projectId && !t.areaId && !t.when && !t.nextAt && !t.waitingOn && ageDays(t) >= 14).slice(0, 3)) {
     add({ key: `old:${t.id}`, task: t, q: `In the Inbox for ${plural(ageDays(t), 'day')}. What now?`,
-      options: [['Today', { when: today }], ['Someday', { when: 'someday' }], ['Keep in Inbox', null]] });
+      options: [['Today', { when: today }], ['Next', S.toNext()], ['Someday', { when: 'someday' }], ['Keep in Inbox', null]] });
   }
   // 6. Shared to-dos you gave someone that haven't moved in a week: nudge them (a notification).
   const me = (() => { try { return JSON.parse(localStorage.getItem('daybook-session'))?.user?.email || ''; } catch { return ''; } })();

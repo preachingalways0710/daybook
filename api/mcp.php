@@ -52,7 +52,7 @@ function handle(PDO $db, array $u, array $cfg, array $m): ?array {
         'protocolVersion' => in_array($v, ['2024-11-05', '2025-03-26', '2025-06-18'], true) ? $v : PROTOCOL,
         'capabilities' => ['tools' => (object)[], 'prompts' => (object)[]],
         'serverInfo' => ['name' => 'daybook', 'title' => 'Daybook', 'version' => '1.0.0'],
-        'instructions' => "Daybook is Mike's Things-style task and notes app. Lists: inbox, today, upcoming, anytime, someday, waiting, logbook. Dates are YYYY-MM-DD in Mike's time zone; today is " . today_iso($cfg) . ". Ask before deleting or bulk-changing many items.",
+        'instructions' => "Daybook is Mike's Things-style task and notes app. Lists: inbox, today, next (needs doing, just not today; no date), upcoming, anytime, someday, waiting, logbook. Dates are YYYY-MM-DD in Mike's time zone; today is " . today_iso($cfg) . ". Ask before deleting or bulk-changing many items.",
       ]);
     case 'ping': return $ok((object)[]);
     case 'prompts/list': return $ok(['prompts' => array_map(fn($x) => array_diff_key($x, ['text' => 1]), prompts($cfg))]);
@@ -100,7 +100,7 @@ function tools(): array {
   $rw = ['readOnlyHint' => false, 'destructiveHint' => false, 'openWorldHint' => false];
   $taskFields = [
     'title' => $s('To-do title'), 'notes' => $s('Notes (plain text or Markdown)'),
-    'when' => $date, 'deadline' => $date,
+    'when' => $s('YYYY-MM-DD, "today", "tomorrow", "next" (the Next list: needs doing, just not today), "someday", or "" to clear'), 'deadline' => $date,
     'project' => $s('Project id or name ("" = no project)'), 'area' => $s('Area id or name ("" = none)'),
     'heading' => $s('Heading name inside the project'),
     'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Tag names (replaces the list; new tags are created)'],
@@ -112,7 +112,7 @@ function tools(): array {
     ['name' => 'list_tasks', 'title' => 'List to-dos', 'annotations' => $ro,
      'description' => 'List open to-dos in a Daybook list, project, area or tag, or search them. Returns ids for other tools.',
      'inputSchema' => ['type' => 'object', 'properties' => [
-       'list' => ['type' => 'string', 'enum' => ['inbox', 'today', 'upcoming', 'next7', 'anytime', 'someday', 'waiting', 'logbook', 'all'], 'description' => 'Which list (default today)'],
+       'list' => ['type' => 'string', 'enum' => ['inbox', 'today', 'next', 'upcoming', 'next7', 'anytime', 'someday', 'waiting', 'logbook', 'all'], 'description' => 'Which list (default today)'],
        'project' => $s('Only this project (id or name)'), 'area' => $s('Only this area (id or name)'), 'tag' => $s('Only this tag'),
        'search' => $s('Words to find in title or notes'), 'limit' => ['type' => 'integer', 'description' => 'Max results (default 100)'],
      ]]],
@@ -150,7 +150,7 @@ function to_date(?string $v, array $cfg, bool $allowSomeday = true): ?string {
   if ($l === 'today') return today_iso($cfg);
   if ($l === 'tomorrow') return (new DateTimeImmutable(today_iso($cfg)))->modify('+1 day')->format('Y-m-d');
   if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) && checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4))) return $v;
-  throw new InvalidArgumentException("Use a date like 2026-12-24, today, tomorrow or someday (got \"$v\")");
+  throw new InvalidArgumentException("Use a date like 2026-12-24, today, tomorrow, next or someday (got \"$v\")");
 }
 
 function need(PDO $db, array $u, array $a, string $type): array {
@@ -175,7 +175,11 @@ function task_fields(PDO $db, array $u, array $cfg, array $a, ?array $cur): arra
   $f = [];
   if (array_key_exists('title', $a)) { $f['title'] = trim((string)$a['title']); if ($f['title'] === '') throw new InvalidArgumentException('Title cannot be empty'); }
   if (array_key_exists('notes', $a)) $f['notes'] = (string)$a['notes'];
-  if (array_key_exists('when', $a)) $f['when'] = to_date($a['when'], $cfg);
+  if (array_key_exists('when', $a)) {   // Next = no date, plus when it was put there (js/next.js)
+    $next = strtolower(trim((string)$a['when'])) === 'next';
+    $f['when'] = $next ? null : to_date($a['when'], $cfg);
+    $f['nextAt'] = $next ? (empty($cur['when']) && !empty($cur['nextAt']) ? $cur['nextAt'] : now_ms()) : null;
+  }
   if (array_key_exists('deadline', $a)) $f['deadline'] = to_date($a['deadline'], $cfg, false);
   if (array_key_exists('project', $a)) {
     if (trim((string)$a['project']) === '') { $f['projectId'] = null; $f['headingId'] = null; }
@@ -248,6 +252,7 @@ function show_task(array $t, array $ctx, bool $full = false): array {
   $o = ['id' => $t['id'], 'title' => $t['title']];
   if ($t['status'] !== 'open') $o['status'] = $t['status'];
   if (!empty($t['when'])) $o['when'] = $t['when'];
+  elseif (!empty($t['nextAt'])) $o['when'] = 'next';
   if (!empty($t['deadline'])) $o['deadline'] = $t['deadline'];
   if ($t['status'] === 'open' && ($sd = step_due($t))) $o['next_step_due'] = $sd;
   if (!empty($t['projectId'])) $o['project'] = $ctx['project'][$t['projectId']]['title'] ?? $t['projectId'];
@@ -302,13 +307,14 @@ function call_tool(PDO $db, array $u, array $cfg, string $name, array $a): array
       $list = (string)($a['list'] ?? (empty($a['project']) && empty($a['area']) && empty($a['tag']) && empty($a['search']) ? 'today' : 'all'));
       $tasks = load($db, $u, ['task']);
       $dated = fn($t) => !empty($t['when']) && $t['when'] !== 'someday';
-      $inbox = fn($t) => empty($t['projectId']) && empty($t['areaId']) && empty($t['when']) && empty($t['waitingOn']);
+      $inbox = fn($t) => empty($t['projectId']) && empty($t['areaId']) && empty($t['when']) && empty($t['nextAt']) && empty($t['waitingOn']);
       $active = fn($t) => empty($t['projectId']) || (($ctx['project'][$t['projectId']]['status'] ?? 'open') === 'open');
       $inToday = fn($t) => ($dated($t) && $t['when'] <= $today) || (due_of($t) && due_of($t) <= $today);
       $in7 = (new DateTimeImmutable($today))->modify('+6 days')->format('Y-m-d');
       $f = match ($list) {
         'inbox' => $inbox,
         'today' => fn($t) => $inToday($t) && $active($t),
+        'next' => fn($t) => empty($t['when']) && !empty($t['nextAt']) && !$inToday($t) && $active($t),
         'upcoming' => fn($t) => ($dated($t) && $t['when'] > $today) || (empty($t['when']) && due_of($t) && due_of($t) > $today),
         'next7' => fn($t) => $inToday($t) || ($dated($t) && $t['when'] <= $in7) || (empty($t['when']) && due_of($t) && due_of($t) <= $in7),
         'anytime' => fn($t) => !$inbox($t) && ($t['when'] ?? null) !== 'someday' && !($dated($t) && $t['when'] > $today) && empty($t['waitingOn']) && $active($t),

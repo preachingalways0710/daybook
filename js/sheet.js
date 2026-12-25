@@ -50,6 +50,7 @@ export function renderSheet() {
   const p = projectOf(t), a = !p && t.areaId ? S.get(t.areaId) : null;
   const chip = (k, html, clear = true) => `<span class="sc"><button type="button" class="sc-main${P === k ? ' on' : ''}" data-act="panel" data-p="${k}">${html}</button>${clear ? `<button type="button" class="sc-x" data-act="clear" data-k="${k}" aria-label="Remove">${I.x}</button>` : ''}</span>`;
   const chips = [];
+  if (S.isNext(t)) chips.push(chip('when', `${I.next}Next`));
   if (t.when) chips.push(chip('when', `${t.when === 'someday' ? I.someday : t.when <= T() ? I.today : I.upcoming}${esc(fmtDate(t.when))}${t.remindTime && isDated(t) ? ` ${I.bell}${esc(fmtTime(t.remindTime))}` : ''}`));
   if (t.repeat) chips.push(chip('repeat', `${I.repeat}${esc(repeatText(t.repeat))}`));
   if (t.deadline) chips.push(chip('deadline', `${I.flag}Deadline: ${esc(fmtDate(t.deadline))}`));
@@ -70,6 +71,7 @@ export function renderSheet() {
       <button type="button" data-act="when" data-v="today">${I.today}Today</button>
       <button type="button" data-act="when" data-v="evening">${I.moon}This Evening</button>
       <button type="button" data-act="when" data-v="tomorrow">Tomorrow</button>
+      <button type="button" data-act="when" data-v="next">${I.next}Next</button>
       <button type="button" data-act="when" data-v="someday">${I.someday}Someday</button>
       <input type="date" data-f="when" value="${isDated(t) ? t.when : ''}" aria-label="Pick a date">
     </div>
@@ -259,7 +261,7 @@ registerActions('click', {
   'when': (el, ev) => {
     const tid = state.openTask;
     const v = el.dataset.v;
-    S.update(tid, { when: v === 'today' || v === 'evening' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null, evening: v === 'evening' });
+    S.update(tid, v === 'next' ? S.toNext() : { when: v === 'today' || v === 'evening' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : v || null, evening: v === 'evening' });
     state.panel = null; renderSheet();
   },
   's-tag': (el, ev) => {

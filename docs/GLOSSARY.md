@@ -15,6 +15,8 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Deadline** | The day a to-do is due (`deadline`). |
 | **Step due** | A checklist step's own due date (`checklist[].due`). The earliest open one counts like a deadline for Today/Upcoming (`S.dueOf`). |
 | **This Evening** | A Today to-do marked `evening`. |
+| **Next** | The list of to-dos that need doing, just not today. No date; project, tags and deadline stay (`nextAt`, `S.isNext`, `js/next.js`). A deadline still brings it to Today. After 30 days the list asks if you still want it; it never moves or removes anything by itself. |
+| **Leftover** | A to-do planned for an earlier day and still open. Today asks about it in the “Left from before” card. |
 | **Inbox / Today / Upcoming / Anytime / Someday / Logbook** | Things-style smart lists computed from records, not stored. |
 | **Locked note** | A note whose title, text and files are sealed with the person's notes password (`js/lock.js`, `js/lockbox.js`). Its record only says "Locked note". "Open" means readable on this device for now; "closed" means the password is needed. |
 | **Lock** | A `lock` record: the key for locked notes, wrapped with the password. New notes use the newest one. Never delete one. |

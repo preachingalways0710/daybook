@@ -5,7 +5,7 @@
 
 **Sign-in:** OAuth 2.1 (`api/oauth.php`): dynamic client registration, authorization code with PKCE S256, refresh tokens. The sign-in page asks for the Daybook email and password. The access token is a normal Daybook session labelled "<client> (connector)", so it shows in Settings › Connect an assistant and can be disconnected there. Personal tokens ("New token") work as `Authorization: Bearer <token>` for anything that cannot do OAuth.
 
-**Tools:** `list_tasks` (inbox, today, upcoming, next7, anytime, someday, waiting, logbook, all; filter by project, area, tag, words), `get_task`, `add_task`, `update_task` (rename, reschedule, move, tags, checklist, waiting on, status), `complete_task`, `list_projects`, `add_project`, `list_notes`, `get_note`, `add_note`, `update_note`. No delete tool on purpose.
+**Tools:** `list_tasks` (inbox, today, next, upcoming, next7, anytime, someday, waiting, logbook, all; filter by project, area, tag, words), `get_task`, `add_task`, `update_task` (rename, reschedule, move, tags, checklist, waiting on, status), `complete_task`, `list_projects`, `add_project`, `list_notes`, `get_note`, `add_note`, `update_note`. No delete tool on purpose.
 
 Changes are written with `push_records()` and per-field clocks (device id `server-assistant`), so they merge like edits from another device and appear in the app at its next sync. In shared projects they add an Activity line ending "(via assistant)". "Today" uses `America/Porto_Velho` unless `config.php` sets `timezone`.
 

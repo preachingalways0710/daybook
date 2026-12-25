@@ -118,6 +118,7 @@ const ART = {
   inbox: art('<path d="M24 50l10-26h52l10 26v20a4 4 0 0 1-4 4H28a4 4 0 0 1-4-4z" class="fill"/><path d="M24 50h22l4 8h20l4-8h22"/><path d="M50 36l7 7 13-14"/>'),
   upcoming: art('<rect x="26" y="22" width="68" height="54" rx="8" class="fill"/><path d="M26 38h68M44 14v14M76 14v14"/><path d="M42 52h8M56 52h8M70 52h8M42 63h8M56 63h8" opacity=".6"/>'),
   anytime: art('<path d="M60 76c-20-8-30-24-26-48 22 2 36 14 26 48z" class="fill"/><path d="M60 76c4-22 14-36 30-42-2 22-12 36-30 42z"/><path d="M60 76V44"/>'),
+  next: art('<circle cx="60" cy="46" r="28" class="fill"/><path d="M46 46h28M63 35l11 11-11 11"/>'),
   someday: art('<path d="M36 64a14 14 0 0 1 2-28 18 18 0 0 1 34-4 15 15 0 0 1 12 32z" class="fill"/><path d="M46 74h28" opacity=".55"/>'),
   waiting: art('<path d="M42 16h36M42 76h36M46 16c0 18 28 18 28 30S46 58 46 76M74 16c0 18-28 18-28 30s28 12 28 30" class="fill"/><path d="M52 70h16" opacity=".6"/>'),
   mine: art('<circle cx="60" cy="34" r="13" class="fill"/><path d="M34 76c2-14 12-22 26-22s24 8 26 22"/>'),
@@ -126,10 +127,11 @@ const ART = {
   area: art('<path d="M22 70l22-30 14 18 12-12 28 24z" class="fill"/><circle cx="82" cy="28" r="7"/>'),
 };
 const LINES = {
-  today: ['All clear for today', 'Enjoy the quiet, or pull something in from Anytime.'],
+  today: ['All clear for today', 'Enjoy the quiet, or pull something in from Next.'],
   inbox: ['Inbox zero', 'Everything has a home.'],
   upcoming: ['Nothing scheduled', 'Give a to-do a date and it shows up here.'],
   anytime: ['Nothing waiting for you', 'To-dos without a date land here.'],
+  next: ['Nothing in Next', 'To-dos that need doing, just not today, wait here without a date.'],
   someday: ['No parked ideas', 'Ideas park here so they stop nagging you.'],
   waiting: ['Nothing given to others', 'Give someone a to-do and it shows up here under their name.'],
   mine: ['Nothing assigned to you', 'When someone gives you a to-do in a shared project, it shows up here.'],
