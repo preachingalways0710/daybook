@@ -223,6 +223,9 @@ export function insertImages(root, srcs, esc) {
   placeCaret(cur.nextElementSibling);
 }
 
+// Put the caret at the end of `block`, so photos and files dropped there are added right after it.
+export function caretTo(root, block) { root.focus({ preventScroll: true }); placeCaret(block, true); }
+
 // ---------- typing behaviour ----------
 const SHORTCUTS = [[/^[-*•]\s$/, 'ul'], [/^1[.)]\s$/, 'ol'], [/^(\[\s?\]|-\s\[\s?\])\s$/, 'task'], [/^#\s$/, 'h1'], [/^##\s$/, 'h2'], [/^###\s$/, 'h3'], [/^>\s$/, 'q']];
 
@@ -393,10 +396,6 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     if (blk && !blk.textContent.trim() && blk !== root.firstElementChild) blk.remove();
     placeCaret(kids[kids.length - 1], true);
     changed();
-  });
-  root.addEventListener('drop', e => {
-    const files = [...(e.dataTransfer?.files || [])].filter(takes);
-    if (files.length) { e.preventDefault(); onImages(files); }
   });
   root.addEventListener('blur', () => { slash.close(); changed(true); });
   return { flush: () => changed(true) };

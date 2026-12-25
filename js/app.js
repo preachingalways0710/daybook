@@ -27,10 +27,11 @@ import { runAction } from './actions.js';
 import * as VO from './viewopts.js';
 import * as Tab from './tablet.js';
 import * as Nx from './next.js';
+import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.69.0';
+export const APP_VERSION = '1.70.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2651,6 +2652,16 @@ Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organiz
 A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 A.initHoldToRamble();
 Jr.initJournal({ prayerOn: () => feat('prayer'), toPrayer: t => Pr.addToInbox(t), esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
+initFileDrop({ toast, zones: [
+  { sel: '#sheet[open]', label: 'Drop to attach to this to-do', drop: files => {
+    const a = document.activeElement;   // save what was being typed: the card is redrawn
+    if (a?.dataset.f && a.closest('#sheet')) a.dispatchEvent(new Event('change', { bubbles: true }));
+    if (state.openTask) addAttachments(state.openTask, files);
+  } },
+  { sel: '.n-col-ed:has([data-note-ed])', label: 'Drop to add to this note', blocks: el => [...$('[data-note-ed]', el).children],
+    drop: (files, el, block) => { const root = $('[data-note-ed]', el); E.caretTo(root, block); addPhotos(root, files); } },
+  { sel: '.jr-edit:has([data-entry-photo])', label: 'Drop photos to add to this entry', drop: files => Jr.dropPhotos(files) },
+] });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
 // Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
 // A reload in the same session keeps the current view.

@@ -474,6 +474,12 @@ async function makeTodos(id) {
   if (n) { S.update(id, { madeTodos: [...made].slice(-200) }); C.toast(`Added ${n} to-do${n === 1 ? '' : 's'}`); }
 }
 
+// Files dropped on the open entry (js/filedrop.js).
+export function dropPhotos(files) {
+  const photos = files.filter(f => f.type.startsWith('image/'));
+  if (photos.length < files.length) C.toast('The journal only takes photos');
+  if (edId && photos.length) addPhotos(edId, photos);
+}
 async function addPhotos(id, files) {
   for (const f of files) {
     let blob = f, mime = f.type || 'image/jpeg', name = f.name || 'photo.jpg';
