@@ -89,7 +89,7 @@ const indOf = el => +(el.dataset.ind || 0);
 export function serialize(root) {
   const kids = [...root.children];
   const first = kids[0];
-  const hasTitle = first && !first.matches('.b-img, .b-table');
+  const hasTitle = !root.hasAttribute('data-body-only') && first && !first.matches('.b-img, .b-table');
   const title = hasTitle ? first.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : '';
   const lines = [];
   for (const el of kids.slice(hasTitle ? 1 : 0)) {
@@ -151,8 +151,7 @@ function newBlock(type, ind) {
   d.innerHTML = '<br>'; return d;
 }
 
-// Keep the page well-formed after the browser edits it: every child is a block,
-// and the first block is the title.
+// Keep every child a block, with a title first in editors that have one.
 export function normalize(root) {
   for (const c of [...root.childNodes]) {
     if (c.nodeType === 3) { if (!c.nodeValue.trim()) { c.remove(); continue; } const d = newBlock('p'); d.textContent = c.nodeValue; c.replaceWith(d); }
@@ -160,6 +159,11 @@ export function normalize(root) {
       if (c.tagName === 'BR') { c.remove(); continue; }
       c.classList.add('b'); if (!/\bb-\w/.test(c.className)) c.classList.add('b-p');
     }
+  }
+  if (root.hasAttribute('data-body-only')) {
+    for (const el of root.querySelectorAll(':scope > .b-title')) setType(el, 'h1');
+    if (!root.firstElementChild || root.lastElementChild.matches('.b-img, .b-table')) root.append(newBlock('p'));
+    return;
   }
   if (!root.firstElementChild) root.append(newBlock('title'));
   const first = root.firstElementChild;
@@ -176,7 +180,7 @@ export function format(root, cmd) {
   if (['bold', 'italic', 'strikeThrough'].includes(cmd)) { document.execCommand(cmd); return; }
   if (cmd === 'table') return insertTable(root);
   const blocks = selectedBlocks(root).filter(el => !el.matches('.b-title, .b-img, .b-table'));
-  if (!blocks.length) {
+  if (!blocks.length && !root.hasAttribute('data-body-only')) {
     // On the title line: start the body with this style instead.
     const t = root.firstElementChild, nb = newBlock(cmd === 'title' ? 'h1' : cmd);
     t.after(nb); placeCaret(nb); return;
@@ -277,7 +281,7 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
   const slash = slashMenu(root, (k, b) => {
     if (k === 'photo') { document.querySelector('[data-note-photo]')?.click(); }
     else if (k === 'table') insertTable(root);
-    else if (k === 'title') { if (b === root.firstElementChild) placeCaret(b); else setType(b, 'h1'); }
+    else if (k === 'title') { if (b.matches('.b-title')) placeCaret(b); else setType(b, 'h1'); }
     else setType(b, k);
     changed();
   });
@@ -393,7 +397,7 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     const tmp = document.createElement('div'); tmp.innerHTML = bodyHTML(text.replace(/\r/g, ''), ctx);
     const kids = [...tmp.children];
     if (tail) { tail.before(...kids); if (!tail.textContent.trim()) tail.remove(); } else root.append(...kids);
-    if (blk && !blk.textContent.trim() && blk !== root.firstElementChild) blk.remove();
+    if (blk && !blk.textContent.trim() && !blk.matches('.b-title')) blk.remove();
     placeCaret(kids[kids.length - 1], true);
     changed();
   });
