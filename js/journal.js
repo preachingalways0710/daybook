@@ -46,11 +46,10 @@ export const entries = () => S.list('entry', e => !e.template).sort((a, b) => ke
 const photosOf = id => S.list('attachment', a => a.entryId === id && a.mime.startsWith('image/'));
 const IMG_MD = /!\[[^\]]*\]\([^)]*\)/g;
 const plain = s => s.replace(IMG_MD, '').replace(/^\s*\|?\s*:?-{2,}.*$/gm, '').replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?|^\s*\d+[.)]\s+/gm, '').replace(/[*_`~|]/g, '');
-export function entryTitle(e) { return e.title.trim() || plain(e.body).trim().split('\n')[0].slice(0, 90) || ''; }
+function entryTitle(e) { return longDate(e.date); }
 function snippet(e) {
-  const lines = plain(e.body).split('\n').map(l => l.trim()).filter(Boolean);
-  if (!e.title.trim()) lines.shift();
-  return lines.join(' ').slice(0, 220);
+  const body = e.body.split('\n').filter(line => !/^#{1,6}\s/.test(line)).join('\n');
+  return plain(body).split('\n').map(line => line.trim()).filter(Boolean).join(' ').slice(0, 220);
 }
 const wordsOf = e => (e.title + ' ' + plain(e.body)).split(/\s+/).filter(w => /\w/.test(w)).length;
 const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -86,7 +85,10 @@ export function sidebar({ route, navItem, brand, switcher }) {
 // ---------- pages ----------
 // Mac: Day One's columns (the chosen tab on the left, the entry on the right). iPhone: one at a time.
 export function view(r) {
-  if (r.name === 'journal' && r.id === 'template') { const t = template() || S.create('entry', { template: true, title: '', body: STARTER, date: S.today() }); setTimeout(() => location.replace('#/entry/' + t.id)); return '<div class="view jr"></div>'; }
+  if (r.name === 'journal' && r.id === 'template') {
+    const t = template() || S.create('entry', { template: true, title: '', body: STARTER, date: S.today() });
+    return wide() ? `<div class="jr jr-split jr-tpl-only">${editorView(t.id)}</div>` : `<div class="jr jr-phone">${editorView(t.id)}</div>`;
+  }
   if (r.name === 'journal' && r.id !== 'calendar') ui.calScrolled = false;
   if (r.name === 'journal') ui.tab = ['info', 'list', 'calendar', 'media', 'map', 'onthisday', 'starred'].includes(r.id) ? r.id : 'list';
   if (r.name === 'entry') { const e = S.get(r.id); if (e && !e.template) ui.sel = r.id; }
@@ -217,6 +219,11 @@ function otdView() {
 }
 
 // ---------- one entry ----------
+function entryHTML(e) {
+  const ctx = { esc: C.esc, linkify: C.linkify };
+  return e.template ? E.editorHTML(e, ctx) : E.bodyHTML(e.body, ctx);
+}
+
 function editorView(id) {
   const e = S.get(id);
   if (!e || e.type !== 'entry') return `<div class="jr-none"><p class="muted">This entry no longer exists.</p><a href="#/journal">Back to Journal</a></div>`;
@@ -231,7 +238,6 @@ function editorView(id) {
   return `<div class="jr-edit">
     <div class="jr-edbar">
       <a class="jr-back" href="#/journal/${ui.tab}">${C.I.back}<span>Journal</span></a>
-      <label class="jr-edbar-date" title="Change the date">${C.esc(longDate(e.date))}<input type="date" data-entry-date value="${e.date}" aria-label="Date"></label>
       <span class="flex"></span>
       <button type="button" class="ntb jr-todo-btn" data-jact="todos" aria-label="Make to-dos from this entry" title="Make to-dos from the lists in this entry">${J.todo}<span>To-dos</span></button>
       <button type="button" class="ntb jr-star-btn${e.starred ? ' on' : ''}" data-jact="star" aria-label="${e.starred ? 'Remove star' : 'Star this entry'}" title="${e.starred ? 'Starred' : 'Star'}">${J.star(e.starred)}</button>
@@ -241,7 +247,9 @@ function editorView(id) {
       <button type="button" class="ntb jr-plus" data-jact="new" aria-label="New entry" title="New entry (N)">${C.I.plus}</button>
     </div>
     <div class="jr-page">
-      <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Journal entry">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div>
+      <h1 class="jr-entry-date"><time datetime="${C.esc(e.date)}">${C.esc(entryTitle(e))}</time></h1>
+      ${e.title.trim() && e.title.trim() !== entryTitle(e) ? `<p class="jr-entry-preface">${C.esc(e.title)}</p>` : ''}
+      <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" data-body-only role="textbox" aria-multiline="true" aria-label="Journal entry">${entryHTML(e)}</div>
       ${ph.length ? `<div class="jr-photos n${Math.min(ph.length, 3)}">${ph.map(p => `<div class="jr-ph"><button type="button" data-jact="photo-open" data-id="${p.id}" aria-label="Open photo"><img data-jimg="${p.id}" alt=""></button><button type="button" class="img-x" data-jact="photo-del" data-id="${p.id}" aria-label="Remove photo">×</button></div>`).join('')}</div>` : ''}
       ${e.lat != null ? mapHTML(e) : ''}
       <div class="jr-meta-card">
@@ -315,6 +323,7 @@ export function mount() {
     ctx: { esc: C.esc, linkify: C.linkify },
     onChange: ({ title, body }) => {
       const e = S.get(id); if (!e) return;
+      if (!e.template) title = e.title;
       seen = title + '\u0000' + body;
       if (e.title !== title || e.body !== body) S.update(id, { title, body });
       const w = $('.jr-words'); if (w) w.textContent = wordsOf(S.get(id)) + ' words';
@@ -327,7 +336,12 @@ export function mount() {
   if (focusNew === id) {
     focusNew = null;
     root.focus();
-    const t = root.firstElementChild; if (t) { const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+    const first = root.firstElementChild;
+    const target = first?.matches('.b-h1, .b-h2, .b-h3') ? first.nextElementSibling || first : first;
+    if (target) {
+      const range = document.createRange(); range.selectNodeContents(target); range.collapse(false);
+      const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    }
   }
 }
 
@@ -511,6 +525,8 @@ function hydrate() {
 }
 
 // Leaving an entry: save it, and throw it away if nothing was written (like Notes).
+export function leaveEditor() { if (edId) leave(true); }
+
 function leave(force) {
   const id = edId;
   if (id && !force && document.querySelector(`[data-entry-ed="${id}"]`)) return;   // still on screen (Mac columns)
@@ -656,13 +672,13 @@ export function initJournal(ctx) {
     const e = S.get(edId), root = document.querySelector(`[data-entry-ed="${edId}"]`);
     if (!e || !root || e.title + '\u0000' + e.body === seen) return;
     seen = e.title + '\u0000' + e.body;
-    if (root.contains(document.activeElement)) { root.innerHTML = E.editorHTML(e, { esc: C.esc, linkify: C.linkify }); E.normalize(root); }
+    if (root.contains(document.activeElement)) { root.innerHTML = entryHTML(e); E.normalize(root); }
   });
   // N writes a new entry while you are in the Journal.
   window.addEventListener('keydown', ev => {
     if (!C.isJournal() || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (ev.target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
     if (ev.key === 'n' || ev.key === 'N') { ev.preventDefault(); ev.stopImmediatePropagation(); newEntry(); }
-    else if (ev.key === 'Escape' && location.hash.startsWith('#/entry/')) { ev.preventDefault(); C.go('#/journal/' + ui.tab); }
+    else if (ev.key === 'Escape' && (location.hash.startsWith('#/entry/') || location.hash === '#/journal/template')) { ev.preventDefault(); C.go('#/journal/' + ui.tab); }
   }, true);
 }

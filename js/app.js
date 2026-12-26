@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.70.0';
+export const APP_VERSION = '1.70.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -844,6 +844,7 @@ function renderMain() {
 function renderMainNow() {
   const r = state.route;
   const main = $('#main');
+  if (!Jr.ROUTES.includes(r.name)) Jr.leaveEditor();
   // Notes and Journal scroll inside their own columns; every other screen scrolls the pane itself.
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
@@ -1127,6 +1128,11 @@ function switchMode(mode) {
   state.mode = mode;
   if (mode !== 'timer' && mode !== 'calendar' && mode !== 'journal' && matchMedia(PHONE_MQ).matches && state.route.name === 'home') { render(); return; }
   if (mode === 'journal') { Jr.openToday(); return; }   // the Journal opens on today's entry (daily template)
+  if (mode === 'tasks' && Jr.ROUTES.includes(state.route.name)) {
+    history.pushState(null, '', state.lastTasks || '#/today');
+    onRouteChange();
+    return;
+  }
   go(mode === 'timer' ? '#/timer' : mode === 'calendar' ? '#/calendar' : mode === 'notes' ? state.lastNotes : state.lastTasks);
 }
 
@@ -2589,7 +2595,21 @@ $('#sheet').addEventListener('close', () => {
 // click on the dimmed backdrop closes the sheet
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
-window.addEventListener('hashchange', () => { if (quickEntryFromHash()) return; takeOpenHash(); state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false; renderSelbar(); state.tags.clear(); state.showDone = false; state.noteSel = null; if (noteEd) noteEd.flush(); const was = state.openNoteId; if (was && parseRoute().id !== was) dropIfEmpty(was); if (!NOTE_ROUTES.includes(parseRoute().name)) $('#app').classList.remove('n-focus'); render(); window.scrollTo(0, 0); $('#main').scrollTop = 0; openFromHash(); });
+function onRouteChange() {
+  if (quickEntryFromHash()) return;
+  takeOpenHash();
+  state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false;
+  renderSelbar();
+  state.tags.clear(); state.showDone = false; state.noteSel = null;
+  if (noteEd) noteEd.flush();
+  const route = parseRoute(), was = state.openNoteId;
+  if (was && route.id !== was) dropIfEmpty(was);
+  if (!NOTE_ROUTES.includes(route.name)) $('#app').classList.remove('n-focus');
+  render();
+  window.scrollTo(0, 0); $('#main').scrollTop = 0;
+  openFromHash();
+}
+window.addEventListener('hashchange', onRouteChange);
 // Switching between phone and wide layouts: save the open note first and keep the editor focused.
 matchMedia(PHONE_MQ).addEventListener('change', () => {
   const typing = document.activeElement?.closest?.('[data-note-ed]');
