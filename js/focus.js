@@ -34,6 +34,9 @@ export function initFocus(d) {
   };
   document.addEventListener('click', click);
   Fl.initFloater({ html: floatHtml, click, tick, closed: paint, update: doc => refresh(doc) });
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && st?.focusMode) { st.focusMode = false; save(); }
+  });
   // The same timer in another window: follow what was done there, so nothing is counted twice.
   addEventListener('storage', e => { if (e.key === KEY) { try { st = JSON.parse(e.newValue || 'null'); } catch { st = null; } paint(); } });
   setInterval(tick, 1000);
@@ -78,8 +81,23 @@ export function startElapsed(taskId) {
   save();
   deps.go('#/timer');
 }
+export function focusTask(taskId) {
+  if (!taskId || S.get(taskId)?.status !== 'open') return;
+  const app = document.getElementById('app');
+  try { app?.requestFullscreen?.().catch(() => {}); } catch {}
+  if (st?.elapsed && st.taskId === taskId) {
+    if (st.left != null) resume();
+    st.focusMode = true;
+    save();
+    deps.go('#/timer');
+  } else startElapsed(taskId);
+}
 function toggleFocusMode() {
   if (!st?.taskId) return;
+  if (!st.focusMode) {
+    const app = document.getElementById('app');
+    try { app?.requestFullscreen?.().catch(() => {}); } catch {}
+  } else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   st.focusMode = !st.focusMode;
   save();
 }
@@ -161,7 +179,7 @@ export function tabLabel() {
 }
 
 // The Timer screen (#/timer).
-export function view(back = '') { return `<div class="view timer-view">${back}<div id="focus-view">${inner()}</div></div>`; }
+export function view(back = '') { return `<div class="view timer-view">${st?.focusMode ? '' : back}<div id="focus-view">${inner()}</div></div>`; }
 function paint() { const v = document.getElementById('focus-view'); if (v) v.innerHTML = inner(); Fl.paint(); render(); }
 const P = { pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',

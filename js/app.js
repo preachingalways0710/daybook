@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.71.1';
+export const APP_VERSION = '1.71.2';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -822,7 +822,7 @@ function taskRow(t, ctx) {
     <button class="t-body" data-act="open">
       <span class="t-title">${esc(t.title) || '<span class="muted">New To-Do</span>'}</span>
       ${meta.length ? `<span class="t-meta">${meta.join('')}</span>` : ''}
-    </button>${today ? `${tTime ? `<span class="t-time">${esc(fmtTime(tTime))}</span>` : ''}${feat('timer') ? `<button class="t-play${F.running()?.taskId === t.id ? ' on' : ''}" data-act="t-play" aria-label="Start focus on ${esc(t.title || 'this to-do')}" title="Start focus (F)">${I.play}</button>` : ''}` : ''}
+    </button>${!done ? `<button class="t-focus${F.running()?.taskId === t.id && F.running()?.focusMode ? ' on' : ''}" data-act="t-focus-mode" aria-label="Focus on ${esc(t.title || 'this to-do')}" title="Focus on this task">⛶</button>` : ''}${today ? `${tTime ? `<span class="t-time">${esc(fmtTime(tTime))}</span>` : ''}${feat('timer') ? `<button class="t-play${F.running()?.taskId === t.id ? ' on' : ''}" data-act="t-play" aria-label="Start focus on ${esc(t.title || 'this to-do')}" title="Start focus (F)">${I.play}</button>` : ''}` : ''}
   </div>`;
 }
 
@@ -1780,6 +1780,7 @@ document.addEventListener('click', async e => {
     }
     // sheet
     case 't-play': { const id = el.closest('.task')?.dataset.id; if (F.running()?.taskId === id) { F.stop(); toast('Focus stopped'); } else { F.start(id); toast('Focus started. It counts down in the Timer tab.'); } renderMain(); break; }
+    case 't-focus-mode': { const id = el.closest('.task')?.dataset.id; F.focusTask(id); break; }
     case 'att-add': $('#att-input').click(); break;
     case 'att-open': openAttachment(el.dataset.id); break;
     case 'undo': undoFn && undoFn(); undoFn = null; $('#toast').classList.remove('show'); break;
