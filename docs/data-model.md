@@ -49,7 +49,7 @@ Private to its owner (no project scope on the server). Photos are `attachment` r
 ## Time (`time`)
 `taskId, projectId, date 'YYYY-MM-DD', min, startedAt (ms, null when added by hand), by (email)`
 
-One session per finished or stopped focus. Shared with the project. `projectId` follows the to-do when it moves; a deleted to-do leaves its time with the project. Before v1.67 minutes were kept on the to-do (`focusMin`, `focusDays`); those are only read now and still count in every total. The running timer itself is per device (localStorage `daybook-focus`).
+One session per finished or stopped focus. Shared with the project. `projectId` follows the to-do when it moves; a deleted to-do leaves its time with the project. Before v1.67 minutes were kept on the to-do (`focusMin`, `focusDays`); those are only read now and still count in every total. The running timer itself is per device (localStorage `daybook-focus`). A task stopwatch uses the timer's `open` count-up state with `elapsed: true`; it is independent of Pomodoro preferences and saves to the same `time` records when stopped or replaced.
 
 ## Area / Heading / Tag
 `title` (+ `projectId` for headings)

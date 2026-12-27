@@ -206,6 +206,7 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; border: 1px soli
 .sh { gap: 10px; }
 .sh-top .cb { margin: 0; }
 .sh-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-track { margin: -3px 0 2px 40px; }
 .sc { display: inline-flex; align-items: center; border-radius: 8px; background: var(--side); }
 .sc-main { display: inline-flex; align-items: center; gap: 6px; padding: 5px 4px 5px 10px; min-height: 32px; font-size: var(--fs-base); font-weight: 500; }
 .sc-main svg { width: 15px; height: 15px; }

@@ -177,6 +177,7 @@ export function renderSheet() {
       <button class="cb${t.status !== 'open' ? ' on' : ''}" type="button" data-act="s-toggle" aria-label="Complete">${I.check}</button>
       <textarea class="sh-title" data-f="title" rows="1" placeholder="New To-Do" aria-label="Title" autocomplete="off" enterkeyhint="done">${esc(t.title)}</textarea>
     </div>
+    ${t.status === 'open' ? `<div class="sh-chips sh-track"><button type="button" class="sc-main" data-act="${F.taskElapsed(t.id) != null ? 's-track-stop' : 's-track'}">${I.timer}<span>${F.taskElapsed(t.id) != null ? `<span data-live-task="${t.id}">${Tm.clock(Tm.taskMin(t) * 60000 + F.taskElapsed(t.id))}</span> · stop task timer` : Tm.taskMin(t) ? `${Tm.fmtMin(Tm.taskMin(t))} spent · track more` : 'Track time'}</span></button></div>` : ''}
     ${notesBlock('notes', t.notes)}
     ${contactActions(t.notes)}
     ${showCl ? `<div class="cl">
@@ -299,6 +300,8 @@ registerActions('click', {
   },
   's-cancel': (el, ev) => { const tid = state.openTask; S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); },
   's-focus': (el, ev) => { const tid = state.openTask; F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); },
+  's-track': () => { const tid = state.openTask; F.startElapsed(tid); $('#sheet').close(); },
+  's-track-stop': () => { F.stop(); renderSheet(); },
   's-time': async () => { await Tm.addTime({ taskId: state.openTask }); if (state.openTask) renderSheet(); },
   'assign': (el, ev) => { const tid = state.openTask; S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); },
   's-delete': (el, ev) => { const tid = state.openTask; $('#sheet').close(); deleteTask(tid); },

@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.70.1';
+export const APP_VERSION = '1.71.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -806,7 +806,7 @@ function taskRow(t, ctx) {
   if (t.checklist.length) meta.push(`<span class="m-icon">${I.list}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`);
   if (t.notes) meta.push(`<span class="m-icon" aria-label="Has notes">${I.note}</span>`);
   if (attCount(t.id)) meta.push(`<span class="m-icon" aria-label="Has attachments">${I.clip}</span>`);
-  { const fm = (t.focusMin || 0) + (Tm.taskTimes().get(t.id) || 0); if (fm) meta.push(`<span class="m-icon" title="Focus time">${I.timer}${Tm.fmtMin(fm)}</span>`); }
+  { const fm = (t.focusMin || 0) + (Tm.taskTimes().get(t.id) || 0), live = F.taskElapsed(t.id); if (live != null) meta.push(`<span class="m-icon task-live-time" title="Time spent on this task">${I.timer}<span data-live-task="${t.id}">${Tm.clock(fm * 60000 + live)}</span></span>`); else if (fm) meta.push(`<span class="m-icon" title="Time spent on this task">${I.timer}${Tm.fmtMin(fm)}</span>`); }
   const today = ctx === 'today' && !done, tTime = today ? (feat('timeblock') && t.blockAt) || t.remindTime || null : null;
   if (t.blockAt && feat('timeblock') && !done && isDated(t) && !today) meta.push(`<span class="m-icon m-block" title="Time block">${I.timer}${esc(fmtTime(t.blockAt))}</span>`);
   if (t.estimate && feat('estimates') && !done) meta.push(`<span class="m-icon" title="Time estimate">${I.hourglass}${fmtMins(t.estimate)}</span>`);
