@@ -40,6 +40,8 @@ export function initFocus(d) {
 }
 
 export const running = () => st;
+// A task stopwatch always counts up, regardless of the Pomodoro preferences or Time add-on.
+export function taskElapsed(taskId) { return st?.elapsed && st.taskId === taskId && st.phase === 'focus' ? worked() : null; }
 const left = () => !st ? 0 : st.left != null ? st.left : Math.max(0, st.endsAt - Date.now());
 const tracking = () => deps.feat('time');
 const lenOf = () => st.len || prefs.focus * 60000;
@@ -67,6 +69,14 @@ export function start(taskId, projectId = null) {
   save();
   if (!st.open && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
 }
+export function startElapsed(taskId) {
+  if (!taskId || S.get(taskId)?.status !== 'open') return;
+  if (st && st.phase === 'focus') logFocus();
+  const now = Date.now();
+  st = { taskId, projectId: null, phase: 'focus', left: null, startedAt: now, count: st?.count || 0, id: S.uuid(), open: true, since: now, worked: 0, elapsed: true };
+  save();
+  deps.go('#/timer');
+}
 function pause() {
   if (!st || st.left != null) return;
   if (st.open) { st.worked = worked(); st.left = 0; } else st.left = left();
@@ -79,9 +89,10 @@ function resume() {
 }
 export function stop() {
   if (!st) return;
+  const elapsed = !!st.elapsed;
   const p = targetProject(), rec = st.phase === 'focus' ? logFocus() : null;
   st = null; save(); document.title = 'Daybook';
-  if (!rec || !tracking()) return;
+  if (!rec || (!tracking() && !elapsed)) return;
   // A very long session is usually a forgotten timer: offer to fix it right away.
   const text = `Added ${Tm.fmtMin(rec.min)}${p ? ` · ${Tm.fmtMin(Tm.projectMin(p.id))} on ${p.title || 'New Project'}` : ''}`;
   if (rec.min >= 240) deps.toast(`${text}. Forgot to stop?`, () => Tm.editTime(rec.id), 'Fix time'); else deps.toast(text);
@@ -91,7 +102,7 @@ function skip() { if (st && st.phase === 'break') { st.phase = 'done'; st.left =
 // Save the time actually focused (half a minute or more) as a session.
 function logFocus() {
   const min = Math.round(worked() / 60000);
-  if (min < 1 || (!st.taskId && !st.projectId)) return null;
+  if (min < 1 || (!st.taskId && !st.projectId) || (!tracking() && !st.elapsed)) return null;
   return Tm.log({ id: st.id, taskId: st.taskId, projectId: st.projectId, min, startedAt: st.startedAt });
 }
 
@@ -122,11 +133,15 @@ function render() {
   if (tab) tab.innerHTML = tabLabel();
   refresh(document);
   Fl.update();
-  if (running) document.title = `${face()} ${st.phase === 'focus' ? 'Focus' : 'Break'} · Daybook`;
+  if (running) document.title = st.elapsed ? `${face()} ${st.taskId && S.get(st.taskId)?.title || 'Task'} · Daybook` : `${face()} ${st.phase === 'focus' ? 'Focus' : 'Break'} · Daybook`;
   else if (document.title.endsWith('· Daybook')) document.title = 'Daybook';
 }
 // The clock and the live totals, in Daybook and in the floating window.
 function refresh(doc) {
+  for (const el of doc.querySelectorAll('[data-live-task]')) {
+    const task = S.get(el.dataset.liveTask), ms = task && taskElapsed(task.id);
+    if (task) el.textContent = Tm.clock(Tm.taskMin(task) * 60000 + (ms || 0));
+  }
   if (!st) return;
   const t = doc.getElementById('fv-time');
   if (t && st.phase !== 'done') t.textContent = face();
@@ -144,19 +159,19 @@ function paint() { const v = document.getElementById('focus-view'); if (v) v.inn
 const P = { pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 5l12 7-12 7z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' };
-const phaseLabel = () => { const p = st.left != null && st.phase !== 'done'; return st.phase === 'focus' ? (p ? 'Focus paused' : 'Focus') : st.phase === 'break' ? (p ? 'Break paused' : 'Break') : 'Break over'; };
+const phaseLabel = () => { const p = st.left != null && st.phase !== 'done'; return st.elapsed ? (p ? 'Task time paused' : 'Task time') : st.phase === 'focus' ? (p ? 'Focus paused' : 'Focus') : st.phase === 'break' ? (p ? 'Break paused' : 'Break') : 'Break over'; };
 const round = (b, act, label, icon) => `<button class="fv-btn${b ? ' main' : ''}" data-f-act="${act}" aria-label="${label}" title="${label}">${icon}</button>`;
 const floatBtn = () => Fl.canFloat() ? `<button class="btn-small fv-float" data-f-act="float">${POP}${Fl.floating() ? 'Close floating timer' : 'Float over other apps'}</button>` : '';
 const POP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M10 19H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></svg>';
 // The floating window (js/floater.js): the clock, what it is for, the total, and the buttons.
 function floatHtml() {
   const esc = deps.esc, t = st?.taskId && S.get(st.taskId), p = st ? targetProject() : tracking() ? S.get(lastProject()) : null;
-  const name = p ? p.title || 'New Project' : t ? t.title || 'New To-Do' : '';
+  const name = st?.elapsed && t ? t.title || 'New To-Do' : p ? p.title || 'New Project' : t ? t.title || 'New To-Do' : '';
   const idle = !st || st.phase === 'done';
   return `<div class="fv-phase ${st?.phase || ''}">${st ? phaseLabel() : 'Ready to focus'}</div>
     <div class="float-row"><div class="fv-time" id="fv-time">${idle ? (tracking() && prefs.open ? '0:00:00' : fmt(prefs.focus * 60000)) : face()}</div>
       <div class="fv-ctl">${idle ? round(true, st ? 'next' : 'begin', st ? 'Focus again' : 'Start focus', P.play) : st.left != null ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)}${st ? round(false, 'stop', 'Stop', P.stop) : ''}</div></div>
-    ${name ? `<div class="float-on">${p ? `<i style="background:${esc(p.color || 'var(--ink3)')}"></i>` : ''}<span>${esc(name)}</span>${tracking() && p ? `<b><span data-live-total="${p.id}">${Tm.totalText(p.id)}</span> total</b>` : ''}</div>` : ''}`;
+    ${name ? `<div class="float-on">${p && !st?.elapsed ? `<i style="background:${esc(p.color || 'var(--ink3)')}"></i>` : ''}<span>${esc(name)}</span>${st?.elapsed && t ? `<b><span data-live-task="${t.id}">${Tm.clock(Tm.taskMin(t) * 60000 + worked())}</span></b>` : tracking() && p ? `<b><span data-live-total="${p.id}">${Tm.totalText(p.id)}</span> total</b>` : ''}</div>` : ''}`;
 }
 function inner() {
   const esc = deps.esc;
@@ -178,7 +193,7 @@ function inner() {
   const paused = st.left != null && st.phase !== 'done';
   return `<div class="fv-phase ${st.phase}">${phaseLabel()}</div>
     <div class="fv-time" id="fv-time">${st.phase === 'done' ? fmt(prefs.focus * 60000) : face()}</div>
-    ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${Tm.taskMin(t) ? ` <span class="muted">· ${Tm.fmtMin(Tm.taskMin(t))} so far</span>` : ''}</button>` : ''}
+    ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${st.elapsed ? ` <span class="muted">· <span data-live-task="${t.id}">${Tm.clock(Tm.taskMin(t) * 60000 + worked())}</span> so far</span>` : Tm.taskMin(t) ? ` <span class="muted">· ${Tm.fmtMin(Tm.taskMin(t))} so far</span>` : ''}</button>` : ''}
     ${!tracking() ? '' : p ? `<button class="fv-task tt-proj" data-f-act="project"><i style="background:${esc(p.color || 'var(--ink3)')}"></i>${esc(p.title || 'New Project')}</button>${total(p.id)}` : t ? '' : pickHtml(null)}
     <div class="fv-ctl">${st.phase === 'done' ? `<button class="btn primary fv-go" data-f-act="next">Focus again</button>`
       : (paused ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)) + (st.phase === 'break' ? `<button class="btn" data-f-act="skip">Skip break</button>` : '')}
