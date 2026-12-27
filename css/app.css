@@ -830,6 +830,9 @@ body.picking .fab { display: none; }
 .app.n-focus .sidebar, .app.n-focus .n-col-list { display: none !important; }
 .app.n-focus .notes3 { grid-template-columns: 1fr; }
 .app.n-focus .n-page { padding-top: 48px; }
+.app.task-focus .sidebar { display: none !important; }
+.app.task-focus .main { flex: 1; }
+.fv-focus-toggle { margin-top: 4px; }
 
 /* "/" block menu */
 .sl-menu { position: fixed; z-index: 60; width: 220px; max-height: 320px; overflow-y: auto; padding: 6px; border-radius: 12px; background: var(--card); color: var(--ink); box-shadow: 0 12px 32px rgba(0,0,0,.2), 0 0 0 1px rgba(0,0,0,.06); }
