@@ -29,7 +29,8 @@ export function initFocus(d) {
     if (act === 'begin') { start(null, tracking() ? lastProject() : null); return; }
     if (act === 'len') { setPrefs(b.dataset.min ? { focus: +b.dataset.min, open: false } : { open: true }); paint(); return; }
     ({ pause, resume, stop, skip, next: () => start(st.taskId, st.projectId), project: () => { const p = targetProject(); if (p) d.go('#/project/' + p.id); }, open: () => st && st.taskId && d.openTask(st.taskId),
-      float: () => Fl.floating() ? Fl.close() : Fl.open().then(paint, () => d.toast('The floating timer could not open')) })[act]?.();
+      float: () => Fl.floating() ? Fl.close() : Fl.open().then(paint, () => d.toast('The floating timer could not open')),
+      'focus-mode': toggleFocusMode })[act]?.();
   };
   document.addEventListener('click', click);
   Fl.initFloater({ html: floatHtml, click, tick, closed: paint, update: doc => refresh(doc) });
@@ -73,9 +74,14 @@ export function startElapsed(taskId) {
   if (!taskId || S.get(taskId)?.status !== 'open') return;
   if (st && st.phase === 'focus') logFocus();
   const now = Date.now();
-  st = { taskId, projectId: null, phase: 'focus', left: null, startedAt: now, count: st?.count || 0, id: S.uuid(), open: true, since: now, worked: 0, elapsed: true };
+  st = { taskId, projectId: null, phase: 'focus', left: null, startedAt: now, count: st?.count || 0, id: S.uuid(), open: true, since: now, worked: 0, elapsed: true, focusMode: true };
   save();
   deps.go('#/timer');
+}
+function toggleFocusMode() {
+  if (!st?.taskId) return;
+  st.focusMode = !st.focusMode;
+  save();
 }
 function pause() {
   if (!st || st.left != null) return;
@@ -128,6 +134,7 @@ function fmt(ms) { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}
 const face = () => st.open ? Tm.clock(worked()) : fmt(left());
 // Every second: the countdown in the Timer tab, the big clock and the page title.
 function render() {
+  document.getElementById('app')?.classList.toggle('task-focus', !!(st?.taskId && st.focusMode));
   const running = st && st.phase !== 'done';
   const tab = document.getElementById('timer-tab');
   if (tab) tab.innerHTML = tabLabel();
@@ -194,6 +201,7 @@ function inner() {
   return `<div class="fv-phase ${st.phase}">${phaseLabel()}</div>
     <div class="fv-time" id="fv-time">${st.phase === 'done' ? fmt(prefs.focus * 60000) : face()}</div>
     ${t ? `<button class="fv-task" data-f-act="open">${esc(t.title || 'New To-Do')}${st.elapsed ? ` <span class="muted">· <span data-live-task="${t.id}">${Tm.clock(Tm.taskMin(t) * 60000 + worked())}</span> so far</span>` : Tm.taskMin(t) ? ` <span class="muted">· ${Tm.fmtMin(Tm.taskMin(t))} so far</span>` : ''}</button>` : ''}
+    ${st.taskId ? `<button class="btn-small fv-focus-toggle" data-f-act="focus-mode">${st.focusMode ? 'Exit focus mode' : 'Hide other tasks'}</button>` : ''}
     ${!tracking() ? '' : p ? `<button class="fv-task tt-proj" data-f-act="project"><i style="background:${esc(p.color || 'var(--ink3)')}"></i>${esc(p.title || 'New Project')}</button>${total(p.id)}` : t ? '' : pickHtml(null)}
     <div class="fv-ctl">${st.phase === 'done' ? `<button class="btn primary fv-go" data-f-act="next">Focus again</button>`
       : (paused ? round(true, 'resume', 'Resume', P.play) : round(true, 'pause', 'Pause', P.pause)) + (st.phase === 'break' ? `<button class="btn" data-f-act="skip">Skip break</button>` : '')}
