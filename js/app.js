@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.71.3';
+export const APP_VERSION = '1.71.4';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1728,7 +1728,7 @@ document.addEventListener('click', async e => {
     case 'area-menu': areaMenu(); break;
     case 'reopen-project': reopenProject(state.route.id); break;
     case 'toggle': toggleTask(row.dataset.id); break;
-    case 'open': if (state.pick) togglePick(row.dataset.id); else openSheet(row.dataset.id); break;
+    case 'open': if (state.pick) togglePick(row.dataset.id); else if (isPhone() || Tab.isTablet()) openSheet(row.dataset.id); else select(row.dataset.id); break;
     case 'tag': { const id = el.dataset.tag; if (!id) state.tags.clear(); else state.tags.has(id) ? state.tags.delete(id) : state.tags.add(id); renderMain(); break; }
     case 'new-list': newList(); break;
     case 'show-done': state.showDone = !state.showDone; renderMain(); break;
@@ -1811,6 +1811,15 @@ document.addEventListener('click', async e => {
     case 'note-delete': { const id = state.route.id; state.openNoteId = null; go(state.lastNotesList || '#/notes'); deleteNote(id); break; }
     case 'open-task': openSheet(el.dataset.id); break;
   }
+});
+
+// Desktop task rows select on one click and open details on a double-click.
+document.addEventListener('dblclick', e => {
+  const b = e.target.closest?.('#main .task [data-act="open"]');
+  if (!b || state.pick || isPhone() || Tab.isTablet()) return;
+  e.preventDefault();
+  const row = b.closest('.task');
+  if (row) { select(row.dataset.id); openSheet(row.dataset.id); }
 });
 
 document.addEventListener('click', e => {
@@ -1927,7 +1936,7 @@ function notesKey(e) {
 // ---------- keyboard shortcuts ----------
 const SHORTCUTS = [
   ['Lists', [['⌘,  or  G then ,', 'Settings'], ['1 – 8  or  ⌘1 – ⌘8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/Q/U/C/N/W/S/L', 'Go to Inbox, Today, Next, Upcoming, Calendar, Notes, Assigned to Others, Someday, Logbook'], ['⇧N  or  ⌥⌘N', 'New project or area']]],
-  ['To-dos', [['N  or  ⌘N', 'New to-do (⌘N only in the installed app: in a browser tab it opens a new window)'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
+  ['To-dos', [['Click once', 'Select a to-do'], ['Double-click or Enter', 'Open selected'], ['N  or  ⌘N', 'New to-do (⌘N only in the installed app: in a browser tab it opens a new window)'], ['↑ ↓  or  K J', 'Select previous / next'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
   ['When (hover or select a to-do)', [['t (no Shift)', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['q', 'Next (no date, just not today)'], ['s', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
   ['Details (hover or select a to-do; works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['w', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
