@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.71.2';
+export const APP_VERSION = '1.71.3';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1928,8 +1928,8 @@ function notesKey(e) {
 const SHORTCUTS = [
   ['Lists', [['⌘,  or  G then ,', 'Settings'], ['1 – 8  or  ⌘1 – ⌘8', 'Go to Inbox, Today, Upcoming… (in sidebar order)'], ['G then I/T/Q/U/C/N/W/S/L', 'Go to Inbox, Today, Next, Upcoming, Calendar, Notes, Assigned to Others, Someday, Logbook'], ['⇧N  or  ⌥⌘N', 'New project or area']]],
   ['To-dos', [['N  or  ⌘N', 'New to-do (⌘N only in the installed app: in a browser tab it opens a new window)'], ['↑ ↓  or  K J', 'Select previous / next'], ['Enter', 'Open selected'], ['Space, X  or  ⌘K', 'Complete / reopen'], ['F', 'Start focus timer (for the selected to-do, if any)'], ['⌫', 'Delete (with undo)'], ['Esc', 'Clear selection / close']]],
-  ['When', [['T', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['Q', 'Next (no date, just not today)'], ['S', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
-  ['Details (works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['W', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
+  ['When (hover or select a to-do)', [['t (no Shift)', 'Today'], ['Shift T', 'Tomorrow'], ['E', 'This Evening'], ['q', 'Next (no date, just not today)'], ['s', 'Someday'], ['0', 'Remove date'], ['R  or  ⇧⌘R', 'Repeat…'], ['In a title', '"fri", "tomorrow", "amanhã", "dec 24", "due fri"'], ['⌘S', 'Pick a date']]],
+  ['Details (hover or select a to-do; works in the editor too, with ⌘ or Ctrl)', [['D', 'Deadline'], ['#  or  ⇧⌘T', 'Tags'], ['C  or  ⇧⌘C', 'Checklist'], ['w', 'Waiting on'], ['M  or  ⇧⌘M', 'Move to project'], ['⌘Enter', 'Close editor']]],
   ['Notes', [['\\', 'Switch between Tasks and Notes'], ['N', 'New note (in the Notes tab)'], ['Shift N', 'New folder'], ['/  or  ⌘F', 'Search notes'], ['↑ ↓', 'Previous / next note'], ['Enter', 'Start typing in the note'], ['Esc', 'Stop typing'], ['P', 'Pin or unpin'], ['⌫', 'Delete the note'], ['⇧⌘T  ⇧⌘H  ⇧⌘J  ⇧⌘B', 'Title, Heading, Subheading, Body'], ['⇧⌘L  ⇧⌘7  ⇧⌘9', 'Checklist, bullets, numbers'], ['⇧⌘U', 'Tick a checklist item'], ['⌥⌘T', 'Table'], ['/ on an empty line', 'Block menu'], ['⌘.', 'Focus mode'], ['- , 1. , [] , #  then space', 'Start a list, checklist or heading'], ['⇧⌘E', 'Turn the open to-do into a note']]],
   CAL_SHORTCUTS,
   ['Power', [['⌘K  (nothing selected)', 'Command palette: jump anywhere, run any action'], ['⌘Z  ⇧⌘Z', 'Undo / redo the last change'], ['Drag the +', 'Add a to-do right where you drop it'], ['⌘F  or  /', 'Find anything'], ['⇧↑ ⇧↓, ⇧-click, ⌘-click, ⌘A', 'Select several'], ['⌘↑ ⌘↓', 'Move up / down'], ['⌥⌘↑ ⌥⌘↓', 'Move to top / bottom'], ['⌘D', 'Duplicate'], ['⌥⌘K', 'Cancel'], ['H  or  ⇧⌘N', 'New heading (in a project)'], ['⌘V', 'Paste lines as to-dos'], ['⌃]  ⌃[', 'When +1 / −1 day (⇧ for a week)'], ['⌃.  ⌃,', 'Deadline +1 / −1 day (⇧ for a week)'], ['⌘/', 'Hide / show sidebar']]],
@@ -1943,6 +1943,12 @@ function showShortcuts() {
 }
 
 function rowIds() { return [...document.querySelectorAll('#main .task')].map(el => el.dataset.id); }
+function taskForShortcut() {
+  const id = document.activeElement?.closest?.('#main .task')?.dataset.id
+    || document.querySelector('#main .task:hover')?.dataset.id
+    || state.sel;
+  return id && S.get(id) ? id : null;
+}
 function select(id) {
   state.sel = id; state.multi.clear();
   document.querySelectorAll('#main .task.sel').forEach(el => el.classList.remove('sel'));
@@ -2282,7 +2288,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (state.route.name === 'calendar' && calendarKey(e)) return;
-  const sel = state.sel && S.get(state.sel) ? state.sel : null;
+  const sel = taskForShortcut();
   switch (k) {
     case 'g': gPending = Date.now(); return;
     case '?': e.preventDefault(); showShortcuts(); return;
