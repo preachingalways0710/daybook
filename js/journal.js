@@ -390,7 +390,9 @@ export function openWindow(id) {
 // ---------- goals for the day: checkbox lines under a "goals" heading in today's entry, shown on Today ----------
 const GOAL_H = /goal|meta|to do today|things to do today/i;
 export function dayGoals(date = S.today()) {
-  const e = entries().find(x => x.date === date); if (!e) return null;
+  return entries().filter(e => e.date === date).flatMap(entryGoals);
+}
+function entryGoals(e) {
   const lines = e.body.split('\n'), out = [];
   let inGoals = false;
   lines.forEach((l, i) => {
@@ -399,7 +401,7 @@ export function dayGoals(date = S.today()) {
     const m = inGoals && l.match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/);
     if (m && m[2].trim()) out.push({ i, text: m[2].trim(), done: m[1] !== ' ' });
   });
-  return { id: e.id, goals: out };
+  return out.map(g => ({ ...g, entryId: e.id }));
 }
 function toggleGoal(id, i) {
   const e = S.get(id); if (!e) return;

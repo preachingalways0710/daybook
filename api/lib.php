@@ -52,7 +52,7 @@ function connect(array $cfg): DB {
 // Create the tables the first time (cheap check on every request). schema.sql
 // only uses IF NOT EXISTS / INSERT IGNORE, so re-running it adds new tables.
 function ensure_schema(DB $db): void {
-  try { $db->prepare('SELECT 1 FROM #__settings LIMIT 1')->execute(); return; } catch (PDOException $e) {}
+  try { $db->prepare('SELECT 1 FROM #__handoffs LIMIT 1')->execute(); return; } catch (PDOException $e) {}
   $sql = preg_replace('/^--.*$/m', '', file_get_contents(__DIR__ . '/schema.sql'));
   foreach (array_filter(array_map('trim', explode(';', $sql))) as $q) $db->exec($q);
 }
@@ -213,6 +213,30 @@ function merge_record(object $cur, object $in): object {
 
 function enc(object $r): string { return json_encode($r, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); }
 
+// A handoff shares only these task fields. Keep field clocks equally narrow.
+const HANDOFF_FIELDS = ['title','when','deadline','status','completedAt'];
+function handoff_view(object $task): object {
+  $keys = array_flip(HANDOFF_FIELDS);
+  $v = (object)array_intersect_key((array)$task, $keys);
+  $v->clock = (object)array_intersect_key((array)($task->clock ?? []), $keys);
+  $v->updatedAt = max([0, ...array_values((array)$v->clock)]);
+  return $v;
+}
+
+function update_handoff(PDO $db, object $task): bool {
+  if ($task->type !== 'task') return true;
+  $email = $task->directTo ?? null;
+  if (!$email || !empty($task->deleted)) {
+    $db->prepare('DELETE FROM #__handoffs WHERE task_id = ?')->execute([$task->id]);
+    return true;
+  }
+  if (!is_string($email) || $email !== ($task->assignee ?? null)) return false;
+  $user = one($db, 'SELECT id, email FROM #__users WHERE email = ?', [$email]);
+  if (!$user || $user['email'] !== $email) return false;
+  $db->prepare('REPLACE INTO #__handoffs (task_id, recipient) VALUES (?, ?)')->execute([$task->id, $user['id']]);
+  return true;
+}
+
 // ---------- push / pull ----------
 function push(PDO $db, array $u, $records): array {
   if (!is_array($records)) fail(400, 'records must be a list');
@@ -223,22 +247,33 @@ function push(PDO $db, array $u, $records): array {
 
 // Merge a list of record objects (from the app, the MCP server or a Shortcut).
 function push_records(PDO $db, array $u, array $records): array {
-  $changed = 0; $skipped = 0;
+  $changed = 0; $skipped = 0; $accepted = [];
   $db->beginTransaction();
   // One push at a time: the counter row lock keeps seq in commit order.
   $seq = (int)one($db, 'SELECT seq FROM #__counter WHERE id = 1 FOR UPDATE')['seq'];
   foreach ($records as $r) {
     if (!is_object($r) || !is_string($r->id ?? null) || strlen($r->id) > 64 || $r->id === ''
         || !in_array($r->type ?? '', TYPES, true) || strlen(enc($r)) > MAX_RECORD_BYTES) { $skipped++; continue; }
-    unset($r->_dirty);
+    unset($r->_dirty, $r->_received);
     $row = one($db, 'SELECT owner_id, scope, data FROM #__records WHERE id = ?', [$r->id]);
     if ($row) {
-      if ($row['owner_id'] !== $u['id'] && !can_access($db, $u, $row['scope'])) { $skipped++; continue; }
       $cur = json_decode($row['data'], false);
+      $owner = $row['owner_id'] === $u['id'];
+      if (!$owner && !can_access($db, $u, $row['scope'])) {
+        if ($cur->type !== 'task' || !empty($cur->deleted) || ($cur->directTo ?? null) !== $u['email'] || !one($db, 'SELECT 1 FROM #__handoffs WHERE task_id = ? AND recipient = ?', [$cur->id, $u['id']])) { $skipped++; continue; }
+        $r = handoff_view($r);
+        $r->id = $cur->id;
+      }
+      unset($r->clock->_received, $r->clock->id, $r->clock->clock);
       $m = merge_record($cur, $r);
-      $m->type = $cur->type;   // type never changes
+      $m->type = $cur->type;
+      if (!$owner && ($m->directTo ?? null) !== ($cur->directTo ?? null)) { $skipped++; continue; }
       $scope = scope_of($m);
       if ($scope !== $row['scope'] && !scope_ok($db, $u, $scope)) { $skipped++; continue; }
+      if (($cur->directTo ?? null) || ($m->directTo ?? null)) {
+        if (!update_handoff($db, $m)) { $skipped++; continue; }
+      }
+      $accepted[] = $r->id;
       $data = enc($m);
       if ($data === $row['data']) continue;
       $db->prepare('UPDATE #__records SET data = ?, scope = ?, seq = ? WHERE id = ?')->execute([$data, $scope, ++$seq, $r->id]);
@@ -248,6 +283,8 @@ function push_records(PDO $db, array $u, array $records): array {
       if (!isset($r->clock) || !is_object($r->clock)) $r->clock = new stdClass();
       $scope = scope_of($r);
       if ($r->type !== 'project' && !scope_ok($db, $u, $scope)) { $skipped++; continue; }
+      if (!empty($r->directTo) && !update_handoff($db, $r)) { $skipped++; continue; }
+      $accepted[] = $r->id;
       $db->prepare('INSERT INTO #__records (id, owner_id, type, scope, seq, data) VALUES (?, ?, ?, ?, ?, ?)')
          ->execute([$r->id, $u['id'], $r->type, $scope, ++$seq, enc($r)]);
       $changed++;
@@ -256,7 +293,7 @@ function push_records(PDO $db, array $u, array $records): array {
   }
   $db->prepare('UPDATE #__counter SET seq = ? WHERE id = 1')->execute([$seq]);
   $db->commit();
-  return ['changed' => $changed, 'skipped' => $skipped, 'seq' => $seq];
+  return ['accepted' => $accepted, 'changed' => $changed, 'skipped' => $skipped, 'seq' => $seq];
 }
 
 function pull(PDO $db, array $u, int $since): array {
@@ -269,8 +306,21 @@ function pull(PDO $db, array $u, int $since): array {
   $st->execute([$since, $u['id'], $u['id'], $u['email']]);
   $rows = $st->fetchAll();
   $last = $rows ? (int)end($rows)['seq'] : $since;
+  // A complete snapshot on the last page also revokes old recipients on reconnect.
+  $direct = [];
+  if (count($rows) < 1000) {
+    $q = $db->prepare('SELECT r.data, r.scope FROM #__handoffs h JOIN #__records r ON r.id = h.task_id WHERE h.recipient = ? AND r.owner_id <> ?');
+    $q->execute([$u['id'], $u['id']]);
+    foreach ($q as $row) {
+      if (can_access($db, $u, $row['scope'])) continue;
+      $t = json_decode($row['data']);
+      if (($t->directTo ?? null) !== $u['email'] || !empty($t->deleted)) continue;
+      $direct[] = (object)(['id'=>$t->id, 'type'=>'task', 'assignee'=>$u['email'], '_received'=>true,
+        'notes'=>'', 'tagIds'=>[], 'checklist'=>[], 'order'=>0] + (array)handoff_view($t));
+    }
+  }
   // Raw JSON strings are spliced in so objects stay objects.
-  $body = '{"seq":' . $last . ',"more":' . (count($rows) === 1000 ? 'true' : 'false') . ',"records":[' . implode(',', array_column($rows, 'data')) . ']}';
+  $body = '{"direct":' . json_encode($direct) . ',"seq":' . $last . ',"more":' . (count($rows) === 1000 ? 'true' : 'false') . ',"records":[' . implode(',', array_column($rows, 'data')) . ']}';
   echo $body; exit;
 }
 

@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.71.4';
+export const APP_VERSION = '1.72.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -199,18 +199,13 @@ function takeOpenHash() {
   const m = location.hash.match(/^#\/open\/([^/?]+)/); if (!m) return false;
   openPending = m[1]; history.replaceState(null, '', '#/today'); return true;
 }
-function openFromHash(tries = 4) {
-  if (openPending) {
-    const t = S.get(openPending);
-    if (t && !t.deleted) { openPending = null; openSheet(t.id); } else if (tries > 0) setTimeout(() => openFromHash(tries - 1), 1500); else openPending = null;
-    return;
-  }
+function openFromHash() {
   const [name, pid, tid] = location.hash.replace(/^#\/?/, '').split('/');
-  if (name !== 'project' || !tid) return;
-  const t = S.get(tid);
-  if (t && !t.deleted) { history.replaceState(null, '', `#/project/${pid}`); openSheet(tid); }
-  else if (tries > 0) setTimeout(() => openFromHash(tries - 1), 1500);
-  else history.replaceState(null, '', `#/project/${pid}`);
+  const id = openPending || (name === 'project' && tid);
+  if (!id || !S.get(id) || $('dialog[open]') || typingInMain()) return;
+  if (!openPending) history.replaceState(null, '', '#/project/' + pid);
+  openPending = null;
+  openSheet(id);
 }
 
 // ---------- dates ----------
@@ -246,7 +241,7 @@ const isDated = t => t.when && t.when !== 'someday';
 // "Blocked by": waits for another open to-do; hidden from Today and Upcoming until that one is done.
 const blocker = t => { if (!t.blockedBy || !feat('blockedBy')) return null; const b = S.get(t.blockedBy); return b && !b.deleted && b.status === 'open' && b.id !== t.id ? b : null; };
 const inToday = t => !blocker(t) && ((isDated(t) && t.when <= T()) || (S.dueOf(t) && S.dueOf(t) <= T()));
-const inInbox = t => !t.projectId && !t.areaId && !t.when && !t.nextAt && !t.waitingOn;
+const inInbox = t => !t.directTo && !t._received && !t.projectId && !t.areaId && !t.when && !t.nextAt && !t.waitingOn;
 function projectOf(t) { return t.projectId ? S.get(t.projectId) : null; }
 function projectActive(t) { const p = projectOf(t); return !p || p.status === 'open'; }
 
@@ -283,7 +278,7 @@ function viewData(r) {
     case 'today': {
       const all = todays();
       const rout = feat('routines') ? all.filter(isRoutine) : [], own = all.filter(t => !rout.includes(t));
-      const left = Nx.leftoversOf(own), tasks = own.filter(t => !left.includes(t));   // the card on top asks about these
+      const left = Nx.leftoversOf(own), tasks = state.reviewEarlier ? own.filter(t => !left.includes(t)) : own;
       const eve = tasks.filter(t => t.evening);
       return { ...LISTS.today, groups: [{ ...(feat('todayEvents') && Cal.eventsOn(t0).length ? { title: 'To-dos' } : {}), tasks: tasks.filter(t => !t.evening) }, ...(rout.length ? [{ title: 'Routines', routine: true, tasks: rout }] : []), ...(eve.length ? [{ title: 'This Evening', tasks: eve }] : [])], defaults: { when: t0 }, left };
     }
@@ -299,7 +294,7 @@ function viewData(r) {
       return { ...LISTS.upcoming, groups, defaults: { when: S.addDays(t0, 1) }, empty: 'Nothing scheduled yet. Give a task a date and it shows up here.' };
     }
     case 'anytime': {
-      const tasks = openTasks(t => !inInbox(t) && t.when !== 'someday' && !(isDated(t) && t.when > t0) && !t.waitingOn && projectActive(t));
+      const tasks = openTasks(t => !inInbox(t) && t.when !== 'someday' && !(isDated(t) && t.when > t0) && !t.waitingOn && !t.directTo && projectActive(t));
       return { ...LISTS.anytime, groups: groupByContainer(tasks) };
     }
     case 'someday': {
@@ -312,7 +307,7 @@ function viewData(r) {
     }
     case 'mine': {
       const tasks = openTasks(t => isMine(t, Team.who()) && projectActive(t));
-      return { ...LISTS.mine, groups: groupByContainer(tasks), note: 'To-dos in shared projects that someone gave you, that wait on you, or that you took.' };
+      return { ...LISTS.mine, groups: groupByContainer(tasks), note: 'To-dos assigned to you directly or through a shared project, and those waiting on you.' };
     }
     case 'logbook': {
       const tasks = S.list('task', t => t.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
@@ -679,16 +674,23 @@ function todayTop(tasks) {
 // ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
-// Goals pinned at the top of Today: year goals in colored text, this week's goals with a check.
+// Journal checkboxes stay linked to their original lines, without creating duplicate tasks.
+function dailyGoalRows(goals) {
+  return '<section class="group" aria-label="Goals for today">' + goals.map(g =>
+    `<button type="button" class="day-goal${g.done ? ' done' : ''}" role="checkbox" aria-checked="${g.done}"
+      data-jact="goal" data-id="${esc(g.entryId)}" data-i="${g.i}">
+      <span class="cb${g.done ? ' on' : ''}">${I.check}</span>
+      <span class="t-body"><span class="t-title">${esc(g.text)}</span></span>
+    </button>`).join('') + '</section>';
+}
+
 function goalPins(list) {
   const ys = feat('todayGoals') && VO.on(list, 'yearGoals') ? Gl.pinRows() : [], ws = feat('goals') && VO.on(list, 'weekGoals') ? goalsNow() : [];
   const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
   const prev = Gl.previewDue() && VO.on(list, 'preview') ? `<a class="btn-small" href="#/goals/week">Weekly preview</a>` : '';
-  const dg = list === 'today' && feat('journal') && VO.on(list, 'dayGoals') ? Jr.dayGoals() : null, ds = dg ? dg.goals : [];
-  if (!ys.length && !ws.length && !ds.length && !prompt && !prev) return '';
+  if (!ys.length && !ws.length && !prompt && !prev) return '';
   const grp = (title, href, body) => `<div class="pins-g"><a class="pins-h" href="${href}">${title}</a>${body}</div>`;
-  const day = ds.length ? grp('Goals for today', '#/entry/' + dg.id, ds.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-jact="goal" data-id="${dg.id}" data-i="${g.i}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.text)}</span></button>`).join('')) : '';
-  return `<section class="pins" aria-label="Goals">${day}${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
+  return `<section class="pins" aria-label="Goals">${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
     ? grp('This week', '#/goals', ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('') + (prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : '')) : ''}</section>`;
 }
 async function editGoals() {
@@ -892,7 +894,7 @@ function renderMainNow() {
   if (r.name === 'today') h += A.briefPanel();
   if (r.name === 'today') h += planPanel();
   if (r.name === 'inbox' && feat('organize') && state.orgOpen) h += organizePanel();
-  if (r.name === 'today') h += Nx.leftoversCard(v.left) + todayTop(allTasksOf(v));
+
 
   if (v.project) {
     const pr = v.project;
@@ -931,7 +933,12 @@ function renderMainNow() {
     h += `<button class="show-done" data-act="someday-toggle">${prefs.somedayHidden ? `Show ${allTasks.length} parked item${allTasks.length > 1 ? 's' : ''}` : 'Hide items'}</button>`;
     if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
   }
-  let shown = (v.left || v.stale || []).length;
+  let shown = (v.stale || (state.reviewEarlier && v.left) || []).length;
+  if (r.name === 'today' && !state.tags.size && feat('journal') && VO.on('today', 'dayGoals')) {
+    const goals = Jr.dayGoals();
+    if (goals.length) h += dailyGoalRows(goals);
+    shown += goals.length;
+  }
   const board = v.project && feat('board') && prefs.boards?.[v.project.id];
   if (board) {   // Board view: one column per heading; drag cards between columns (Mac) or move them from the to-do
     h += `<div class="board">`;
@@ -969,6 +976,13 @@ function renderMainNow() {
   }
   if (!shown && !board && !v.groups.some(g => g.always)) {
     h += emptyState(state.tags.size ? 'filtered' : r.name, state.tags.size ? 'No to-dos with these tags.' : v.empty, esc);
+  }
+  if (r.name === 'today') {
+    h += todayTop(allTasksOf(v));
+    if (v.left.length) {
+      h += `<button class="btn-small" data-act="review-earlier" aria-expanded="${!!state.reviewEarlier}">${state.reviewEarlier ? 'Close review' : 'Review earlier tasks (' + v.left.length + ')'}</button>`;
+      if (state.reviewEarlier) h += Nx.leftoversCard(v.left);
+    }
   }
   if (v.project && v.doneCount) {
     h += `<button class="show-done" data-act="show-done">${state.showDone ? 'Hide' : 'Show'} ${v.doneCount} completed</button>`;
@@ -1702,6 +1716,7 @@ document.addEventListener('click', async e => {
     case 'board-toggle': { const id = state.route.id; prefs.boards = { ...(prefs.boards || {}), [id]: !prefs.boards?.[id] }; savePrefs(); renderMain(); break; }
     case 'board-heading': { const hd = S.create('heading', { title: '', projectId: state.route.id }); setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); break; }
     case 'goal-toggle': { const g = S.get(el.dataset.id); if (g) S.update(g.id, { done: !g.done }); break; }
+    case 'review-earlier': state.reviewEarlier = !state.reviewEarlier; renderMain(); break;
     case 'day-panel': orgPicked.clear(); state.dayPanel = el.dataset.v || null; renderMain(); break;
     case 'day-done': setDayLog(el.dataset.v); state.dayPanel = null; toast(el.dataset.v === 'plan' ? 'Day planned. One thing at a time.' : 'Day closed. Rest well.'); renderMain(); break;
     case 'dp-move': { const v = el.dataset.v, when = v === 'today' ? T() : v === 'tomorrow' ? S.addDays(T(), 1) : 'someday'; S.update(el.dataset.id, v === 'next' ? S.toNext() : { when, evening: false }); break; }
@@ -2581,11 +2596,11 @@ document.addEventListener('change', e => {
 
 // Giving a to-do to someone takes it off the Inbox and Anytime: say where it is now.
 let handed = '';
-S.onLocalChange((r, keys) => { if (r.type === 'task' && keys.includes('waitingOn')) handed = r.waitingOn && r.id === state.openTask ? r.id : ''; });
+S.onLocalChange((r, keys) => { if (r.type === 'task' && (keys.includes('waitingOn') || keys.includes('directTo'))) handed = (r.waitingOn || r.directTo) && r.id === state.openTask ? r.id : ''; });
 function sayWhereItWent(t) {
   const was = handed, isNew = !!t && t.id === born; handed = ''; born = '';
   if (!t || t.deleted || t.status !== 'open') return;
-  if (isNew && !t.waitingOn) { sayWhereNew(t); return; }
+  if (isNew && !t.waitingOn && !t.directTo) { sayWhereNew(t); return; }
   if (t.id !== was || !['inbox', 'anytime'].includes(state.route.name)) return;
   const g = groupByPerson([t], Team.who(), Team.plainName)[0]; if (!g) return;
   toast(`“${shortTitle(t)}” is now in Assigned to Others, under ${g.title}`, () => go('#/waiting'), 'Show');
@@ -2612,6 +2627,7 @@ $('#sheet').addEventListener('close', () => {
 $('#sheet').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 
 function onRouteChange() {
+  openPending = null; state.reviewEarlier = false;
   if (quickEntryFromHash()) return;
   takeOpenHash();
   state.keep.clear(); state.sel = null; state.multi.clear(); state.pick = false;
@@ -2644,6 +2660,8 @@ S.subscribe(() => {
   requestAnimationFrame(() => {
     pending = false;
     renderSidebar();
+    if (state.openTask && !S.get(state.openTask) && $('#sheet').open) $('#sheet').close();
+    openFromHash();
     if (typingInMain()) { dirty = true; return; }
     renderMain();
   });
@@ -2699,18 +2717,22 @@ initFileDrop({ toast, zones: [
   { sel: '.jr-edit:has([data-entry-photo])', label: 'Drop photos to add to this entry', drop: files => Jr.dropPhotos(files) },
 ] });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
-// Open on Today: every fresh launch (new session) starts there, unless it is an invite link.
-// A reload in the same session keeps the current view.
-takeOpenHash();
-const fromAlert = /^#\/project\/[^/]+\/./.test(location.hash);
+// Older iPhone installs still launch with the original Today start URL.
+const fresh = !sessionStorage.getItem('daybook-session');
 if (Jr.WIN) document.documentElement.classList.add('win');
-if (!Jr.WIN && !fromAlert && !location.hash.startsWith('#/join/') && !location.hash.startsWith('#/add') && (!sessionStorage.getItem('daybook-session') || !location.hash || location.hash === '#' || location.hash === '#/')) history.replaceState(null, '', '#/today');
+if (!Jr.WIN && (!location.hash || location.hash === '#/' || (fresh && location.hash === '#/today')))
+  history.replaceState(null, '', '#/inbox');
+takeOpenHash();
 sessionStorage.setItem('daybook-session', '1');
-// Coming back to the app after 30+ minutes away also returns to Today (the home-screen app often resumes instead of relaunching).
-let hiddenAt = 0;
+let hiddenAt = null, hiddenHash;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (hiddenAt && Date.now() - hiddenAt > 30 * 60000 && !/^#\/project\/[^/]+\/./.test(location.hash) && state.mode === 'tasks' && !$('#sheet').open && location.hash !== '#/today') go('#/today');
+  if (document.hidden) { hiddenAt = Date.now(); hiddenHash = location.hash; return; }
+  const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+  hiddenAt = null;
+  if (away >= 30 * 60000 && hiddenHash === location.hash && !openPending &&
+      !/^#\/(?:project\/[^/]+\/.|join|add|open)/.test(location.hash) &&
+      state.mode === 'tasks' && !$('dialog[open]') && !typingInMain() && !state.openTask)
+    go('#/inbox');
 });
 await S.init();
 if (S.firstRun) { prefs.light = 'new'; savePrefs(); }

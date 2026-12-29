@@ -89,3 +89,10 @@ CREATE TABLE IF NOT EXISTS #__settings (
   name VARCHAR(64) NOT NULL PRIMARY KEY,
   value TEXT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Explicit handoffs only. Never derive grants from waitingOn or project assignees.
+CREATE TABLE IF NOT EXISTS #__handoffs (
+  task_id VARCHAR(64) NOT NULL PRIMARY KEY,
+  recipient CHAR(36) NOT NULL,
+  KEY (recipient)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

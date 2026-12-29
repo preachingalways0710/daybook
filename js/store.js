@@ -179,6 +179,8 @@ export function onLocalChange(fn) { hooks.push(fn); }
 export function update(id, patch) {
   const rec = records.get(id);
   if (!rec) return null;
+  if (rec._received) patch = Object.fromEntries(Object.entries(patch).filter(([k]) =>
+    ['title', 'when', 'deadline', 'status', 'completedAt'].includes(k)));
   // Setting or clearing the date takes a to-do off Next, unless the change says otherwise.
   if (rec.type === 'task' && 'when' in patch && !('nextAt' in patch) && rec.nextAt) patch = { ...patch, nextAt: null };
   const t = stamp();
@@ -325,7 +327,7 @@ export const goneFiles = () => [...records.values()].filter(r => r.type === 'att
 function mergeFields(remote, markDirty) {
   remote = { ...remote }; delete remote._dirty;
   const local = records.get(remote.id);
-  if (!local) {
+  if (!local || !!local._received !== !!remote._received) {
     if (!remote.clock) remote.clock = {};
     if (markDirty) remote._dirty = true;
     records.set(remote.id, remote); persist(remote);
@@ -355,6 +357,18 @@ if (peers) peers.onmessage = ev => {
   try { changed = mergeOne(r, !!r._dirty); } finally { fromPeer = false; }
   if (changed) emit();
 };
+export async function reconcileDirect(snapshot) {
+  const ids = new Set(snapshot.map(t => t.id));
+  for (const t of records.values()) {
+    if (!t._received || ids.has(t.id)) continue;
+    records.delete(t.id);
+    forgetUndo([t.id]);
+    await reqP((await tx('records', 'readwrite')).delete(t.id));
+    emit();
+  }
+  mergeMany(snapshot);
+}
+
 export function mergeMany(list, markDirty = false) {
   let any = false;
   for (const r of list) if (mergeOne(r, markDirty)) any = true;

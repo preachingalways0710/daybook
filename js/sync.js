@@ -92,6 +92,7 @@ export async function signUp(email, password) {
 export async function signOut() {
   if (session) api('logout', { body: {} }).catch(() => {});
   saveSession(null);
+  await S.reconcileDirect([]);
   shared = {}; localStorage.removeItem('daybook-shared'); setKidsList([]); setOther(null);
   await S.setMeta('syncCursor', null);
   await S.setMeta('syncUser', null);
@@ -104,6 +105,7 @@ export async function signOut() {
 const MAX_RECORD = 990000, MAX_BATCH = 4e6;
 const bytes = r => new Blob([JSON.stringify(r)]).size;
 async function push() {
+  let rejected = 0;
   const tooBig = S.list('note', n => n.body.length + (n.enc?.ct.length || 0) > MAX_RECORD / 4 && bytes(S.forUpload(n)) > MAX_RECORD);
   const skip = new Set(tooBig.map(n => n.id));
   setStatus({ tooBig: tooBig.map(n => n.title || 'New Note') });
@@ -116,19 +118,33 @@ async function push() {
       if (batch.length && size > MAX_BATCH) break;
       batch.push(r);
     }
-    await api('push', { body: { records: batch } });
-    S.markClean(batch);
+    const result = await api('push', { body: { records: batch } });
+    const accepted = new Set(result.accepted || []);
+    const clean = batch.filter(r => accepted.has(r.id) ||
+      (!result.accepted && result.skipped === 0 && !r.directTo && !r._received));
+    S.markClean(clean);
+    rejected += batch.length - clean.length;
   }
+  return rejected;
 }
+
+// Cache the capability so offline assignment still works after a successful sync.
+export const supportsHandoffs = () => localStorage.getItem('daybook.handoffs') === '1';
 
 async function pull() {
   let since = (await S.getMeta('syncCursor')) || 0;
   for (;;) {
+    const account = session;
     const d = await api('pull', { query: `&since=${since}` });
+    if (!session || account !== session) return;
     if (d.records.length) S.mergeMany(d.records);
     since = d.seq;
     await S.setMeta('syncCursor', since);
-    if (!d.more) break;
+    if (!d.more) {
+      localStorage.setItem('daybook.handoffs', Array.isArray(d.direct) ? '1' : '0');
+      if (Array.isArray(d.direct)) await S.reconcileDirect(d.direct);
+      break;
+    }
   }
 }
 
@@ -144,7 +160,12 @@ export function syncNow() {
   running = (async () => {
     setStatus({ state: 'syncing' });
     try {
-      do { again = false; await push(); await pull(); } while (again);
+      do {
+        again = false;
+        const rejected = await push();
+        await pull();
+        if (rejected) throw new Error(rejected + ' changes rejected. Check account emails and access.');
+      } while (again);
       await refreshShared();
       setStatus({ state: 'ok', at: Date.now(), error: '' });
     } catch (e) {

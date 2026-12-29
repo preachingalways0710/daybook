@@ -63,7 +63,7 @@ export function renderSheet() {
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
   const team = Team.shared(t.projectId);
-  if (team && t.assignee) chips.push(chip('assign', `${Team.avatar(t.assignee, esc)}${esc(Team.nameOf(t.assignee))}`));
+  if ((team || t.directTo) && t.assignee) chips.push(chip(team ? 'assign' : 'people', `${Team.avatar(t.assignee, esc)}${esc(Team.nameOf(t.assignee))}`));
   for (const n of S.list('note', n => n.taskId === t.id)) chips.push(`<button type="button" class="sc-note" data-act="goto-note" data-id="${n.id}" title="Open note">${N.NOTE_ICON}${esc(N.noteTitle(n))}</button>`);
 
   let panel = '';
@@ -92,11 +92,16 @@ export function renderSheet() {
   const kidPick = Y.kidsList().length ? `<div class="tag-pick">${Y.kidsList().map(k => `<button type="button" class="tagf${onKids.includes(k.name) ? ' on' : ''}" data-act="wait-kid" data-name="${esc(k.name)}">${Team.avatar(k.name, esc)} ${esc(k.name)}</button>`).join('')}</div>${Y.otherParent().with.length ? `<p class="muted small pn-hint">${esc(Y.otherParent().with.join(' and '))} can see what you give the kids.</p>` : ''}` : '';
   if (P === 'wait') panel = `${waitPool(t).length ? `<div class="tag-pick">${waitPool(t).map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}<div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${waitPool(t).length ? 'Or someone else…' : 'Waiting on who?'}" aria-label="Waiting on who">
       <label class="muted">since <input type="date" data-f="since" value="${t.waitingOn?.since || T()}"></label></div>`;
-  if (P === 'people') {   // the @ button: who it's assigned to (shared projects) and who you're waiting on
+  if (P === 'people') {   // explicit account handoff and separate waiting list
     const pool = waitPool(t);
-    panel = `${team ? `<div class="pn-label">Assign to</div><div class="tag-pick">${Team.people(t.projectId).map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="assign" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}</div>` : ''}
+    const personal = !team && Team.me() && !t._received;
+    const direct = personal && Y.supportsHandoffs();
+    const people = team ? Team.people(t.projectId) : pool;
+    panel = `${team || direct ? `<div class="pn-label">Assign to</div><div class="tag-pick">${people.map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="${team ? 'assign' : 'direct'}" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}</div>` : ''}
+      ${direct ? `<div class="pn-row"><input type="email" id="direct-email" aria-label="Daybook account email" placeholder="Daybook account email" autocapitalize="none"><button type="button" class="btn-small" data-act="direct">Assign</button></div><p class="muted small">Shares the title, dates and completion only.</p>` : ''}
+      ${personal && !direct ? '<p class="muted small">Direct assignment needs a sync with the updated server.</p>' : ''}
       <div class="pn-label">Waiting on</div>
-      ${pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}
+      ${!direct && pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}
       <div class="pn-row"><input data-f="who" value="${esc(t.waitingOn?.email ? '' : t.waitingOn?.who || '')}" placeholder="${pool.length ? 'Or someone else…' : 'Name, e.g. Pastor João'}" aria-label="Waiting on who" enterkeyhint="done"></div>`;
   }
   if (P === 'tags') panel = `<div class="tag-pick">${S.list('tag').map(tg => `<button type="button" class="tagf${t.tagIds.includes(tg.id) ? ' on' : ''}" data-act="s-tag" data-tag="${tg.id}">${esc(tg.title)}</button>`).join('')}
@@ -144,6 +149,16 @@ export function renderSheet() {
       ${t.status === 'open' ? `<button type="button" data-act="s-cancel">${I.cancel}Cancel to-do</button>` : ''}
       <button type="button" data-act="s-delete" class="danger">${I.trash}Delete</button>
     </div>`;
+  if (t._received) {
+    d.innerHTML = `<form method="dialog" class="sh"><div class="sh-top">
+      <button type="button" class="cb${t.status === 'done' ? ' on' : ''}" data-act="s-toggle" aria-label="Complete">${I.check}</button>
+      <textarea class="sh-title" data-f="title" aria-label="Title">${esc(t.title)}</textarea></div>
+      <div class="pn-row"><label>When <input type="date" data-f="when" value="${esc(t.when || '')}"></label>
+      <label>Deadline <input type="date" data-f="deadline" value="${esc(t.deadline || '')}"></label></div>
+      <div class="sh-foot">Assigned to me<span class="flex"></span><button class="btn-done">Done</button></div></form>`;
+    autoGrow($('#sheet .sh-title'));
+    return;
+  }
   if (state.compose) {
     const lst = p || a;
     d.innerHTML = `<form method="dialog" class="sh qa">
@@ -295,14 +310,21 @@ registerActions('click', {
   'clear': (el, ev) => {
     const tid = state.openTask;
     const k = el.dataset.k;
-    S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : k === 'quad' ? { quad: null } : k === 'goal' ? { goalId: null } : { waitingOn: null });
+    S.update(tid, k === 'repeat' ? { repeat: null } : k === 'when' ? { when: null, evening: false, remindTime: null, remindAt: null } : k === 'deadline' ? { deadline: null } : k === 'assign' ? { assignee: null, directTo: null } : k === 'estimate' ? { estimate: null } : k === 'blocked' ? { blockedBy: null } : k === 'quad' ? { quad: null } : k === 'goal' ? { goalId: null } : { waitingOn: null });
     state.panel = null; renderSheet();
   },
   's-cancel': (el, ev) => { const tid = state.openTask; S.update(tid, { status: 'canceled', completedAt: Date.now() }); state.keep.add(tid); $('#sheet').close(); },
   's-focus': (el, ev) => { const tid = state.openTask; F.start(tid); $('#sheet').close(); toast('Focus started. It counts down in the Timer tab.'); },
   's-focus-mode': () => { const tid = state.openTask; F.focusTask(tid); $('#sheet').close(); },
   's-time': async () => { await Tm.addTime({ taskId: state.openTask }); if (state.openTask) renderSheet(); },
-  'assign': (el, ev) => { const tid = state.openTask; S.update(tid, { assignee: el.dataset.email || null }); state.panel = null; renderSheet(); },
+  'direct': el => {
+    const input = $('#direct-email');
+    const email = (el.dataset.email || input.value).trim().toLowerCase();
+    if (!email || (!el.dataset.email && !input.reportValidity())) return;
+    S.update(state.openTask, { assignee: email, directTo: email, waitingOn: null });
+    state.panel = null; renderSheet();
+  },
+  'assign': (el, ev) => { const tid = state.openTask; S.update(tid, { assignee: el.dataset.email || null, directTo: null }); state.panel = null; renderSheet(); },
   's-delete': (el, ev) => { const tid = state.openTask; $('#sheet').close(); deleteTask(tid); },
   'qa-cancel': (el, ev) => { const tid = state.openTask; S.remove(tid); $('#sheet').close(); },
   'att-del': (el, ev) => { const id = el.dataset.id; S.update(id, { deleted: true }); renderSheet(); toast('Attachment removed', () => { S.update(id, { deleted: false }); if (state.openTask) renderSheet(); }); },

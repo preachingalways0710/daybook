@@ -2,7 +2,7 @@
   "name": "Daybook",
   "short_name": "Daybook",
   "description": "A calm, offline-first task manager.",
-  "start_url": "./#/today",
+  "start_url": "./#/inbox",
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",
