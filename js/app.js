@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.75.0';
+export const APP_VERSION = '1.76.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -137,7 +137,7 @@ const state = {
 const NOTE_ROUTES = ['notes', 'note'];
 
 // Per-device display preferences (not synced).
-const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
+const prefs = Object.assign({ hidden: { anytime: true }, somedayHidden: false, openScreen: 'inbox' }, JSON.parse(localStorage.getItem('daybook.prefs') || '{}'));
 // Extras that can be switched off in Settings › Features (on unless the list says otherwise).
 const FEATURES = [   // [key, name, on by default, group, short hint]
   ['notes', 'Notes', true, 'Tabs'],
@@ -1262,30 +1262,60 @@ function showWelcome(force = false) {
   if (!force && localStorage.getItem('daybook.welcomed')) return;
   localStorage.setItem('daybook.welcomed', '1');
   const invited = !!Y.pendingInvite();
-  const phone = isPhone();
-  const slides = [
-    { art: `<img src="icons/icon.svg" alt="" width="84" height="84">`, title: 'Welcome to Daybook', body: 'A calm home for your to-dos, projects and notes. It works without internet and keeps your devices in step when you are online.' },
-    { art: emptyState('inbox', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Capture, then plan', body: phone ? 'Tap + to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Swipe right to schedule, swipe left to select.' : 'Press N or Space to add a to-do, or drag the + right where it belongs. Give it a date and it shows up in Today. Press ⌘K to jump anywhere.' },
-    invited
-      ? { art: emptyState('mine', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'A project is waiting for you', body: 'Someone shared a project with you. Create your account on the next screen and it appears in your sidebar. Comments, assignments and alerts keep you both in step.' }
-      : { art: emptyState('today', '', esc).match(/<svg[\s\S]*?<\/svg>/)[0], title: 'Share and focus', body: 'Share a project to plan together, with comments, assignments and gentle nudges. Goals, a focus timer, a journal and more are waiting in Settings › Features when you want them.' + (phone && !matchMedia('(display-mode: standalone)').matches ? ' Tip: Share › Add to Home Screen makes Daybook a real app.' : '') },
+  const steps = [
+    { route: '#/', target: '#sidebar .nav-item[href="#/inbox"]', title: invited ? 'Your lists' : 'Inbox', body: invited ? 'Your lists live here. After you join, shared projects appear below them.' : 'Put new to-dos here first. Nothing gets lost while you decide when to do it.' },
+    { route: '#/', target: '#sidebar .nav-item[href="#/today"]', title: 'Today', body: 'Things dated for today and tasks that are due appear here. Check one off when it’s done.' },
+    { route: '#/', target: '#sidebar .nav-item[href="#/next"]', title: 'Plan ahead', body: 'Next is for what you’ll do soon. Upcoming holds dated tasks; Anytime and Someday help keep the rest out of today’s way.' },
+    { route: '#/inbox', target: '#main .fab', title: 'Add and work a task', body: 'Use + to add a to-do. Open it for notes and checklist steps, then check the box when the task is complete.' },
+    { route: '#/', target: '#sidebar .brand-tools a[aria-label="Settings"]', title: 'Make Daybook yours', body: 'In Settings, choose whether Daybook opens to Inbox, Today, or the Lists screen. You can also adjust its appearance and turn features on or off.' },
   ];
   let i = 0;
+  const returnHash = location.hash || '#/' + (prefs.openScreen === 'lists' ? '' : prefs.openScreen || 'inbox');
   let d = $('#welcome');
-  if (!d) { d = document.createElement('dialog'); d.id = 'welcome'; d.className = 'prompt welcome'; d.setAttribute('aria-label', 'Welcome to Daybook'); document.body.appendChild(d); }
-  const draw = () => {
-    const sl = slides[i], last = i === slides.length - 1;
-    d.innerHTML = `<div class="wl" aria-live="polite"><div class="wl-art">${sl.art}</div><h2>${esc(sl.title)}</h2><p>${esc(sl.body)}</p>
-      <div class="wl-dots" aria-label="Step ${i + 1} of ${slides.length}">${slides.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>
-      <div class="wl-foot">${last ? '' : '<button class="btn" data-wl="skip">Skip</button>'}<button class="btn primary" data-wl="next">${last ? (invited ? 'Create my account' : 'Get started') : 'Next'}</button></div></div>`;
-    d.querySelector('[data-wl="next"]').focus({ focusVisible: false });
+  if (!d) { d = document.createElement('div'); d.id = 'welcome'; d.className = 'guided-tour'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'Welcome to Daybook'); document.body.appendChild(d); }
+  let focused = null;
+  const clearTarget = () => {
+    if (!focused) return;
+    focused.classList.remove('tour-target'); focused = null;
+  };
+  const close = () => {
+    clearTarget(); d.remove();
+    if (location.hash !== returnHash) go(returnHash);
+  };
+  const draw = async () => {
+    clearTarget();
+    const sl = steps[i], last = i === steps.length - 1;
+    if (location.hash !== sl.route) go(sl.route);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    let target = document.querySelector(sl.target);
+    if (!target) target = document.querySelector('#sidebar') || document.querySelector('#main');
+    if (target) {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      focused = target; target.classList.add('tour-target');
+    }
+    d.innerHTML = `<div class="tour-shade"></div><section class="tour-card" aria-live="polite" aria-labelledby="tour-title">
+      <div class="tour-step">${i + 1} of ${steps.length}</div><h2 id="tour-title">${esc(sl.title)}</h2><p>${esc(sl.body)}</p>
+      <div class="tour-foot"><button type="button" class="btn" data-wl="skip">${last ? 'Close' : 'Skip'}</button><span class="flex"></span>${i ? '<button type="button" class="btn" data-wl="back">Back</button>' : ''}<button type="button" class="btn primary" data-wl="next">${last ? 'Done' : 'Next'}</button></div></section>`;
+    const card = d.querySelector('.tour-card'), rect = target?.getBoundingClientRect();
+    const w = card.offsetWidth, h = card.offsetHeight;
+    const left = rect ? Math.max(12, Math.min(innerWidth - w - 12, rect.left + rect.width / 2 - w / 2)) : Math.max(12, (innerWidth - w) / 2);
+    const below = rect ? rect.bottom + 14 : 12, above = rect ? rect.top - h - 14 : 12;
+    card.style.left = `${left}px`;
+    card.style.top = `${below + h <= innerHeight - 12 ? below : Math.max(12, above)}px`;
+    const shade = d.querySelector('.tour-shade');
+    const gap = 10, x1 = Math.max(0, (rect?.left || 0) - gap), y1 = Math.max(0, (rect?.top || 0) - gap);
+    const x2 = Math.min(innerWidth, (rect?.right || 0) + gap), y2 = Math.min(innerHeight, (rect?.bottom || 0) + gap);
+    const boxes = rect ? [[0, 0, innerWidth, y1], [0, y1, x1, y2 - y1], [x2, y1, innerWidth - x2, y2 - y1], [0, y2, innerWidth, innerHeight - y2]] : [[0, 0, innerWidth, innerHeight]];
+    shade.innerHTML = boxes.filter(([, , bw, bh]) => bw > 0 && bh > 0).map(([x, y, bw, bh]) => `<span class="tour-dim" style="left:${x}px;top:${y}px;width:${bw}px;height:${bh}px"></span>`).join('');
+    d.querySelector('[data-wl="next"]')?.focus({ focusVisible: false });
   };
   d.onclick = e => {
     const b = e.target.closest('[data-wl]'); if (!b) return;
-    if (b.dataset.wl === 'next' && i < slides.length - 1) { i++; haptic(); draw(); return; }
-    d.close();
+    if (b.dataset.wl === 'back' && i > 0) { i--; draw(); return; }
+    if (b.dataset.wl === 'next' && i < steps.length - 1) { i++; haptic(); draw(); return; }
+    close();
   };
-  if (!d.open) d.showModal();
+  d.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
   draw();
 }
 
@@ -2523,6 +2553,10 @@ document.addEventListener('click', e => {
 document.addEventListener('change', async e => {
   const el = e.target;
   if (runAction('change', el.dataset.act, el, e)) return;
+  if (el.dataset.act === 'opening-screen') {
+    prefs.openScreen = ['inbox', 'today', 'lists'].includes(el.value) ? el.value : 'inbox';
+    savePrefs(); toast(`Opening screen saved: ${el.selectedOptions[0]?.textContent || 'Inbox'}`); return;
+  }
   const tid = state.openTask;
   if (el.dataset.f) { Sheet.fieldChanged(el); return; }
   if (el.dataset.field) {
@@ -2706,11 +2740,13 @@ initFileDrop({ toast, zones: [
   { sel: '.jr-edit:has([data-entry-photo])', label: 'Drop photos to add to this entry', drop: files => Jr.dropPhotos(files) },
 ] });
 Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n === 'settings') && !typingInMain()) renderMain(); });
-// Older iPhone installs still launch with the original Today start URL.
-const fresh = !sessionStorage.getItem('daybook-session');
+// The opening screen is a per-device preference. Preserve invitation, reminder and task links.
 if (Jr.WIN) document.documentElement.classList.add('win');
-if (!Jr.WIN && (!location.hash || location.hash === '#/' || (fresh && location.hash === '#/today')))
-  history.replaceState(null, '', '#/inbox');
+const openingScreen = ['inbox', 'today', 'lists'].includes(prefs.openScreen) ? prefs.openScreen : 'inbox';
+const openingHash = openingScreen === 'lists' ? '#/' : '#/' + openingScreen;
+const keepLaunchLink = /^#\/(?:join(?:\/|$)|open\/|project\/[^/]+\/[^/]+)/.test(location.hash);
+if (!Jr.WIN && !keepLaunchLink)
+  history.replaceState(null, '', openingHash);
 takeOpenHash();
 sessionStorage.setItem('daybook-session', '1');
 let hiddenAt = null, hiddenHash;
