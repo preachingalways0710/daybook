@@ -180,7 +180,7 @@ export function update(id, patch) {
   const rec = records.get(id);
   if (!rec) return null;
   if (rec._received) patch = Object.fromEntries(Object.entries(patch).filter(([k]) =>
-    ['title', 'when', 'deadline', 'status', 'completedAt'].includes(k)));
+    ['title', 'notes', 'checklist', 'when', 'deadline', 'status', 'completedAt'].includes(k)));
   // Setting or clearing the date takes a to-do off Next, unless the change says otherwise.
   if (rec.type === 'task' && 'when' in patch && !('nextAt' in patch) && rec.nextAt) patch = { ...patch, nextAt: null };
   const t = stamp();

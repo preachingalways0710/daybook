@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS #__settings (
   value TEXT NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Explicit handoffs only. Never derive grants from waitingOn or project assignees.
+-- Direct account handoffs, including account-addressed Waiting On tasks.
+-- Project assignees still rely on project membership for access.
 CREATE TABLE IF NOT EXISTS #__handoffs (
   task_id VARCHAR(64) NOT NULL PRIMARY KEY,
   recipient CHAR(36) NOT NULL,

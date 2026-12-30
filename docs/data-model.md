@@ -15,7 +15,7 @@ Common fields on every record:
 | `order` | sort key |
 
 ## Task
-`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), nextAt (ms it was put on the Next list, or null; only counts while `when` is null), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done,due}] (due: optional 'YYYY-MM-DD'; the earliest open step's due date makes the to-do show up in Today/Upcoming like a deadline), waitingOn ({who, since, email?} | null), doneBy ({name, at}: checked off on the kids' page; counts only while `at` equals `completedAt`), status ('open'|'done'|'canceled'), completedAt`
+`title, notes, when (null | 'YYYY-MM-DD' | 'someday'), nextAt (ms it was put on the Next list, or null; only counts while `when` is null), deadline, projectId, headingId, areaId, tagIds[], checklist[{id,title,done,due}] (due: optional 'YYYY-MM-DD'; the earliest open step's due date makes the to-do show up in Today/Upcoming like a deadline), waitingOn ({who, since, email?} | null), assignee (account email or null), directTo (account email or null), doneBy ({name, at}: checked off on the kids' page; counts only while `at` equals `completedAt`), status ('open'|'done'|'canceled'), completedAt`
 
 ## Project
 `title, notes, areaId, when, deadline, tagIds, status, completedAt, color`
@@ -63,6 +63,7 @@ One session per finished or stopped focus. Shared with the project. `projectId` 
 - **Someday:** `when === 'someday'`
 - **Assigned to Others** (route `waiting`, called Waiting On before v1.60): `waitingOn` or `assignee` is someone else; grouped by person (`js/assigned.js`)
 - **Assigned to Me:** `assignee` or `waitingOn` is me
+- Direct account handoffs share the task title, notes, checklist, dates, status and completion with the assignee. A personal task waiting on a known Daybook account is delivered as a handoff too.
 - **Logbook:** done or canceled, newest first
 
 ## Sync plan (step 2)

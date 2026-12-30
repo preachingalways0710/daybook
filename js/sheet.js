@@ -98,7 +98,7 @@ export function renderSheet() {
     const direct = personal && Y.supportsHandoffs();
     const people = team ? Team.people(t.projectId) : pool;
     panel = `${team || direct ? `<div class="pn-label">Assign to</div><div class="tag-pick">${people.map(e => `<button type="button" class="tagf${t.assignee === e ? ' on' : ''}" data-act="${team ? 'assign' : 'direct'}" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.nameOf(e))}</button>`).join('')}</div>` : ''}
-      ${direct ? `<div class="pn-row"><input type="email" id="direct-email" aria-label="Daybook account email" placeholder="Daybook account email" autocapitalize="none"><button type="button" class="btn-small" data-act="direct">Assign</button></div><p class="muted small">Shares the title, dates and completion only.</p>` : ''}
+      ${direct ? `<div class="pn-row"><input type="email" id="direct-email" aria-label="Daybook account email" placeholder="Daybook account email" autocapitalize="none"><button type="button" class="btn-small" data-act="direct">Assign</button></div><p class="muted small">Shares the task title, notes, checklist, dates and completion.</p>` : ''}
       ${personal && !direct ? '<p class="muted small">Direct assignment needs a sync with the updated server.</p>' : ''}
       <div class="pn-label">Waiting on</div>
       ${!direct && pool.length ? `<div class="tag-pick">${pool.map(e => `<button type="button" class="tagf${t.waitingOn?.email === e ? ' on' : ''}" data-act="wait-who" data-email="${esc(e)}">${Team.avatar(e, esc)} ${esc(Team.plainName(e))}</button>`).join('')}</div>` : ''}${kidPick}
@@ -153,6 +153,8 @@ export function renderSheet() {
     d.innerHTML = `<form method="dialog" class="sh"><div class="sh-top">
       <button type="button" class="cb${t.status === 'done' ? ' on' : ''}" data-act="s-toggle" aria-label="Complete">${I.check}</button>
       <textarea class="sh-title" data-f="title" aria-label="Title">${esc(t.title)}</textarea></div>
+      ${notesBlock('notes', t.notes)}
+      ${t.checklist.length ? `<div class="cl">${t.checklist.map(clRow).join('')}</div>` : ''}
       <div class="pn-row"><label>When <input type="date" data-f="when" value="${esc(t.when || '')}"></label>
       <label>Deadline <input type="date" data-f="deadline" value="${esc(t.deadline || '')}"></label></div>
       <div class="sh-foot">Assigned to me<span class="flex"></span><button class="btn-done">Done</button></div></form>`;
