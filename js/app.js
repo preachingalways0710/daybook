@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.77.0';
+export const APP_VERSION = '1.77.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1431,14 +1431,17 @@ $('#selbar').addEventListener('click', async e => {
     pull = null; hideHint();
     if (e.touches.length !== 1 || $('#find')?.open || $('dialog[open]') || $('.guided-tour')) return;
     const el = e.target instanceof Element ? e.target : e.target?.parentElement;
-    if (!el || el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],.pull-search-hint')) return;
+    if (!el || el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],.pull-search-hint,.side-grip,.fab')) return;
     const touch = e.touches[0], area = scrollArea(el);
     if (area.scrollTop > 1) return;
-    pull = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dy: 0, active: false };
+    pull = { id: touch.identifier, x: touch.clientX, y: touch.clientY, at: Date.now(), dy: 0, active: false };
   }, { capture: true, passive: true });
   document.addEventListener('touchmove', e => {
     if (!pull || e.touches.length !== 1 || e.touches[0].identifier !== pull.id) return;
     const touch = e.touches[0], dx = touch.clientX - pull.x, dy = touch.clientY - pull.y;
+    // Holding first picks something up (calendar items, areas), so that drag is not a pull.
+    if (!pull.active && Date.now() - pull.at > 300) { pull = null; return; }
+    if (!pull.active && Math.hypot(dx, dy) < 8) return;   // too small to tell yet
     if (dy < 8 || Math.abs(dx) > Math.max(20, dy * .8)) { if (pull.active) hideHint(); pull = null; return; }
     pull.active = true; pull.dy = dy; e.preventDefault();
     const h = searchHint(); h.querySelector('span').textContent = dy >= 82 ? 'Release to search' : 'Pull down to search';
@@ -2789,8 +2792,9 @@ Feeds.initFeeds(() => { const n = state.route.name; if ((n === 'calendar' || n =
 if (Jr.WIN) document.documentElement.classList.add('win');
 const openingScreen = ['inbox', 'today', 'lists'].includes(prefs.openScreen) ? prefs.openScreen : 'inbox';
 const openingHash = openingScreen === 'lists' ? '#/' : '#/' + openingScreen;
-const keepLaunchLink = /^#\/(?:join(?:\/|$)|open\/|project\/[^/]+\/[^/]+)/.test(location.hash);
-if (!Jr.WIN && !keepLaunchLink)
+const keepLaunchLink = /^#\/(?:join(?:\/|$)|open\/|add(?:\?|$)|project\/[^/]+\/[^/]+)/.test(location.hash);
+const reloaded = !!sessionStorage.getItem('daybook-session') && location.hash.length > 2;   // a reload keeps the current view
+if (!Jr.WIN && !keepLaunchLink && !reloaded)
   history.replaceState(null, '', openingHash);
 takeOpenHash();
 sessionStorage.setItem('daybook-session', '1');
@@ -2802,7 +2806,7 @@ document.addEventListener('visibilitychange', () => {
   if (away >= 30 * 60000 && hiddenHash === location.hash && !openPending &&
       !/^#\/(?:project\/[^/]+\/.|join|add|open)/.test(location.hash) &&
       state.mode === 'tasks' && !$('dialog[open]') && !typingInMain() && !state.openTask)
-    go('#/inbox');
+    go({ today: '#/today', lists: '#/' }[prefs.openScreen] || '#/inbox');
 });
 await S.init();
 if (S.firstRun) { prefs.light = 'new'; savePrefs(); }
