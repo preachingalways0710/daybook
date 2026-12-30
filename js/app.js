@@ -31,7 +31,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.76.0';
+export const APP_VERSION = '1.77.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1407,6 +1407,51 @@ $('#selbar').addEventListener('click', async e => {
   let swallow = null;
   addEventListener('click', ev => { if (swallow && Date.now() < swallow.until && ev.target.closest?.('.task') === swallow.row) { ev.stopPropagation(); ev.preventDefault(); } swallow = null; }, true);
   main.addEventListener('touchend', end); main.addEventListener('touchcancel', end);
+}
+
+// Pull down at the top of any screen to open the existing search palette.
+{
+  let pull = null, hint = null;
+  const searchHint = () => {
+    if (!hint) {
+      hint = document.createElement('div'); hint.className = 'pull-search-hint'; hint.setAttribute('role', 'status'); hint.setAttribute('aria-live', 'polite');
+      hint.innerHTML = `${I.search}<span></span>`; document.body.append(hint);
+    }
+    return hint;
+  };
+  const hideHint = () => { if (hint) { hint.classList.remove('on', 'ready'); hint.querySelector('span').textContent = ''; } };
+  const scrollArea = el => {
+    for (let n = el; n && n !== document.body; n = n.parentElement) {
+      const overflow = getComputedStyle(n).overflowY;
+      if (/^(auto|scroll|overlay)$/.test(overflow) && n.scrollHeight > n.clientHeight + 1) return n;
+    }
+    return document.scrollingElement || document.documentElement;
+  };
+  document.addEventListener('touchstart', e => {
+    pull = null; hideHint();
+    if (e.touches.length !== 1 || $('#find')?.open || $('dialog[open]') || $('.guided-tour')) return;
+    const el = e.target instanceof Element ? e.target : e.target?.parentElement;
+    if (!el || el.closest('input,textarea,select,[contenteditable="true"],[role="textbox"],.pull-search-hint')) return;
+    const touch = e.touches[0], area = scrollArea(el);
+    if (area.scrollTop > 1) return;
+    pull = { id: touch.identifier, x: touch.clientX, y: touch.clientY, dy: 0, active: false };
+  }, { capture: true, passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!pull || e.touches.length !== 1 || e.touches[0].identifier !== pull.id) return;
+    const touch = e.touches[0], dx = touch.clientX - pull.x, dy = touch.clientY - pull.y;
+    if (dy < 8 || Math.abs(dx) > Math.max(20, dy * .8)) { if (pull.active) hideHint(); pull = null; return; }
+    pull.active = true; pull.dy = dy; e.preventDefault();
+    const h = searchHint(); h.querySelector('span').textContent = dy >= 82 ? 'Release to search' : 'Pull down to search';
+    h.classList.toggle('ready', dy >= 82); h.classList.add('on');
+  }, { capture: true, passive: false });
+  const finish = e => {
+    if (!pull) return;
+    const open = pull.active && pull.dy >= 82 && !$('dialog[open]') && !$('.guided-tour');
+    pull = null; hideHint();
+    if (open) { haptic(); quickFind(); }
+  };
+  document.addEventListener('touchend', finish, { capture: true, passive: true });
+  document.addEventListener('touchcancel', () => { pull = null; hideHint(); }, { capture: true, passive: true });
 }
 
 // ---------- attachments (photos and files on a to-do) ----------

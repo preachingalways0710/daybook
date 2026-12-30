@@ -758,6 +758,10 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .qa .att { margin-left: 34px; }
 
 /* ---------- swipes and the selection bar (phone) ---------- */
+.pull-search-hint { position: fixed; top: calc(12px + var(--safe-top)); left: 50%; z-index: 16010; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink2); box-shadow: 0 5px 18px rgba(0,0,0,.18); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; opacity: 0; transform: translate(-50%, -150%); transition: opacity .16s, transform .18s ease; pointer-events: none; }
+.pull-search-hint.on { opacity: 1; transform: translate(-50%, 0); }
+.pull-search-hint.ready { background: var(--blue); border-color: var(--blue); color: #fff; }
+.pull-search-hint svg { width: 18px; height: 18px; flex: none; }
 .task.swiping { transition: none; position: relative; z-index: 1; background: var(--bg); }
 .task { transition: transform .18s ease; }
 .task.sw-when { box-shadow: inset 5px 0 0 #f2b400; }
