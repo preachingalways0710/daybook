@@ -61,7 +61,7 @@ One session per finished or stopped focus. Shared with the project. `projectId` 
 - **Upcoming:** dated after today (or only a future deadline)
 - **Anytime:** everything active that is not in Inbox, Someday, future-dated or waiting
 - **Someday:** `when === 'someday'`
-- **Assigned to Others** (route `waiting`, called Waiting On before v1.60): `waitingOn` or `assignee` is someone else; grouped by person (`js/assigned.js`)
+- **Assigned to Others** (route `waiting`, called Waiting On before v1.60): tasks the account has waiting on another person or has assigned to another account, plus shared-project assignments. The other parent's private child tasks are not included; both parents' child tasks remain available on the kids' page.
 - **Assigned to Me:** `assignee` or `waitingOn` is me
 - Direct account handoffs share the task title, notes, checklist, dates, status and completion with the assignee. A personal task waiting on a known Daybook account is delivered as a handoff too.
 - **Logbook:** done or canceled, newest first
