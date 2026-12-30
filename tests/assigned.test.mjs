@@ -21,7 +21,8 @@ test('plain and signed out', () => {
   assert.equal(givenTo({}, ctx), null); assert.equal(isMine({}, ctx), false);
   assert.equal(isMine({ assignee: null }, { me: '', myName: '', kids: [] }), false);
 });
-test('what the other parent gave a child joins that group, apart from mine', () => {
-  const g = groupByPerson([W('Tom')], ctx, () => '', [{ id: 'o1', title: 'x', kids: ['Tom'], by: 'Ann' }, { id: 'o2', title: 'y', kids: ['Bea'], by: 'Ann' }]);
-  assert.deepEqual(g.map(x => [x.title, x.tasks.length, x.others.length]), [['Tom', 1, 1], ['Bea', 0, 1]]);
+test('groups only the signed-in account’s outgoing tasks', () => {
+  const g = groupByPerson([W('Tom')], ctx, () => '');
+  assert.deepEqual(g.map(x => [x.title, x.tasks.length]), [['Tom', 1]]);
+  assert.equal('others' in g[0], false);
 });

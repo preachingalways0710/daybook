@@ -177,22 +177,18 @@ function kids_view(array $t, array $for, array $row): array {
   }
   return $o;
 }
-// What the other parent gave the kids, still open, so the two don't over-assign. View only.
-// To-dos in a project both are in are left out: those sync the normal way.
+// The regular Daybook app gets the other parent's name for the Waiting On hint,
+// but never their private child tasks. Both parents' child tasks still appear on kids_list.
 function kids_other_parent(PDO $db, array $u): array {
   $owner = kids_row($db, $u['id']) ? $u : kids_linked_to($db, $u['id']);
   if (!$owner) return ['with' => [], 'tasks' => []];
-  $row = kids_row($db, $owner['id']); $with = []; $tasks = [];
-  if (!$row) return ['with' => [], 'tasks' => []];
+  $with = [];
+  if (!kids_row($db, $owner['id'])) return ['with' => [], 'tasks' => []];
   foreach (kids_parents($db, $owner) as $p) {
     if ($p['id'] === $u['id']) continue;
-    $with[] = $name = display_name($p['email']);
-    foreach (load($db, $p, ['task'], WAITING) as $t) {
-      if (($t['status'] ?? 'open') !== 'open' || !($for = kids_of($t, $row['kids'])) || can_access($db, $u, scope_of((object)$t))) continue;
-      $tasks[] = kids_view($t, $for, $row) + ['by' => $name, 'since' => (string)($t['waitingOn']['since'] ?? '')];
-    }
+    $with[] = display_name($p['email']);
   }
-  return ['with' => $with, 'tasks' => $tasks];
+  return ['with' => $with, 'tasks' => []];
 }
 function kids_list(PDO $db): array {
   [$u, $row] = kids_auth($db);
