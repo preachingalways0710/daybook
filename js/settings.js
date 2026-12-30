@@ -445,6 +445,7 @@ export function settingsView() {
       <h2>Appearance</h2>
       <div class="set-list">
         ${row('Theme', '', seg('theme', [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Auto']], prefs.theme || 'auto'))}
+        ${row('Opening screen', 'Choose what Daybook shows when it starts. On desktop, Lists shows the sidebar with Today open.', `<select data-act="opening-screen" aria-label="Opening screen"><option value="inbox"${(prefs.openScreen || 'inbox') === 'inbox' ? ' selected' : ''}>Inbox</option><option value="today"${prefs.openScreen === 'today' ? ' selected' : ''}>Today</option><option value="lists"${prefs.openScreen === 'lists' ? ' selected' : ''}>Lists</option></select>`)}
         ${row('Text size', touch ? `Auto follows your ${isTablet() ? 'iPad' : 'iPhone'}'s Text Size setting.` : '', seg('text-size', TEXT_SIZES, prefs.textSize || 'auto'))}
         ${row('App icon badge', touch ? 'Needs notifications turned on' : 'The number on Daybook’s icon in the Dock', `<select data-act="badge-mode" aria-label="App icon badge">${BADGE_MODES.map(([v, l]) => `<option value="${v}"${(prefs.badge || 'today') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
         ${touch && !isTablet() ? switchRow('Haptic taps', 'When you complete, swipe or drag', `data-act="haptics"${localStorage.getItem('daybook.haptics') === 'off' ? '' : ' checked'}`) : ''}
