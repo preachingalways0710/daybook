@@ -16,7 +16,7 @@ Daybook stays offline-first: the app reads and writes IndexedDB, and `js/sync.js
 ## Working together (v1.5.0)
 In a shared project each to-do can be **assigned** to a person (person button in the to-do, `task.assignee` = email) and gets **comments** (`comment` records: taskId, projectId, body, author). The ••• menu has **Activity**: `activity` records (projectId, taskId, text, by) written by `js/team.js` when someone adds, completes, cancels, reopens, assigns, schedules, moves in or deletes a to-do, or comments. All three sync like any record, scoped to the project. The API's `shared` action lists the shared projects and their people.
 
-Outside a shared project, assigning a task to a Daybook account or choosing that account under Waiting on sends a direct handoff. The recipient sees the task in Assigned to Me. Handoffs share the title, notes, checklist, dates, status and completion, and can be updated by either account. The API backfills saved account-addressed Waiting on tasks when handoff support is upgraded.
+Outside a shared project, assigning a task to a Daybook account or choosing that account under Waiting on sends a direct handoff. The recipient sees the task in Assigned to Me and edits it in the regular task details sheet. Handoffs share the title, notes, checklist, dates, status and completion, and can be updated by either account. The recipient's toolbar shows only these supported shared fields. The API backfills saved account-addressed Waiting on tasks when handoff support is upgraded.
 
 ## API (for the Claude connector and Apple Shortcuts later)
 `api/index.php?a=…`, JSON, `Authorization: Bearer <token>`:

@@ -45,6 +45,7 @@ export function renderSheet() {
   const t = S.get(state.openTask);
   const d = $('#sheet');
   if (!t) { if (d.open) d.close(); return; }
+  const received = !!t._received;
   const P = state.panel;
   const opt = (v, l, sel) => `<option value="${v}"${sel ? ' selected' : ''}>${esc(l)}</option>`;
   const p = projectOf(t), a = !p && t.areaId ? S.get(t.areaId) : null;
@@ -63,6 +64,7 @@ export function renderSheet() {
   if (p || a) chips.push(chip('list', `${p ? I.project(p.color) : I.area}${esc((p || a).title || 'Untitled')}${t.headingId && S.get(t.headingId) ? ' › ' + esc(S.get(t.headingId).title) : ''}`, false));
   for (const id of t.tagIds) { const tg = S.get(id); if (tg) chips.push(`<button type="button" class="sc-tag" data-act="panel" data-p="tags">${esc(tg.title)}</button>`); }
   const team = Team.shared(t.projectId);
+  if (received) chips.push(`<span class="sc"><span class="sc-main">${I.person}Assigned to me</span></span>`);
   if ((team || t.directTo) && t.assignee) chips.push(chip(team ? 'assign' : 'people', `${Team.avatar(t.assignee, esc)}${esc(Team.nameOf(t.assignee))}`));
   for (const n of S.list('note', n => n.taskId === t.id)) chips.push(`<button type="button" class="sc-note" data-act="goto-note" data-id="${n.id}" title="Open note">${N.NOTE_ICON}${esc(N.noteTitle(n))}</button>`);
 
@@ -149,18 +151,6 @@ export function renderSheet() {
       ${t.status === 'open' ? `<button type="button" data-act="s-cancel">${I.cancel}Cancel to-do</button>` : ''}
       <button type="button" data-act="s-delete" class="danger">${I.trash}Delete</button>
     </div>`;
-  if (t._received) {
-    d.innerHTML = `<form method="dialog" class="sh"><div class="sh-top">
-      <button type="button" class="cb${t.status === 'done' ? ' on' : ''}" data-act="s-toggle" aria-label="Complete">${I.check}</button>
-      <textarea class="sh-title" data-f="title" aria-label="Title">${esc(t.title)}</textarea></div>
-      ${notesBlock('notes', t.notes)}
-      ${t.checklist.length ? `<div class="cl">${t.checklist.map(clRow).join('')}</div>` : ''}
-      <div class="pn-row"><label>When <input type="date" data-f="when" value="${esc(t.when || '')}"></label>
-      <label>Deadline <input type="date" data-f="deadline" value="${esc(t.deadline || '')}"></label></div>
-      <div class="sh-foot">Assigned to me<span class="flex"></span><button class="btn-done">Done</button></div></form>`;
-    autoGrow($('#sheet .sh-title'));
-    return;
-  }
   if (state.compose) {
     const lst = p || a;
     d.innerHTML = `<form method="dialog" class="sh qa">
@@ -201,7 +191,7 @@ export function renderSheet() {
       ${t.checklist.map(clRow).join('')}
       <div class="cl-row"><span class="cl-plus">${I.plus}</span><input data-act="cl-new" placeholder="Add checklist item" aria-label="Add checklist item" enterkeyhint="done"></div>
     </div>` : ''}
-${attBlock(t)}
+${received ? '' : attBlock(t)}
     ${chips.length ? `<div class="sh-chips">${chips.join('')}</div>` : ''}
     ${panel ? `<div class="sh-panel">${panel}</div>` : ''}
     ${team ? `<div class="comments">
@@ -209,9 +199,11 @@ ${attBlock(t)}
       <div class="cmt-wrap"><input class="cmt-new" data-act="comment-new" placeholder="${Team.mentionable(t.projectId).length ? 'Add a comment, @ to mention' : 'Add a comment'}" aria-label="Add a comment" enterkeyhint="send" autocomplete="off"><div class="mention-pop" hidden></div></div>
     </div>` : ''}
     <div class="sh-foot">
-      ${tool('more', I.more, 'More', '')}
+      ${received ? '' : tool('more', I.more, 'More', '')}
       <span class="flex"></span>
-      ${tool('when', I.upcoming, 'When', keys('T / S'))}${tool('people', I.at, 'Assign or waiting on', keys('W'))}${tool('tags', I.tag, 'Tags', keys('#'))}${attTool}${tool('checklist', I.list, 'Checklist', keys('C'))}${tool('deadline', I.flag, 'Deadline', keys('D'))}
+      ${received
+        ? `${tool('when', I.upcoming, 'When', keys('T / S'))}${tool('checklist', I.list, 'Checklist', keys('C'))}${tool('deadline', I.flag, 'Deadline', keys('D'))}`
+        : `${tool('when', I.upcoming, 'When', keys('T / S'))}${tool('people', I.at, 'Assign or waiting on', keys('W'))}${tool('tags', I.tag, 'Tags', keys('#'))}${attTool}${tool('checklist', I.list, 'Checklist', keys('C'))}${tool('deadline', I.flag, 'Deadline', keys('D'))}`}
       <button class="btn-done" value="close">Done</button>
     </div>
   </form>`;
