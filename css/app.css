@@ -1427,6 +1427,21 @@ input.sw:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .jr-ned .b-ul::before { background: var(--jr-ink); }
 .jr-ned .b-task::before { border-radius: 3px; }
 .jr-ned .b-task[data-done]::before { background-color: var(--jr-ink); border-color: var(--jr-ink); }
+/* The day's goals: numbered, ruled lines like a paper planner (js/dayrows.js). Tap a number to check it off. */
+.jr-ned { --rule: #cfd8e0; --margin: #efb4b4; }
+:root[data-theme="dark"] .jr-ned { --rule: #3b4249; --margin: #6f4343; }
+.jr-ned .b[data-row] {
+  margin: 0; min-height: 44px; padding: 10px 6px 9px 50px; line-height: 24px;
+  border-bottom: 1px solid var(--rule); background: linear-gradient(var(--margin), var(--margin)) 38px 0 / 1px 100% no-repeat;
+}
+.jr-ned .b[data-row="1"] { border-top: 1px solid var(--rule); }
+.jr-ned .b[data-row]::before {
+  content: attr(data-row); left: 0; top: 0; width: 38px; height: 43px; border: 0; border-radius: 0; background: none;
+  display: grid; place-items: center; color: var(--ink3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums;
+}
+.jr-ned .b[data-row][data-done] { text-decoration: line-through; }
+.jr-ned .b[data-row][data-done]::before { content: '✓'; color: var(--jr-ink); font-weight: 700; }
+.jr-ned .b[data-row] + .b:not([data-row]) { margin-top: 20px; }
 .jr-photos { display: grid; gap: 6px; margin: 16px 0; grid-template-columns: repeat(2, 1fr); }
 .jr-photos.n1 { grid-template-columns: 1fr; }
 .jr-ph { position: relative; border-radius: 10px; overflow: hidden; background: var(--chip); aspect-ratio: 4 / 3; }
