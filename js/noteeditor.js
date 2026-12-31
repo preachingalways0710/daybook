@@ -8,6 +8,8 @@
 //   "| a | b |" table, "![](att:<id>)" photo and "[name.pdf](att:<id>)" file (attachment records
 //   with noteId; older notes hold photos as "![](data:image/...)"), **bold**, *italic*, ~~strike~~.
 
+import * as R from './dayrows.js';
+
 const TYPES = ['title', 'h1', 'h2', 'h3', 'p', 'ul', 'ol', 'task', 'q'];
 const LISTY = ['ul', 'ol', 'task', 'q'];
 const SAFE_IMG = /^(att:[A-Za-z0-9-]{8,64}|data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s)]+)$/;
@@ -91,8 +93,9 @@ export function serialize(root) {
   const first = kids[0];
   const hasTitle = !root.hasAttribute('data-body-only') && first && !first.matches('.b-img, .b-table');
   const title = hasTitle ? first.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : '';
-  const lines = [];
+  const lines = [], after = new Set(goalSections(root).map(s => s.next));   // a blank line closes the day's rows
   for (const el of kids.slice(hasTitle ? 1 : 0)) {
+    if (after.has(el)) lines.push('');
     const ty = typeOf(el), pad = '  '.repeat(indOf(el)), t = inl(el);
     if (el.dataset.md) lines.push(el.dataset.md);
     else if (ty === 'img') { const im = el.querySelector('img'), src = im?.dataset.attImg ? 'att:' + im.dataset.attImg : im?.getAttribute('src'); if (src) lines.push(`![](${src})`); }
@@ -151,6 +154,62 @@ function newBlock(type, ind) {
   d.innerHTML = '<br>'; return d;
 }
 
+// ---------- the day's ruled rows (js/dayrows.js), only in editors with data-goals ----------
+const isRow = el => !!el && el.nodeType === 1 && el.dataset.row !== undefined;
+const isEmpty = el => !el.textContent.replace(/\u200b/g, '').trim();
+function goalSections(root) {
+  const mode = root.dataset?.goals; if (!mode) return [];
+  const out = []; let cur = null;
+  for (const el of root.children) {
+    const ty = typeOf(el), t = el.textContent.replace(/\u00a0/g, ' ').trim();
+    const h = /^h[1-3]$/.test(ty) ? t : ty === 'p' && t ? R.headingOf(inl(el)) : null;
+    if (h === null) { if (cur) cur.els.push(el); continue; }
+    if (cur) cur.next = el;
+    cur = null;
+    if (R.GOAL_H.test(h)) out.push(cur = { head: el, title: h, els: [], next: null });
+  }
+  // Older entries: a section of ordinary text stays text.
+  return mode === 'lists' ? out.filter(s => s.els.every(isEmpty) || s.els.some(e => typeOf(e) === 'task')) : out;
+}
+function goalRows(root) {
+  if (!root.dataset?.goals) return;
+  const here = curBlock(root), rows = new Set();
+  for (const s of goalSections(root)) {
+    let n = 0, last = s.head;
+    for (const el of s.els) {
+      const ty = typeOf(el);
+      if (el.matches('.b-img, .b-table') || ty === 'q') { last = el; continue; }
+      if (ty === 'p' && isEmpty(el) && el !== here) { el.remove(); continue; }
+      if (ty !== 'task') setType(el, 'task');
+      delete el.dataset.ind;
+      rows.add(el); el.dataset.row = ++n; last = el;
+    }
+    for (const want = R.rowsFor(s.title); n < want;) { const el = newBlock('task'); last.after(el); rows.add(el); el.dataset.row = ++n; last = el; }
+  }
+  for (const el of root.querySelectorAll(':scope > [data-row]')) if (!rows.has(el)) delete el.dataset.row;
+}
+// Spare empty rows at the end go once the list is longer than it needs to be.
+function trimRows(root, row) {
+  const s = goalSections(root).find(x => x.els.includes(row)); if (!s) return;
+  const rows = s.els.filter(e => typeOf(e) === 'task');
+  while (rows.length > R.rowsFor(s.title) && isEmpty(rows[rows.length - 1]) && rows[rows.length - 1] !== row) rows.pop().remove();
+}
+// Items land one per row, from the row with the caret: empty rows are filled first, then new ones are added.
+function fillRows(root, row, items, ctx) {
+  let at = row, first = true;
+  for (const t of items) {
+    if (!first || !isEmpty(at)) {
+      const next = at.nextElementSibling;
+      if (isRow(next) && isEmpty(next)) at = next;
+      else { const el = newBlock('task'); el.dataset.row = ''; at.after(el); at = el; }
+    }
+    first = false;
+    const tmp = document.createElement('div'); tmp.innerHTML = bodyHTML('- [ ] ' + t, ctx);
+    at.innerHTML = tmp.firstElementChild.innerHTML; delete at.dataset.done;
+  }
+  trimRows(root, at); placeCaret(at, true);
+}
+
 // Keep every child a block, with a title first in editors that have one.
 export function normalize(root) {
   for (const c of [...root.childNodes]) {
@@ -160,6 +219,7 @@ export function normalize(root) {
       c.classList.add('b'); if (!/\bb-\w/.test(c.className)) c.classList.add('b-p');
     }
   }
+  goalRows(root);
   if (root.hasAttribute('data-body-only')) {
     for (const el of root.querySelectorAll(':scope > .b-title')) setType(el, 'h1');
     if (!root.firstElementChild || root.lastElementChild.matches('.b-img, .b-table')) root.append(newBlock('p'));
@@ -285,13 +345,49 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     else setType(b, k);
     changed();
   });
-  const changed = (now) => {
-    normalize(root); clearTimeout(timer);
+  // Undo and redo for this editor. Lists, pasting and Enter change the page directly, which the
+  // browser's own undo knows nothing about, so ⌘Z / Ctrl+Z steps through snapshots instead.
+  const past = [], future = [];
+  let last = null, typedAt = 0;
+  const snap = () => ({ html: root.innerHTML, at: caretPos(root) });
+  const reset = () => { past.length = future.length = 0; typedAt = 0; last = snap(); };
+  const record = kind => {   // kind: 'type' joins with the typing just before it
+    const now = snap();
+    if (now.html === last.html) { last.at = now.at; return; }
+    const t = Date.now();
+    if (!(kind === 'type' && t - typedAt < 1200 && past.length)) {
+      past.push(last);
+      for (let size = past.reduce((n, s) => n + s.html.length, 0); past.length > 1 && (past.length > 200 || size > 8e6);) size -= past.shift().html.length;
+    }
+    typedAt = kind === 'type' ? t : 0;
+    future.length = 0; last = now;
+  };
+  const travel = (from, to) => {
+    record();   // anything not noted yet is a step of its own
+    if (!from.length) return;
+    to.push(last); last = from.pop(); typedAt = 0;
+    slash.close(); root.innerHTML = last.html; setCaret(root, last.at);
+    clearTimeout(timer); onChange(serialize(root));
+  };
+  const changed = (now, kind) => {
+    normalize(root); clearTimeout(timer); record(kind);
     if (now) onChange(serialize(root)); else timer = setTimeout(() => onChange(serialize(root)), 350);
   };
 
+  reset();
+  root.addEventListener('beforeinput', e => {   // Edit menu, shake to undo
+    if (e.inputType === 'historyUndo') { e.preventDefault(); travel(past, future); }
+    else if (e.inputType === 'historyRedo') { e.preventDefault(); travel(future, past); }
+    else if (e.inputType !== 'insertCompositionText') last.at = caretPos(root) || last.at;   // undo puts the caret back here
+  });
+
   root.addEventListener('input', e => {
     const blk = curBlock(root);
+    // A row already is a list line: a "- " or "1. " typed out of habit is not part of the text.
+    if (isRow(blk) && e.inputType === 'insertText' && e.data === ' ') {
+      const m = blk.textContent.replace(/\u00a0/g, ' ').match(/^(?:[-*•]|\d{1,2}[.)]|\[\s?\])\s/);
+      if (m && caretAfter(blk, m[0].length)) { removePrefix(blk, m[0].length); fillEmpty(blk); placeCaret(blk); }
+    }
     // "- " makes a bullet, "1. " a numbered list, "[] " a checkbox, "# " a heading…
     if (blk && e.inputType === 'insertText' && e.data === ' ' && blk.matches('.b-p')) {
       const txt = blk.textContent.replace(/ /g, ' ');
@@ -304,13 +400,18 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     }
     if (blk && blk.matches('.b-p') && /^\/[^\s/]{0,12}$/.test(blk.textContent.replace(/\u00a0/g, ' '))) slash.show(blk);
     else slash.close();
-    changed();
+    changed(false, /^(insertText|insertCompositionText|deleteContentBackward)$/.test(e.inputType) ? 'type' : undefined);
   });
 
   root.addEventListener('keydown', e => {
     if (slash.key(e)) return;
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key;
+    if (mod && !e.altKey && (k.toLowerCase() === 'z' || (k.toLowerCase() === 'y' && !e.shiftKey))) {
+      e.preventDefault();
+      if (k.toLowerCase() === 'y' || e.shiftKey) travel(future, past); else travel(past, future);
+      return;
+    }
     if (mod && e.shiftKey) {
       const cmd = { t: 'title', h: 'h2', j: 'h3', b: 'p', l: 'task', '7': 'ul', '&': 'ul', '9': 'ol', '(': 'ol' }[k.toLowerCase()];
       if (cmd) { e.preventDefault(); format(root, cmd); changed(); return; }
@@ -340,9 +441,11 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
       }
       return;
     }
-    const blk = curBlock(root); if (!blk) return;
+    let blk = curBlock(root); if (!blk) return;
+    if (isRow(blk) && !mod && !e.isComposing && rowKey(e, blk)) return;
     if (k === 'Enter' && !mod && !e.isComposing) {
       e.preventDefault();
+      blk = clearSelection(root) || blk;
       const ty = typeOf(blk);
       if (LISTY.includes(ty) && !blk.textContent.trim()) {
         if (indOf(blk) > 0) blk.dataset.ind = indOf(blk) - 1; else setType(blk, 'p');
@@ -368,6 +471,42 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     }
   });
 
+  // Keys in the day's rows: Enter and Tab go down the page, Backspace closes the gap. True when handled.
+  function rowKey(e, row) {
+    const k = e.key, next = row.nextElementSibling, prev = row.previousElementSibling;
+    if (k === 'Tab') {
+      const to = e.shiftKey ? prev : next;
+      e.preventDefault(); if (to && !to.matches('.b-img, .b-table')) placeCaret(to, true);
+      return true;
+    }
+    if (!getSelection().isCollapsed) return false;
+    if (k === 'Enter') {
+      const r = document.createRange(); r.selectNodeContents(row); r.setStart(getSelection().anchorNode, getSelection().anchorOffset);
+      if (r.toString().trim()) return false;   // in the middle of a line: split it
+      if (isRow(next) && isEmpty(next)) { e.preventDefault(); placeCaret(next); return true; }
+      if (!isEmpty(row)) return false;         // last line written: one more row
+      e.preventDefault();
+      if (isRow(next)) placeCaret(next);
+      else if (next) {                         // done with the list: on to the section below
+        const under = next.nextElementSibling;
+        placeCaret(/b-h[1-3]/.test(next.className) && under && !under.matches('.b-img, .b-table') ? under : next, true);
+      } else { const h = newBlock('h2'), p = newBlock('p'); h.textContent = 'Notes'; row.after(h, p); placeCaret(p); changed(); }
+      return true;
+    }
+    if (k === 'Backspace' && caretAtStart(row)) {
+      e.preventDefault();
+      if (!isRow(prev)) return true;
+      if (isEmpty(row)) { row.remove(); placeCaret(prev, true); }
+      else if (isEmpty(prev)) prev.remove();
+      else {
+        const seam = document.createTextNode(' '); prev.append(seam, ...row.childNodes); row.remove();
+        const r = document.createRange(), s = getSelection(); r.setStartAfter(seam); r.collapse(true); s.removeAllRanges(); s.addRange(r);
+      }
+      changed(); return true;
+    }
+    return false;
+  }
+
   // Tap the circle to tick a checklist item; tap a link to open it.
   root.addEventListener('mousedown', e => {
     const b = e.target.closest('.b-task');
@@ -388,13 +527,23 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
   root.addEventListener('paste', async e => {
     const files = [...(e.clipboardData?.files || [])].filter(takes);
     if (files.length) { e.preventDefault(); onImages(files); return; }
-    const text = e.clipboardData?.getData('text/plain');
+    const text = e.clipboardData?.getData('text/plain')?.replace(/\r/g, '');
     if (text == null) return;
     e.preventDefault();
-    if (!text.includes('\n')) { document.execCommand('insertText', false, text); return; }
-    const blk = curBlock(root);
+    // Copied from a Daybook page: its lists, checks and headings come along (plain text loses them).
+    const md = ownMarkdown(e.clipboardData.getData('text/html')) || text;
+    const row = curBlock(root);
+    if (isRow(row) && (md.includes('\n') || /^\s*(?:[-*•☐]|\d{1,2}[.)])\s/.test(md))) {
+      const items = R.itemsOf(md, goalSections(root).find(s => s.els.includes(row))?.title);
+      if (items) {
+        if (items.length) { fillRows(root, clearSelection(root) || row, items, ctx); changed(); }
+        return;
+      }
+    }
+    if (!md.includes('\n') && (md === text || !row || row.textContent)) { document.execCommand('insertText', false, text); return; }
+    const blk = clearSelection(root);
     const tail = blk ? splitBlock(blk, 'p') : null;
-    const tmp = document.createElement('div'); tmp.innerHTML = bodyHTML(text.replace(/\r/g, ''), ctx);
+    const tmp = document.createElement('div'); tmp.innerHTML = bodyHTML(md, ctx);
     const kids = [...tmp.children];
     if (tail) { tail.before(...kids); if (!tail.textContent.trim()) tail.remove(); } else root.append(...kids);
     if (blk && !blk.textContent.trim() && !blk.matches('.b-title')) blk.remove();
@@ -402,7 +551,64 @@ export function attach(root, { onChange, onImages, onFile, ctx }) {
     changed();
   });
   root.addEventListener('blur', () => { slash.close(); changed(true); });
-  return { flush: () => changed(true) };
+  return { flush: () => changed(true), reset };
+}
+
+// The highlighted lines as plain text with the heading above them: [{text, section}].
+export function selectedLines(root) {
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed || !root.contains(s.anchorNode) || !root.contains(s.focusNode)) return [];
+  const range = s.getRangeAt(0), out = [];
+  let section = '';
+  for (const el of root.children) {
+    const ty = typeOf(el), text = el.textContent.replace(/\u00a0/g, ' ').trim();
+    if (/^h[1-3]$/.test(ty)) { section = text; continue; }
+    if (!text || el.matches('.b-img, .b-table') || !range.intersectsNode(el)) continue;
+    // A selection that only touches the end of one line or the start of the next does not take that line.
+    const part = document.createRange(); part.selectNodeContents(el);
+    if (el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+    if (el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+    if (part.toString().trim()) out.push({ text: R.bare(text), section });
+  }
+  return out;
+}
+
+// Markdown of blocks copied from a Daybook editor, or '' when the copied HTML is from somewhere else.
+function ownMarkdown(html) {
+  if (!html || !/class="b b-/.test(html)) return '';
+  const doc = new DOMParser().parseFromString(html, 'text/html'), box = doc.createElement('div');
+  box.setAttribute('data-body-only', '');
+  box.append(...[...doc.querySelectorAll('.b')].filter(el => !el.parentElement.closest('.b')));
+  return serialize(box).body;
+}
+// Delete the highlighted text and join its first and last lines. Returns the line with the caret.
+function clearSelection(root) {
+  const s = getSelection(); if (!s.rangeCount) return null;
+  const top = n => { if (n === root) return null; while (n && n.parentNode !== root) n = n.parentNode; return n; };
+  const r = s.getRangeAt(0); if (r.collapsed) return curBlock(root);
+  const a = top(r.startContainer), b = top(r.endContainer);
+  r.deleteContents();
+  if (!a || !b || a === b) { if (a) fillEmpty(a); return a || curBlock(root); }
+  const mark = document.createTextNode(''); a.append(mark, ...b.childNodes); b.remove();
+  const c = document.createRange(); c.setStartBefore(mark); c.collapse(true); s.removeAllRanges(); s.addRange(c);
+  if (!a.textContent && !a.querySelector('img, br')) { a.innerHTML = '<br>'; placeCaret(a); }
+  return a;
+}
+// Where the caret is, as [line, characters into it], so undo can put it back.
+function caretPos(root) {
+  const blk = curBlock(root), s = getSelection(); if (!blk || !blk.contains(s.focusNode)) return null;
+  const r = document.createRange(); r.selectNodeContents(blk); r.setEnd(s.focusNode, s.focusOffset);
+  return [[...root.children].indexOf(blk), r.toString().length];
+}
+function setCaret(root, at) {
+  const el = at && root.children[Math.min(at[0], root.children.length - 1)]; if (!el) return;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let n = at[1], t;
+  while ((t = w.nextNode())) {
+    if (n <= t.nodeValue.length) { const r = document.createRange(), s = getSelection(); r.setStart(t, n); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; }
+    n -= t.nodeValue.length;
+  }
+  placeCaret(el, true);
 }
 
 function toggleTask(b) { if (b.dataset.done) delete b.dataset.done; else b.dataset.done = '1'; }

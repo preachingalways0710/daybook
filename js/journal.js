@@ -9,6 +9,7 @@
 // #/entry/<id> (one entry).
 import * as S from './store.js';
 import * as E from './noteeditor.js';
+import { GOAL_H, tidyRows } from './dayrows.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 let C = null;   // context from app.js: esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile, fmtSize, isJournal
@@ -116,7 +117,7 @@ function column() {
 }
 
 const thumbs = ph => ph.length > 1 ? `<span class="jr-thumbs n${Math.min(ph.length, 4)}">${ph.slice(0, 4).map(p => `<img data-jimg="${p.id}" alt="">`).join('')}</span>` : `<img class="jr-thumb" data-jimg="${ph[0].id}" alt="">`;
-function checks(e) { const all = e.body.match(/^\s*[-*]\s+\[( |x|X)\]/gm) || []; return all.length ? `☑ ${all.filter(x => /x/i.test(x)).length}/${all.length}` : ''; }
+function checks(e) { const all = e.body.match(/^\s*[-*]\s+\[( |x|X)\][ \t]*\S/gm) || []; return all.length ? `☑ ${all.filter(x => /\[x/i.test(x)).length}/${all.length}` : ''; }
 function rowHTML(e, showDay) {
   const ph = photosOf(e.id), t = entryTitle(e), sn = snippet(e), d = D(e.date);
   const meta = [e.starred && J.star(true), fmtTime(e.time), checks(e), e.place && C.esc(e.place), e.weather && weatherText(e.weather), ...(e.tags || []).map(x => C.esc(x))].filter(Boolean);
@@ -219,9 +220,12 @@ function otdView() {
 }
 
 // ---------- one entry ----------
+// The day's goals show as ruled rows (js/dayrows.js). In entries older than a week, a goals section of ordinary text stays text.
+const fresh = e => !!e.template || e.date >= S.addDays(S.today(), -7);
+const pageBody = e => tidyRows(e.body, fresh(e));
 function entryHTML(e) {
-  const ctx = { esc: C.esc, linkify: C.linkify };
-  return e.template ? E.editorHTML(e, ctx) : E.bodyHTML(e.body, ctx);
+  const ctx = { esc: C.esc, linkify: C.linkify }, body = pageBody(e);
+  return e.template ? E.editorHTML({ ...e, body }, ctx) : E.bodyHTML(body, ctx);
 }
 
 function editorView(id) {
@@ -232,14 +236,14 @@ function editorView(id) {
     <div class="jr-edbar"><a class="jr-back" href="#/journal/info">${C.I.back}Journal</a><span class="jr-edbar-date">Daily Template</span><span class="flex"></span></div>
     <div class="jr-page">
     <div class="jr-tpl-note"><b>Daily template.</b> New entries start with this text. <code>{date}</code> becomes the entry's date. Lines under a heading with “today” become to-dos for Today when you tap ${J.todo} To-dos in an entry; other lists go to your Inbox.</div>
-    <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" role="textbox" aria-multiline="true" aria-label="Daily template">${E.editorHTML(e, { esc: C.esc, linkify: C.linkify })}</div></div>
+    <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" data-goals="all" role="textbox" aria-multiline="true" aria-label="Daily template">${entryHTML(e)}</div></div>
   </div>`;
   const ago = (() => { const n = Math.round((D(S.today()) - D(e.date)) / 86400000); return n <= 0 ? '' : n < 30 ? `${n} day${n === 1 ? '' : 's'} ago` : n < 365 ? `${Math.round(n / 30)} month${Math.round(n / 30) === 1 ? '' : 's'} ago` : `${Math.floor(n / 365)} year${Math.floor(n / 365) === 1 ? '' : 's'} ago`; })();
   return `<div class="jr-edit">
     <div class="jr-edbar">
       <a class="jr-back" href="#/journal/${ui.tab}">${C.I.back}<span>Journal</span></a>
       <span class="flex"></span>
-      <button type="button" class="ntb jr-todo-btn" data-jact="todos" aria-label="Make to-dos from this entry" title="Make to-dos from the lists in this entry">${J.todo}<span>To-dos</span></button>
+      <button type="button" class="ntb jr-todo-btn" data-jact="todos" aria-label="Make to-dos from this entry" title="Make to-dos from the lines you highlight, or from the lists in this entry">${J.todo}<span>To-dos</span></button>
       <button type="button" class="ntb jr-star-btn${e.starred ? ' on' : ''}" data-jact="star" aria-label="${e.starred ? 'Remove star' : 'Star this entry'}" title="${e.starred ? 'Starred' : 'Star'}">${J.star(e.starred)}</button>
       <label class="ntb" title="Add photos" aria-label="Add photos">${J.media}<input type="file" accept="image/*" multiple data-entry-photo data-note-photo hidden></label>
       <button type="button" class="ntb" data-jact="del" aria-label="Delete entry" title="Delete entry">${C.I.trash}</button>
@@ -249,7 +253,7 @@ function editorView(id) {
     <div class="jr-page">
       <h1 class="jr-entry-date"><time datetime="${C.esc(e.date)}">${C.esc(entryTitle(e))}</time></h1>
       ${e.title.trim() && e.title.trim() !== entryTitle(e) ? `<p class="jr-entry-preface">${C.esc(e.title)}</p>` : ''}
-      <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" data-body-only role="textbox" aria-multiline="true" aria-label="Journal entry">${entryHTML(e)}</div>
+      <div class="ned jr-ned" contenteditable="true" spellcheck="true" data-entry-ed="${e.id}" data-body-only data-goals="${fresh(e) ? 'all' : 'lists'}" role="textbox" aria-multiline="true" aria-label="Journal entry">${entryHTML(e)}</div>
       ${ph.length ? `<div class="jr-photos n${Math.min(ph.length, 3)}">${ph.map(p => `<div class="jr-ph"><button type="button" data-jact="photo-open" data-id="${p.id}" aria-label="Open photo"><img data-jimg="${p.id}" alt=""></button><button type="button" class="img-x" data-jact="photo-del" data-id="${p.id}" aria-label="Remove photo">×</button></div>`).join('')}</div>` : ''}
       ${e.lat != null ? mapHTML(e) : ''}
       <div class="jr-meta-card">
@@ -324,6 +328,7 @@ export function mount() {
     onChange: ({ title, body }) => {
       const e = S.get(id); if (!e) return;
       if (!e.template) title = e.title;
+      if (e.title === title && body === pageBody(e).replace(/(\n[ \t]*)+$/, '')) return;   // only the empty rows were added
       seen = title + '\u0000' + body;
       if (e.title !== title || e.body !== body) S.update(id, { title, body });
       const w = $('.jr-words'); if (w) w.textContent = wordsOf(S.get(id)) + ' words';
@@ -388,12 +393,11 @@ export function openWindow(id) {
 }
 
 // ---------- goals for the day: checkbox lines under a "goals" heading in today's entry, shown on Today ----------
-const GOAL_H = /goal|meta|to do today|things to do today/i;
 export function dayGoals(date = S.today()) {
   return entries().filter(e => e.date === date).flatMap(entryGoals);
 }
 function entryGoals(e) {
-  const lines = e.body.split('\n'), out = [];
+  const lines = pageBody(e).split('\n'), out = [];
   let inGoals = false;
   lines.forEach((l, i) => {
     const h = l.match(/^#{1,6}\s+(.*)$/) || l.match(/^\*\*(.+)\*\*\s*$/);
@@ -405,7 +409,7 @@ function entryGoals(e) {
 }
 function toggleGoal(id, i) {
   const e = S.get(id); if (!e) return;
-  const lines = e.body.split('\n'); if (!lines[i]) return;
+  const lines = pageBody(e).split('\n'); if (!lines[i]) return;
   lines[i] = lines[i].replace(/\[( |x|X)\]/, (_, c) => c === ' ' ? '[x]' : '[ ]');
   S.update(id, { body: lines.join('\n') });
 }
@@ -451,7 +455,7 @@ function mapHTML(e) {
 // ---------- to-dos from an entry ("5 things to do today", "This week") ----------
 function todoLines(e) {
   const out = []; let section = '';
-  for (const line of e.body.split('\n')) {
+  for (const line of pageBody(e).split('\n')) {
     let m;
     if ((m = line.match(/^#{1,3}\s+(.*)/)) || (m = line.match(/^\*\*(.+)\*\*\s*:?\s*$/))) { section = m[1].replace(/[*_]/g, '').trim(); continue; }
     if ((m = line.match(/^\s*(?:[-*•]\s+(?:\[( |x|X)\]\s*)?|\d+[.)]\s+)(.*)/))) {
@@ -462,31 +466,37 @@ function todoLines(e) {
   }
   return out;
 }
-const isToday = s => /today|hoje|\bdia\b|daily/i.test(s);
+const isToday = s => /today|\bday\b|hoje|\bdia\b|daily/i.test(s);
+const isPast = s => /yesterday|ontem/i.test(s);   // what was done yesterday is not a to-do
 const isPrayer = s => /pray|ora[çc][aã]o|orar|pedidos/i.test(s);
+let picked = [];   // the lines highlighted when the To-dos button was pressed
 async function makeTodos(id) {
+  const marked = picked; picked = [];
+  if (ed && edId === id) ed.flush();   // what was typed a moment ago counts
   const e = S.get(id); if (!e) return;
-  const lines = todoLines(e), made = new Set(e.madeTodos || []);
-  if (!lines.length) { C.toast('No list items in this entry yet. Write them as - or 1. lines.'); return; }
+  const lines = marked.length ? marked : todoLines(e), made = new Set(e.madeTodos || []);
+  if (!lines.length) { C.toast('Highlight the lines you want as to-dos, or write them in your goals for the day.'); return; }
   let h = '<div class="jr-mklist">', sec = null;
   lines.forEach((l, i) => {
     if (l.section !== sec) { sec = l.section; h += `<div class="jr-mk-sec"><b>${C.esc(sec || 'Lists')}</b><select data-mksec="${i}" aria-label="Where these go">${[['today', 'Today'], ['inbox', 'Inbox'], ['tomorrow', 'Tomorrow'], ...(C.prayerOn?.() ? [['prayer', 'Prayer list']] : [])].map(([v, t]) => `<option value="${v}"${(isPrayer(sec) && C.prayerOn?.() ? 'prayer' : isToday(sec) ? 'today' : 'inbox') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`; }
-    h += `<label class="chk"><input type="checkbox" data-mk="${i}"${made.has(l.text) ? '' : ' checked'}> ${C.esc(l.text)}${made.has(l.text) ? ' <span class="muted small">(added before)</span>' : ''}</label>`;
+    h += `<label class="chk"><input type="checkbox" data-mk="${i}"${!marked.length && (made.has(l.text) || isPast(l.section)) ? '' : ' checked'}> ${C.esc(l.text)}${made.has(l.text) ? ' <span class="muted small">(added before)</span>' : ''}</label>`;
   });
   const r = await C.ask({ title: 'Make to-dos', ok: 'Add to-dos', extra: h + '</div>' });
   if (!r) return;
   const dlg = document.getElementById('prompt');
   let dest = 'inbox', n = 0;
-  const picked = new Set([...dlg.querySelectorAll('input[data-mk]:checked')].map(x => +x.dataset.mk));
+  const tasks = [];
+  const ticked = new Set([...dlg.querySelectorAll('input[data-mk]:checked')].map(x => +x.dataset.mk));
   const secDest = new Map([...dlg.querySelectorAll('select[data-mksec]')].map(x => [+x.dataset.mksec, x.value]));
   lines.forEach((l, i) => {
     if (secDest.has(i)) dest = secDest.get(i);
-    if (!picked.has(i)) return;
+    if (!ticked.has(i)) return;
     if (dest === 'prayer') { C.toPrayer(l.text); made.add(l.text); n++; return; }
     const when = dest === 'today' ? S.today() : dest === 'tomorrow' ? S.addDays(S.today(), 1) : null;
-    S.create('task', { title: l.text, when, captured: true, order: S.topOrder() });
+    tasks.push({ title: l.text, when, captured: true });
     made.add(l.text); n++;
   });
+  for (const t of tasks.reverse()) S.create('task', { ...t, order: S.topOrder() });   // the first line ends up on top
   if (n) { S.update(id, { madeTodos: [...made].slice(-200) }); C.toast(`Added ${n} to-do${n === 1 ? '' : 's'}`); }
 }
 
@@ -643,6 +653,12 @@ export function initJournal(ctx) {
       }
     }
   });
+  // Pressing To-dos: note what is highlighted first, because the press can clear it.
+  document.addEventListener('pointerdown', ev => {
+    if (!ev.target.closest('[data-jact="todos"]')) return;
+    const root = $('[data-entry-ed]'); picked = root ? E.selectedLines(root) : [];
+  }, true);
+  document.addEventListener('mousedown', ev => { if (ev.target.closest('[data-jact="todos"]')) ev.preventDefault(); });
   // Capture phase: runs before the Notes photo handler, which clears the picker.
   document.addEventListener('change', ev => {
     const el = ev.target;
@@ -674,7 +690,7 @@ export function initJournal(ctx) {
     const e = S.get(edId), root = document.querySelector(`[data-entry-ed="${edId}"]`);
     if (!e || !root || e.title + '\u0000' + e.body === seen) return;
     seen = e.title + '\u0000' + e.body;
-    if (root.contains(document.activeElement)) { root.innerHTML = entryHTML(e); E.normalize(root); }
+    if (root.contains(document.activeElement)) { root.innerHTML = entryHTML(e); E.normalize(root); ed.reset(); }
   });
   // N writes a new entry while you are in the Journal.
   window.addEventListener('keydown', ev => {

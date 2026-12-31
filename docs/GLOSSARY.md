@@ -37,4 +37,5 @@ Words used in Daybook's code, docs and conversations, so everyone (people and AI
 | **Dirty** | A record changed on this device and not yet uploaded. |
 | **Shell** | The files the service worker caches so the app opens offline (`sw.js` SHELL list). |
 | **Tablet (iPad) layout** | The wide layout on a touch screen: bigger buttons and a button that hides the sidebar (`js/tablet.js`, `TABLET_MQ`). Narrow split screen uses the phone layout. |
+| **Day's rows** | The numbered, ruled lines under a “goals for the day” heading in a journal entry (`js/dayrows.js`): five to start, stored as checklist lines, and shown on Today. |
 | **Tucked sidebar** | On an iPad in portrait, Notes, Calendar, Journal, Goals and Matrix hide the sidebar; it slides in over the page. |
