@@ -37,11 +37,14 @@
 <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)" href="icons/splash/splash-1320x2868-dark.png">
 <script>try{if(localStorage.getItem('daybook-kids-key')&&!localStorage.getItem('daybook-session'))location.replace('kids.html');}catch(e){}</script>
 <script>try{var pr=JSON.parse(localStorage.getItem('daybook.prefs')||'{}'),tp=pr.theme||'auto';if(pr.palette&&pr.palette!=='classic')document.documentElement.dataset.palette=pr.palette;if(pr.icons&&pr.icons!=='color')document.documentElement.dataset.icons=pr.icons;if(pr.textSize&&pr.textSize!=='auto')document.documentElement.style.setProperty('--ts',pr.textSize);document.documentElement.dataset.theme=(tp==='dark'||(tp==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches))?'dark':'light';}catch(e){}</script>
-<link rel="stylesheet" href="css/app.css?v=1.79.1">
+<link rel="stylesheet" href="css/app.css?v=1.80.0">
 </head>
 <body>
 <div id="app" class="app">
   <nav id="sidebar" class="sidebar" aria-label="Lists"><div class="skel" aria-hidden="true"><i class="w40"></i><i class="w90 tall"></i><i></i><i class="w70"></i><i class="w80"></i><i class="w60"></i><i class="w70"></i><i class="w50"></i></div></nav>
+  <button id="sidebar-toggle" aria-controls="sidebar" aria-label="Hide sidebar" aria-expanded="true">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+  </button>
   <main id="main" class="main"><div class="view skel-main" aria-busy="true" aria-label="Loading"><i class="h1"></i><i></i><i class="w80"></i><i class="w60"></i><i class="w90"></i><i class="w70"></i></div></main>
 </div>
 <dialog id="sheet" class="sheet" aria-label="Task details"></dialog>
@@ -50,6 +53,6 @@
 <div id="selbar" class="selbar" hidden></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="net" class="net-pill" role="status" hidden>Offline · changes are saved on this device</div>
-<script type="module" src="js/app.js?v=1.79.1"></script>
+<script type="module" src="js/app.js?v=1.80.0"></script>
 </body>
 </html>

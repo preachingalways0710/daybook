@@ -435,12 +435,71 @@ function installCard() {
       <p class="muted">Once installed it opens like an app and works without internet.</p>`);
 }
 
+const categories = [
+  ['general', 'General'], ['navigation', 'Navigation'], ['tasks', 'Tasks & planning'],
+  ['account', 'Account & family'], ['integrations', 'Integrations'],
+  ['data', 'Data & backups'], ['about', 'About']
+];
+const featureGroups = (...groups) => `<section class="card set-card">
+  ${groups.map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => switchRow(l, hint, `data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}`)).join('')}</div>`).join('')}
+</section>`;
+
+export function selectCategory(id) {
+  const root = $('#main .settings');
+  const selected = categories.some(([k]) => k === id) ? id : '';
+  const active = selected || (Y.user() ? 'general' : 'account');
+  root.classList.toggle('drill', !!selected);
+  for (const panel of root.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== active;
+  for (const link of root.querySelectorAll('[data-category]'))
+    link.setAttribute('aria-current', link.dataset.category === active ? 'page' : 'false');
+  root.querySelector('h1').textContent = categories.find(([k]) => k === selected)?.[1] || 'Settings';
+}
+
+// Keep pending edits in the same account's forms across sync and theme repaints.
+export function renderSettings(main) {
+  const owner = Y.user()?.id || 'guest';
+  const prior = main.querySelector('.settings');
+  const drafts = new Map();
+  if (prior?.dataset.owner === owner) {
+    for (const form of prior.querySelectorAll('form[data-act]')) {
+      if (form.dataset.draft) drafts.set(form.dataset.act, form);
+    }
+  }
+  main.innerHTML = settingsView();
+  const root = main.querySelector('.settings');
+  root.dataset.owner = owner;
+  for (const form of root.querySelectorAll('form[data-act]')) {
+    const draft = drafts.get(form.dataset.act);
+    if (!draft) continue;
+    // Do not restore a form whose underlying server values or access changed.
+    const original = draft.cloneNode(true);
+    delete original.dataset.draft;
+    if (original.isEqualNode(form)) form.replaceWith(draft);
+  }
+  root.addEventListener('input', e => {
+    const form = e.target.form;
+    if (form) form.dataset.draft = '1';
+  });
+  root.addEventListener('submit', e => { delete e.target.dataset.draft; }, true);
+  selectCategory(state.route.id);
+}
+
 export function settingsView() {
   const ai = A.settingsCard(), touch = matchMedia('(pointer: coarse)').matches;
   return `<div class="view settings">
-    <a class="back" href="#/">${I.back}Lists</a>
+    <a class="back set-lists" href="#/">${I.back}Lists</a>
+    <a class="set-back" href="#/settings">‹ Settings</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
+    <div class="set-summary"><span><b>${esc(Y.user()?.email || 'On this device')}</b>
+      <small>${Y.user() ? esc(syncText()) : 'Not signed in'} · Daybook v${APP_VERSION}</small></span>
+      <button class="btn-small" data-act="check-update">Check for updates</button></div>
     ${joinCard()}
+    <div class="set-layout">
+      <nav class="set-menu" aria-label="Settings categories">
+      ${categories.map(([key,name]) => `<a data-category="${key}" href="#/settings/${key}"><span>${esc(name)}${key==='data'?'<small>Import, export, recovery</small>':''}</span>${CHEV}</a>`).join('')}
+      </nav>
+      <div class="set-content">
+      <div data-panel="general">
     <section class="card set-card">
       <h2>Appearance</h2>
       <div class="set-list">
@@ -453,22 +512,24 @@ export function settingsView() {
         <div class="set-row col"><span class="feat-txt">Sidebar icons</span>${swatches('icons', ICON_SETS, prefs.icons || 'color')}</div>
       </div>
     </section>
+      </div>
+      <div data-panel="navigation">
+      ${featureGroups('Tabs')}
     <section class="card set-card">
       <h2>Sidebar</h2>
       <p>Choose which lists show. Hidden lists still work, they just stay out of the way.</p>
       <div class="set-list side-lists">${['next', 'upcoming', 'anytime', 'someday', 'waiting', 'goals', 'logbook'].map(k => switchRow(LISTS[k]?.title || 'Goals', '', `data-act="toggle-list" data-list="${k}"${prefs.hidden[k] ? '' : ' checked'}`)).join('')}</div>
     </section>
-    <section class="card set-card">
-      <h2>Features</h2>
-      <p>Turn off what you don't use. Nothing is deleted.</p>
-      ${[...new Set(FEATURES.map(f => f[3]))].map(g => `<h3 class="feat-group">${g === 'Projects' ? 'Projects &amp; more' : g}</h3><div class="feat-list">${FEATURES.filter(f => f[3] === g).map(([k, l, , , hint]) => switchRow(l, hint, `data-act="feature" data-k="${k}"${feat(k) ? ' checked' : ''}`)).join('')}</div>`).join('')}
-    </section>
-    ${importCard()}
-    ${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), lockCard(section), keysCard())}
-    ${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}
-    ${group('To-dos', focusCard(), tagsCard())}
-    ${group('Backup and app', backupCard(), installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
-    <div class="set-foot"><span class="muted small">Daybook v${APP_VERSION}</span><button class="btn-small" data-act="check-update">Check for updates</button><button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
+      </div>
+      <div data-panel="tasks">${featureGroups('Today','To-dos','Projects')}${group('To-dos', focusCard(), tagsCard())}</div>
+      <div data-panel="account">${group('Account and sharing', syncCard(), notifyCard(), peopleCard(), kidsCard(), lockCard(section), keysCard())}</div>
+      <div data-panel="integrations">${featureGroups('AI')}${group('Connections', siriCard(), calendarsCard(), mailCard(), ai && section('ai', 'AI', ai.status, ai.body, { cls: 'ai-set' }), assistantCard())}</div>
+      <div data-panel="data">${importCard()}${group('Backups',backupCard())}</div>
+      <div data-panel="about">${group('Using Daybook', installCard(), section('shortcuts', 'Keyboard shortcuts', '', '<p>Press <kbd>?</kbd> anywhere to see them. <button class="btn-small" data-act="shortcuts">Show shortcuts</button></p>', { cls: 'kbd-only' }))}
+        <div class="set-foot">Daybook v${APP_VERSION}<button class="btn-small" data-act="welcome">Show the welcome tour</button></div>
+      </div>
+      </div>
+    </div>
   </div>`;
 }
 
