@@ -16,6 +16,7 @@ import * as Cal from './calendar.js';
 import * as Jr from './journal.js';
 import * as A from './ai.js';
 import * as Pr from './prayer.js';
+import { plannerView } from './planner.js';
 import * as Mx from './matrix.js';
 import * as Gl from './goals.js';
 import * as Ord from './order.js';
@@ -31,7 +32,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.78.0';
+export const APP_VERSION = '1.79.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -146,6 +147,7 @@ const FEATURES = [   // [key, name, on by default, group, short hint]
   ['journal', 'Journal', false, 'Tabs', 'A private diary like Day One'],
   ['prayer', 'Prayer list', false, 'Tabs', 'Daily prayer cards like PrayerMate'],
   ['bestYear', 'Best Year Ever', true, 'Tabs', 'Michael Hyatt’s 5 steps: guided goals, SMARTER, reviews'],
+  ['planner', 'Daily Planner', false, 'Tabs', 'Plan the day, focus, wrap up and reflect'],
   ['matrix', 'Eisenhower matrix', false, 'Tabs', 'Sort to-dos by urgent and important'],
   ['todayEvents', 'Appointments', true, 'Today', 'Calendar events at the top'],
   ['todayGoals', 'Year goals on top', true, 'Today', 'Your year goals pinned above Today'],
@@ -354,7 +356,7 @@ function render() {
 }
 
 function navItem(key, label, icon, count, href) {
-  const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key || (['goals', 'prayer', 'matrix'].includes(key) && state.route.name === key);
+  const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key || (['goals', 'prayer', 'matrix', 'planner'].includes(key) && state.route.name === key);
   return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
 }
 
@@ -386,6 +388,7 @@ function renderSidebar() {
   if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
   if (show('goals') && goalsOn()) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
   if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
+  if (feat('planner')) h += navItem('planner', 'Daily Planner', I.today, '');
   if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
   // pinned projects: also listed up here, while they stay in their area below
   for (const p of projects.filter(p => p.pinned).sort((a, b) => (a.pinnedAt || 0) - (b.pinnedAt || 0)))
@@ -847,6 +850,7 @@ function renderMainNow() {
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
   if (r.name === 'goals') { main.innerHTML = Gl.view(r); Gl.mount(); return; }
+  if (r.name === 'planner' && feat('planner')) { main.innerHTML = plannerView({ esc, I, inToday, blocker, projectActive, renderMain, toast, fmtMins, events: Cal.eventsOn(T()), journal: feat('journal') }); return; }
   if (r.name === 'matrix' && feat('matrix')) { main.innerHTML = Mx.view(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
