@@ -32,7 +32,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.79.0';
+export const APP_VERSION = '1.79.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1780,6 +1780,7 @@ document.addEventListener('click', async e => {
     case 'ai-prov': case 'ai-save': case 'ai-test': case 'ai-off': case 'ai-ramble': case 'ai-ramble-go': case 'ai-ramble-back': case 'ai-ramble-add': case 'ai-brief': case 'ai-brief-new': case 'ai-org': case 'ai-rec': case 'ai-rec-stop': case 'ai-rec-cancel': A.action(act, el); break;
     case 'check-update': checkForUpdate(true); break;
     case 'do-update': doUpdate(); break;
+    case 'dismiss-update': dismissUpdate(); break;
     case 'sync-now': Y.syncNow(); break;
     case 'organize': if (state.route.name === 'today') state.dayPanel = state.dayPanel === 'org' ? null : 'org'; else state.orgOpen = !state.orgOpen; orgPicked.clear(); renderMain(); break;
     case 'org-skip': { const q = orgList[0]; if (q) { O.skip(q.key); A.orgAnswered(q.key); } renderMain(); break; }
@@ -2842,26 +2843,113 @@ else if (authRedirect?.ok || (Y.user() && (await Y.needsFirstSync() || Y.pending
 // is live; if it is newer, show a banner that reloads into it.
 let swReg = null;
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').then(r => { swReg = r; }).catch(() => {});
+const dismissKey = 'daybook.dismissedUpdate';
+let dismissed = localStorage.getItem(dismissKey), offered = '', checking = 0, updating = false;
+const bar = document.createElement('div');
+bar.className = 'update-bar';
+bar.id = 'update-bar';
+bar.innerHTML = `<span role="status"></span><button class="btn-small" data-act="do-update">Update</button>
+  <button class="icon-btn" aria-label="Dismiss update" data-act="dismiss-update">${I.x}</button>`;
+
+// Keep the notice in normal flow when a route replaces its header.
+function placeUpdate() {
+  if (!offered || Jr.WIN) return;
+  const header = state.route.name === 'home' ? $('#sidebar .brand') : $('#main .v-head, #main .jr-head, #main .n-list-head');
+  if (!header) { bar.remove(); return; }
+  if (header.nextElementSibling !== bar) header.after(bar);
+}
+const noticeObserver = new MutationObserver(placeUpdate);
+function hideUpdate() {
+  offered = '';
+  noticeObserver.disconnect();
+  bar.remove();
+}
+function dismissUpdate() {
+  dismissed = offered;
+  try { localStorage.setItem(dismissKey, dismissed); } catch {}
+  hideUpdate();
+}
+function newer(v) {
+  const current = APP_VERSION.split('.').map(Number);
+  for (const [i, n] of v.split('.').map(Number).entries()) {
+    if (n !== current[i]) return n > current[i];
+  }
+  return false;
+}
 async function liveVersion() {
   const res = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
-  const m = (await res.text()).match(/daybook-([\d.]+)/);
-  return m ? m[1] : null;
+  const m = res.ok && (await res.text()).match(/^const VERSION = ['"]daybook-(\d+\.\d+\.\d+)['"];/m);
+  if (!m) throw new Error('Invalid release');
+  return m[1];
 }
 async function checkForUpdate(manual = false) {
+  if (updating) return;
+  const request = ++checking;
   try {
     const v = await liveVersion();
-    if (v && v !== APP_VERSION) showUpdate(v);
-    else if (manual) toast(`You have the latest version (v${APP_VERSION})`);
+    if (request !== checking) return;
+    if (!newer(v)) {
+      hideUpdate();
+      if (manual) toast(`You have the latest version (v${APP_VERSION})`);
+      return;
+    }
+    if (!manual && dismissed === v) {
+      if (offered !== v) hideUpdate();
+      return;
+    }
+    offered = v;
+    noticeObserver.observe($('#app'), { childList: true, subtree: true });
+    placeUpdate();
+    bar.firstElementChild.textContent = `Daybook v${v} is ready`;
+    if (manual && bar.isConnected) bar.scrollIntoView({ block: 'nearest' });
   } catch { if (manual) toast('Could not check. Are you online?'); }
 }
-function showUpdate(v) {
-  let b = $('#update-bar');
-  if (!b) { b = document.createElement('div'); b.id = 'update-bar'; b.className = 'update-bar'; document.body.appendChild(b); }
-  b.innerHTML = `<span>Daybook v${esc(v)} is ready.</span><button class="btn primary" data-act="do-update">Update now</button>`;
+function busyForUpdate() {
+  return document.hidden || $('dialog[open]') || typingInMain() || Y.getStatus().state === 'syncing' ||
+    $('#pl-note')?.value.trim() || (Y.user() && S.dirtyRecords().length);
 }
 async function doUpdate() {
-  try { if (swReg) await swReg.update(); } catch {}
-  location.reload();
+  if (updating || !offered) return;
+  if (busyForUpdate()) return toast('Finish editing and let sync complete before updating.');
+  const version = offered;
+  let changed = false;
+  const interrupt = () => { changed = true; };
+  document.addEventListener('input', interrupt, true);
+  updating = true;
+  checking++;
+  try {
+    if (await liveVersion() !== version) {
+      hideUpdate();
+      return toast('Release changed. Check for updates again.');
+    }
+    if ('serviceWorker' in navigator) {
+      const reg = swReg || await navigator.serviceWorker.getRegistration();
+      if (!reg) throw new Error('Worker unavailable');
+      await reg.update();
+      const worker = reg.installing || reg.waiting || reg.active;
+      if (!worker) throw new Error('No worker');
+      if (worker.state !== 'activated') await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(false), 20000);
+        function finish(ok) {
+          clearTimeout(timer);
+          worker.removeEventListener('statechange', inspect);
+          if (ok) resolve(); else reject(new Error('Install failed'));
+        }
+        function inspect() {
+          if (worker.state === 'activated' || worker.state === 'redundant') finish(worker.state === 'activated');
+        }
+        worker.addEventListener('statechange', inspect);
+        inspect();
+      });
+      if (!await caches.has('daybook-' + version)) throw new Error('Shell unavailable');
+    }
+    if (changed || busyForUpdate() || offered !== version) return toast('Update paused. Try again when ready.');
+    location.reload();
+  } catch { toast('Could not update. Check your connection and try again.'); }
+  finally {
+    updating = false;
+    document.removeEventListener('input', interrupt, true);
+  }
 }
 checkForUpdate();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });

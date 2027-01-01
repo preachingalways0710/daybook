@@ -529,7 +529,15 @@ code.tok { display: block; word-break: break-all; font-size: var(--fs-sm); paddi
 .fv-btn { width: 52px; height: 52px; border-radius: 26px; border: 1px solid var(--line); background: none; color: var(--ink2); display: grid; place-items: center; cursor: pointer; }
 .fv-btn.main { width: 68px; height: 68px; border-radius: 34px; background: #e0464e; border: 0; color: #fff; }
 .fv-btn svg { width: 22px; height: 22px; }
-.update-bar { position: fixed; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.15); font-size: var(--fs-base); white-space: nowrap; }
+.update-bar { display:flex; align-items:center; gap:8px; margin:6px 0 12px; padding:2px 4px 2px 12px; border-radius:9px; background:var(--sel); color:var(--ink); font-size:var(--fs-sm); }
+.update-bar span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.update-bar button { flex:none; min-height:34px; }
+.update-bar .icon-btn { width:34px; color:var(--ink); }
+.update-bar button:focus-visible { outline:2px solid var(--blue); }
+@media (prefers-reduced-motion:no-preference) {
+  .update-bar { animation:release-in .16s ease-out; }
+  @keyframes release-in { from { opacity:0; transform:translateY(-5px); } }
+}
 
 /* areas: green bars (v1.10.1) */
 .nav-area-row { background: var(--area, #2e8540); border-radius: 8px; margin-top: 16px; align-items: center; }
