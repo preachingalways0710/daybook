@@ -8,6 +8,7 @@
 // `order` (and `areaId`) is saved on the record, so it syncs.
 import * as S from './store.js';
 import * as Ord from './order.js';
+import { orderedItems, moveItem } from './sidebar-order.js';
 import { haptic } from './polish.js';
 
 let ctx = { renderSidebar() {}, prefs: {}, savePrefs() {} };
@@ -37,6 +38,15 @@ export function moveArea(id, targetId, after) {
   if (!targetId || targetId === id) return;
   const order = Ord.beside(S.list('area', a => a.id !== id), targetId, after);
   if (order != null) S.update(id, { order });
+}
+export function moveSidebarItemBeside(id, targetId, after) {
+  const full = ['today', 'next', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'goals', 'prayer', 'planner', 'matrix'];
+  const order = orderedItems(full, ctx.prefs.sidebarOrder);
+  const moved = moveItem(order, id, targetId, after);
+  if (moved.every((key, i) => key === order[i])) return;
+  ctx.prefs.sidebarOrder = moved;
+  ctx.savePrefs();
+  ctx.renderSidebar();
 }
 
 // ---------- rows ----------
@@ -68,9 +78,9 @@ function mark(t, after) {
   if (t) t.classList.add(after ? 'g-after' : 'g-before');
 }
 function start(row, y) {
-  drag = { row, id: row.dataset.proj || row.dataset.dropArea, kind: row.dataset.proj ? 'project' : 'area', y0: y, t: null, after: false };
+  drag = { row, id: row.dataset.navSort || row.dataset.proj || row.dataset.dropArea, kind: row.dataset.navSort ? 'nav' : row.dataset.proj ? 'project' : 'area', y0: y, t: null, after: false };
   row.classList.add('lifting');
-  if (!row.dataset.proj) {   // an area takes its projects along: dim them so it is clear what moves
+  if (!row.dataset.proj && !row.dataset.navSort) {   // an area takes its projects along: dim them so it is clear what moves
     for (let n = row.nextElementSibling; n && n.matches('[data-proj]'); n = n.nextElementSibling) n.classList.add('area-lifting');
   }
 }
@@ -81,7 +91,8 @@ function end(drop) {
   document.querySelectorAll('.area-lifting').forEach(x => x.classList.remove('area-lifting'));
   const t = d.t;
   if (drop && t) {
-    if (d.kind === 'area') moveArea(d.id, t.dataset.dropArea, d.after);
+    if (d.kind === 'nav') moveSidebarItemBeside(d.id, t.dataset.navSort, d.after);
+    else if (d.kind === 'area') moveArea(d.id, t.dataset.dropArea, d.after);
     else if (t.dataset.proj) moveProjectBeside(d.id, t.dataset.proj, d.after);
     else moveProjectInto(d.id, t.dataset.dropArea, 'first');   // onto an area's bar: first in that area
   }
@@ -91,7 +102,9 @@ function end(drop) {
 document.addEventListener('pointerdown', e => {
   const g = e.target.closest && e.target.closest('#sidebar .side-grip'); if (!g) return;
   e.preventDefault(); e.stopPropagation();
-  start(g.closest('[data-proj], .nav-area-row'), e.clientY);
+  const row = g.closest('[data-nav-sort], [data-proj], .nav-area-row');
+  if (!row) return;
+  start(row, e.clientY);
   try { g.setPointerCapture(e.pointerId); } catch {}
 }, true);
 
@@ -113,7 +126,8 @@ document.addEventListener('pointermove', e => {
   if (e.clientY < edge) sb.scrollBy(0, -10); else if (e.clientY > innerHeight - edge) sb.scrollBy(0, 10);
   d.row.style.transform = `translateY(${e.clientY - d.y0}px)`;
   let t = null, after = false;
-  for (const r of document.querySelectorAll(ROWS)) {
+  const targets = d.kind === 'nav' ? document.querySelectorAll('#sidebar [data-nav-sort]') : document.querySelectorAll(ROWS);
+  for (const r of targets) {
     if (r === d.row) continue;
     const b = r.getBoundingClientRect();
     if (e.clientY >= b.top && e.clientY < b.bottom) { t = r; after = halfBelow(r, e.clientY); break; }
@@ -138,6 +152,8 @@ const clearAreaDrop = () => document.querySelectorAll('.area-drop-above, .area-d
 // Dropping on a project row, or on the lower half of an area bar, means "after that area".
 const areaDropAfter = (e, t) => { const over = e.target.closest(ROWS); return !!(over && over.dataset.proj) || halfBelow(t, e.clientY); };
 document.addEventListener('dragstart', e => {
+  const nav = e.target.closest && e.target.closest('#sidebar [data-nav-sort]');
+  if (nav) { e.dataTransfer.setData('text/x-daybook-nav', nav.dataset.navSort); e.dataTransfer.effectAllowed = 'move'; return; }
   const row = e.target.closest && e.target.closest('#sidebar .nav-area-row'); if (!row) return;
   e.dataTransfer.setData('text/x-daybook-area', row.dataset.dropArea);
   e.dataTransfer.effectAllowed = 'move';
@@ -145,12 +161,22 @@ document.addEventListener('dragstart', e => {
 });
 document.addEventListener('dragend', () => { clearAreaDrop(); document.querySelectorAll('.dragging-area, .area-lifting').forEach(x => x.classList.remove('dragging-area', 'area-lifting')); });
 document.addEventListener('dragover', e => {
+  if (e.dataTransfer.types.includes('text/x-daybook-nav')) {
+    const t = e.target.closest && e.target.closest('#sidebar [data-nav-sort]'); if (!t) return;
+    e.preventDefault(); mark(t, halfBelow(t, e.clientY)); return;
+  }
   if (!e.dataTransfer.types.includes('text/x-daybook-area')) return;
   const t = areaRowAt(e.target); if (!t) return;
   e.preventDefault();
   markArea(t, areaDropAfter(e, t));
 });
 document.addEventListener('drop', e => {
+  if (e.dataTransfer.types.includes('text/x-daybook-nav')) {
+    const id = e.dataTransfer.getData('text/x-daybook-nav'), t = e.target.closest && e.target.closest('#sidebar [data-nav-sort]');
+    e.preventDefault(); mark(null);
+    if (id && t) moveSidebarItemBeside(id, t.dataset.navSort, halfBelow(t, e.clientY));
+    return;
+  }
   if (!e.dataTransfer.types.includes('text/x-daybook-area')) return;
   const id = e.dataTransfer.getData('text/x-daybook-area'), t = areaRowAt(e.target);
   e.preventDefault(); clearAreaDrop();

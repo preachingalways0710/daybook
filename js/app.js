@@ -20,6 +20,7 @@ import { plannerView } from './planner.js';
 import * as Mx from './matrix.js';
 import * as Gl from './goals.js';
 import * as Ord from './order.js';
+import { orderedItems } from './sidebar-order.js';
 import * as SD from './sidebar-drag.js';
 import * as Settings from './settings.js';
 import * as Sheet from './sheet.js';
@@ -32,7 +33,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.80.0';
+export const APP_VERSION = '1.81.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -357,10 +358,12 @@ function render() {
 
 function navItem(key, label, icon, count, href) {
   const active = (state.route.name + (state.route.id ? '/' + state.route.id : '')) === key || (['goals', 'prayer', 'matrix', 'planner'].includes(key) && state.route.name === key);
-  return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}</a>`;
+  const sortable = SIDEBAR_ORDERABLE.includes(key);
+  return `<a${NAV_LISTS.includes(key) ? ` data-drop-list="${key}"` : ''}${sortable ? ` data-nav-sort="${key}" draggable="true"` : ''} class="nav-item${active ? ' active' : ''}" href="${href || '#/' + key}"><span class="ic">${icon}</span><span class="lbl">${esc(label)}</span>${count ? `<span class="cnt">${count}</span>` : ''}${sortable ? GRIP : ''}</a>`;
 }
 
 const GRIP = `<span class="side-grip" role="button" aria-label="Drag to move up or down" title="Drag to move">${I.grip}</span>`;
+const SIDEBAR_ORDERABLE = ['today', 'next', 'upcoming', 'anytime', 'someday', 'mine', 'waiting', 'goals', 'prayer', 'planner', 'matrix'];
 function renderSidebar() {
   if (SD.holding()) return;   // never rebuild the list under a finger that is moving a row
   const c = counts();
@@ -382,14 +385,17 @@ function renderSidebar() {
   const show = k => !prefs.hidden[k];
   h += navItem('inbox', 'Inbox', I.inbox, c.inbox);
   h += '<div class="gap"></div>';
-  h += navItem('today', 'Today', I.today, c.today);
-  for (const k of ['next', 'upcoming', 'anytime', 'someday']) if (show(k)) h += navItem(k, LISTS[k].title, I[k]);
-  if (c.mine) h += navItem('mine', 'Assigned to Me', I.mine, c.mine);
-  if (show('waiting')) h += navItem('waiting', 'Assigned to Others', I.waiting, c.waiting);
-  if (show('goals') && goalsOn()) h += navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '');
-  if (feat('prayer')) h += navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '');
-  if (feat('planner')) h += navItem('planner', 'Daily Planner', I.today, '');
-  if (feat('matrix')) h += navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '');
+  const nav = new Map([
+    ['today', () => navItem('today', 'Today', I.today, c.today)],
+    ...['next', 'upcoming', 'anytime', 'someday'].filter(show).map(k => [k, () => navItem(k, LISTS[k].title, I[k])]),
+    ...(c.mine ? [['mine', () => navItem('mine', 'Assigned to Me', I.mine, c.mine)]] : []),
+    ...(show('waiting') ? [['waiting', () => navItem('waiting', 'Assigned to Others', I.waiting, c.waiting)]] : []),
+    ...(show('goals') && goalsOn() ? [['goals', () => navItem('goals', 'Goals', Gl.ICON, Gl.previewDue() ? '•' : '')]] : []),
+    ...(feat('prayer') ? [['prayer', () => navItem('prayer', 'Prayer', Pr.ICON, Pr.leftToday() || '')]] : []),
+    ...(feat('planner') ? [['planner', () => navItem('planner', 'Daily Planner', I.today, '')]] : []),
+    ...(feat('matrix') ? [['matrix', () => navItem('matrix', 'Matrix', Mx.ICON, Mx.countFirst() || '')]] : []),
+  ]);
+  for (const k of orderedItems([...nav.keys()], prefs.sidebarOrder)) h += nav.get(k)();
   // pinned projects: also listed up here, while they stay in their area below
   for (const p of projects.filter(p => p.pinned).sort((a, b) => (a.pinnedAt || 0) - (b.pinnedAt || 0)))
     h += navItem('project/' + p.id, p.title || 'New Project', pie(p), projCount(p)).replace('<a class="nav-item', '<a class="nav-item nav-pinned').replace(/(<span class="lbl">[^<]*<\/span>)/, `$1<span class="pin-mark" title="Pinned">${I.pushpin}</span>`);
@@ -694,7 +700,7 @@ function goalPins(list) {
   if (!ys.length && !ws.length && !prompt && !prev) return '';
   const grp = (title, href, body) => `<div class="pins-g"><a class="pins-h" href="${href}">${title}</a>${body}</div>`;
   return `<section class="pins" aria-label="Goals">${ys.length ? grp(`${Gl.pinYear()} goals`, '#/goals', ys.join('')) : ''}${ws.length || prompt || prev
-    ? grp('This week', '#/goals', ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${I.check}</span><span class="pin-t">${esc(g.title)}</span></button>`).join('') + (prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : '')) : ''}</section>`;
+    ? grp('This week', '#/goals', ws.map(g => `<div class="pin pin-w${g.done ? ' done' : ''}"><button type="button" class="cb small${g.done ? ' on' : ''}" data-act="goal-toggle" data-id="${g.id}" aria-label="${g.done ? 'Reopen' : 'Complete'} ${esc(g.title)}">${I.check}</button><button type="button" class="pin-t pin-edit" data-act="goals-edit" aria-label="Edit weekly goals">${esc(g.title)}</button></div>`).join('') + (prompt || prev ? `<div class="goals-empty-row">${prompt}${prev}</div>` : '')) : ''}</section>`;
 }
 async function editGoals() {
   const gs = goalsNow();
@@ -850,7 +856,7 @@ function renderMainNow() {
   if (Jr.ROUTES.includes(r.name)) { main.innerHTML = Jr.view(r); Jr.mount(); return; }
   if (r.name === 'prayer') { main.innerHTML = Pr.view(r); Pr.hydrate(main); return; }
   if (r.name === 'goals') { main.innerHTML = Gl.view(r); Gl.mount(); return; }
-  if (r.name === 'planner' && feat('planner')) { main.innerHTML = plannerView({ esc, I, inToday, blocker, projectActive, renderMain, toast, fmtMins, events: Cal.eventsOn(T()), journal: feat('journal') }); return; }
+  if (r.name === 'planner' && feat('planner')) { main.innerHTML = plannerView({ esc, I, inToday, blocker, projectActive, renderMain, toast, fmtMins, events: Cal.eventsOn(T()), journal: feat('journal'), estimates: feat('estimates'), dayHours: prefs.dayHours || 6, saveDayHours: hours => { prefs.dayHours = hours; savePrefs(); }, startFocus: feat('timer') ? id => F.start(id) : null }); return; }
   if (r.name === 'matrix' && feat('matrix')) { main.innerHTML = Mx.view(); return; }
   const v = viewData(r);
   if (!v) { main.innerHTML = `<div class="view"><p class="muted">This list no longer exists.</p><a href="#/today">Go to Today</a></div>`; return; }
