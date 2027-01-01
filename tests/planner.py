@@ -56,7 +56,7 @@ with sync_playwright() as pw:
           S.list('task',t=>t.title==='Test plan' && !t.when).length===1 &&
           S.iso(new Date('2027-01-01T03:59Z'))==='2026-12-31'}""")
         assert p.evaluate("""async()=>{await navigator.serviceWorker.ready
-          return (await caches.keys()).includes('daybook-1.79.1') && !!(await caches.match('js/planner.js'))}""")
+          return (await caches.keys()).includes('daybook-1.80.0') && !!(await caches.match('js/planner.js'))}""")
         p.context.set_offline(True)
         p.reload()
         p.locator('#pl-note').wait_for()

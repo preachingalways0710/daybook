@@ -46,7 +46,7 @@ export function plannerView(c) {
   } else if (step === 3) {
     body = block('What went well? What would you change?', c.journal ?
       '<textarea id="pl-note" rows="5" aria-label="Reflection" placeholder="Optional reflection"></textarea>' + act('Save as a new journal entry','save') :
-      '<a href="#/settings">Enable Journal in Settings to save a reflection</a>');
+      '<a href="#/settings/navigation">Enable Journal in Settings to save a reflection</a>');
   } else {
     const events = c.events.map(e => `<p><b>${c.esc(e.time || 'All day')}</b> · ${c.esc(e.title)}</p>`).join('');
     body = summary + '<div class="pl-grid"><div>' + (events ? block('Calendar', events) : '') +

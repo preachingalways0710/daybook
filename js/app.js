@@ -32,7 +32,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.79.1';
+export const APP_VERSION = '1.80.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -559,7 +559,7 @@ function syncLine() {
   const [cls, text] = off || st.state === 'offline' ? ['offline', `Offline${n ? ` · ${n} change${n > 1 ? 's' : ''} waiting` : ' · saved on this device'}`]
     : st.state === 'syncing' ? ['syncing', 'Syncing…'] : st.state === 'error' ? ['error', 'Sync problem · tap for details']
     : st.state === 'ok' ? ['ok', `Synced ${ago(st.at)}`] : ['', 'Not synced yet'];
-  return `<a href="#/settings" id="sync-line" class="sync-line ${cls}" role="status" title="${esc(syncText())}"><i></i>${esc(text)}</a>`;
+  return `<a href="#/settings/account" id="sync-line" class="sync-line ${cls}" role="status" title="${esc(syncText())}"><i></i>${esc(text)}</a>`;
 }
 function sideFoot() {
   const notes = state.mode === 'notes', jr = state.mode === 'journal';
@@ -843,7 +843,7 @@ function renderMainNow() {
   main.classList.toggle('notes-mode', NOTE_ROUTES.includes(r.name));
   main.classList.toggle('jr-mode', Jr.ROUTES.includes(r.name) && !isPhone());
   if (r.name === 'home') { main.innerHTML = ''; return; }
-  if (r.name === 'settings') { main.innerHTML = Settings.settingsView(); return; }
+  if (r.name === 'settings') { Settings.renderSettings(main); return; }
   if (r.name === 'timer') { main.innerHTML = r.id && feat('time') ? Tm.projectView(r.id) : F.view(`<a class="back" href="#/">${I.back}Lists</a>`); return; }
   if (NOTE_ROUTES.includes(r.name)) { const k = (r.name === 'notes' ? r.id : state.notesKey) || 'all'; if (k !== noteLimitFor) { noteLimit = N.PAGE; noteLimitFor = k; } main.innerHTML = notesMain(r); mountEditor(); noteListDrawn(); return; }
   if (r.name === 'calendar') { main.innerHTML = renderCalendar(); return; }
@@ -2153,7 +2153,7 @@ function newHeading() {
   const hd = S.create('heading', { title: '', projectId: state.route.id });
   setTimeout(() => $(`.h2-input[data-heading="${hd.id}"]`)?.focus(), 40); return true;
 }
-function toggleSidebar() { if (Tab.isTablet() && $('#app').classList.contains('tuck')) return void Tab.toggleSide(); prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); Tab.syncTablet(); }
+function toggleSidebar() { if (Tab.isTablet() && $('#app').classList.contains('tuck')) return void Tab.toggleSide(); prefs.sideHidden = !prefs.sideHidden; savePrefs(); $('#app').classList.toggle('no-side', !!prefs.sideHidden); syncSideButton(); Tab.syncTablet(); }
 
 // Quick find: lists, projects, areas, tags and to-dos.
 // ---------- command palette (⌘K, ⌘F or /): jump anywhere or run an action ----------
@@ -2711,6 +2711,12 @@ function onRouteChange() {
   state.tags.clear(); state.showDone = false; state.noteSel = null;
   if (noteEd) noteEd.flush();
   const route = parseRoute(), was = state.openNoteId;
+  if (route.name === 'settings' && state.route.name === 'settings' && $('#main .settings')) {
+    state.route = route;
+    Settings.selectCategory(route.id);
+    $('#main').scrollTop = 0;
+    return;
+  }
   if (was && route.id !== was) dropIfEmpty(was);
   if (!NOTE_ROUTES.includes(route.name)) $('#app').classList.remove('n-focus');
   render();
@@ -2815,7 +2821,17 @@ document.addEventListener('visibilitychange', () => {
 });
 await S.init();
 if (S.firstRun) { prefs.light = 'new'; savePrefs(); }
+const sideButton = $('#sidebar-toggle');
+function syncSideButton() {
+  if (!sideButton) return; // An older cached HTML shell may still be open.
+  const hidden = $('#app').classList.contains('no-side');
+  sideButton.setAttribute('aria-expanded', String(!hidden));
+  sideButton.title = hidden ? 'Show sidebar' : 'Hide sidebar';
+  sideButton.setAttribute('aria-label', sideButton.title);
+}
+sideButton?.addEventListener('click', toggleSidebar);
 if (prefs.sideHidden) $('#app').classList.add('no-side');
+syncSideButton();
 Tab.initTablet({ app: $('#app'), route: () => state.route.name, isWideRoute: n => Jr.ROUTES.includes(n), sideHidden: () => !!prefs.sideHidden, setSideHidden: toggleSidebar });
 F.initFocus({ esc, toast, selected: () => (state.sel && S.get(state.sel) ? state.sel : state.openTask && S.get(state.openTask) ? state.openTask : null),
   openTask: id => { if (S.get(id)) openSheet(id); },
@@ -2952,6 +2968,8 @@ async function doUpdate() {
   }
 }
 checkForUpdate();
+window.addEventListener('online', () => checkForUpdate());
+window.addEventListener('pageshow', e => { if (e.persisted) checkForUpdate(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
 setInterval(() => { if (!document.hidden) checkForUpdate(); }, 30 * 60000);
 

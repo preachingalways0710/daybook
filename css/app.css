@@ -2230,3 +2230,38 @@ a.pr-subt { color: inherit; text-decoration: none; }
 .pl-row small { display:block; margin-top:4px; color:var(--ink3); }
 .planner input,.planner textarea { width:100%; padding:10px; margin-bottom:10px; }
 @media(max-width:760px){ .pl-grid { grid-template-columns:minmax(0,1fr); gap:0; } }
+
+/* A persistent handle outside the scrolling pane. The tablet drawer keeps its own controls. */
+#sidebar-toggle { display:none; }
+@media (min-width:761px) and (min-height:501px), (min-width:761px) and (pointer:fine) {
+  .app:not(.tuck):not(.n-focus):not(.task-focus) #sidebar-toggle {
+    display:grid; place-items:center; align-self:flex-start; flex:none;
+    margin:calc(14px + var(--safe-top,0px)) 0 0 4px; width:34px; height:36px;
+    color:var(--ink2); border:1px solid var(--line); border-radius:9px; background:var(--card);
+  }
+  .app:not(.tuck) .side-show, .app:not(.tuck) .side-hide, .win #sidebar-toggle { display:none !important; }
+  #sidebar-toggle[aria-expanded=false] svg { transform:rotate(180deg); }
+  .no-side .view.planner { max-width:1440px; }
+}
+.view.settings { max-width:1060px; overflow:visible; }
+.set-summary,.set-menu a { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.set-summary { padding:14px 0; border-bottom:1px solid var(--line); margin-bottom:18px; flex-wrap:wrap; }
+.set-summary span,.set-content { min-width:0; overflow-wrap:anywhere; }
+.set-summary small,.set-menu small { display:block; margin-top:3px; color:var(--ink3); }
+.set-layout { display:grid; grid-template-columns:minmax(165px,26%) minmax(0,1fr); gap:clamp(14px,3vw,36px); }
+.set-menu { align-self:start; position:sticky; top:12px; }
+.set-menu a { padding:12px; color:var(--ink); font-weight:500; border-radius:9px; }
+.set-menu svg { flex:none; }
+.set-menu a:hover,.set-menu a[aria-current=page] { color:var(--blue); background:var(--sel); }
+.set-content .set-card:first-child,.set-content .feat-group:first-child { margin-top:0; }
+.set-back,.set-content [hidden] { display:none; }
+.set-menu a:focus-visible,#sidebar-toggle:focus-visible,.set-back:focus-visible { outline:2px solid var(--blue); }
+@media(max-width:760px),(pointer:coarse) and (max-height:500px) {
+  .set-layout { display:block; }
+  .set-menu { position:static; }
+  .set-menu a,.set-menu a[aria-current=page] { background:none; color:var(--ink); padding:14px 0; border-bottom:1px solid var(--line); border-radius:0; }
+  .settings.drill .set-back { display:inline-block; padding:8px 0; color:var(--blue); }
+  .settings.drill .set-menu,.settings.drill .set-lists,.settings:not(.drill) .set-content { display:none; }
+  .settings[data-owner=guest]:not(.drill) .set-content { display:block; margin-top:20px; }
+  .settings[data-owner=guest]:not(.drill) [data-panel=account] details:not([data-sec=sync]) { display:none; }
+}
