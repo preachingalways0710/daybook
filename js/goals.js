@@ -268,7 +268,7 @@ function overview(all = false) {
 function thisWeek(y) {
   if (!C.feat('goals') || y !== +S.today().slice(0, 4) && new Date().getMonth() !== 11) return '';
   const ws = weekGoals(mondayOf(S.today()));
-  return `<section class="gl-week"><h2 class="g-head">This week<button class="btn-small" data-act="goals-edit">${ws.length ? 'Edit' : 'Set goals'}</button></h2>${ws.length ? ws.map(g => `<button class="pin pin-w${g.done ? ' done' : ''}" data-act="goal-toggle" data-id="${g.id}"><span class="cb small${g.done ? ' on' : ''}">${C.I.check}</span><span class="pin-t">${C.esc(g.title)}</span></button>`).join('') : '<p class="muted small">Up to three things that would make this week a good one. They show at the top of Today.</p>'}</section>`;
+  return `<section class="gl-week"><h2 class="g-head">This week<button class="btn-small" data-act="goals-edit">${ws.length ? 'Edit' : 'Set goals'}</button></h2>${ws.length ? ws.map(g => `<div class="pin pin-w${g.done ? ' done' : ''}"><button type="button" class="cb small${g.done ? ' on' : ''}" data-act="goal-toggle" data-id="${g.id}" aria-label="${g.done ? 'Reopen' : 'Complete'} ${C.esc(g.title)}">${C.I.check}</button><button type="button" class="pin-t pin-edit" data-act="goals-edit" aria-label="Edit weekly goals">${C.esc(g.title)}</button></div>`).join('') : '<p class="muted small">Up to three things that would make this week a good one. They show at the top of Today.</p>'}</section>`;
 }
 
 function goalRow(g) {
