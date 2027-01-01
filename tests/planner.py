@@ -18,6 +18,10 @@ with sync_playwright() as pw:
           S.create('task',{title:'Deadline',deadline:'2020-01-01'})
           S.create('task',{title:'Carry',when:'2020-01-01'})
           S.create('entry',{body:'Preserved',date:S.today()})
+          await new Promise(resolve=>setTimeout(resolve,0))
+          const db=await new Promise(resolve=>{const r=indexedDB.open('daybook');r.onsuccess=()=>resolve(r.result)})
+          await new Promise(resolve=>{db.transaction('records','readwrite').oncomplete=resolve})
+          db.close()
         }""")
         p.goto(base)
         p.wait_for_url('**/#/inbox')
@@ -52,7 +56,7 @@ with sync_playwright() as pw:
           S.list('task',t=>t.title==='Test plan' && !t.when).length===1 &&
           S.iso(new Date('2027-01-01T03:59Z'))==='2026-12-31'}""")
         assert p.evaluate("""async()=>{await navigator.serviceWorker.ready
-          return (await caches.keys()).includes('daybook-1.79.0') && !!(await caches.match('js/planner.js'))}""")
+          return (await caches.keys()).includes('daybook-1.79.1') && !!(await caches.match('js/planner.js'))}""")
         p.context.set_offline(True)
         p.reload()
         p.locator('#pl-note').wait_for()
