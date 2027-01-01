@@ -86,12 +86,11 @@ with sync_playwright() as pw:
   assert c.locator('.task',has_text=title).count()==1,title
  assert c.locator('[data-act=review-earlier]').count()==1
  assert c.evaluate("""async()=>{const S=await import('/js/store.js');return S.list('task',t=>t.title==='Both')[0].deadline==='2020-02-01' && S.list('task',t=>t.title==='Both')[0].when==='2020-01-01'}""")
- goals=c.locator('.day-goal')
- assert goals.count()==2 and c.locator('.nx-card').count()==0
- assert goals.first.bounding_box()['y'] < c.locator('.task').first.bounding_box()['y']
- c.locator('.day-goal',has_text='Read today').tap()
- c.wait_for_timeout(200)
- assert c.evaluate("""async()=>{const S=await import('/js/store.js');return S.list('entry',e=>e.body.includes('[x] Read today')).length===1 && !S.list('task',t=>t.title==='Read today').length}""")
+ goal=c.locator('.task',has_text='Read today')
+ assert goal.count()==1 and c.locator('.nx-card').count()==0
+ goal.locator('.cb').tap()
+ c.wait_for_timeout(1600)
+ assert c.evaluate("""async()=>{const S=await import('/js/store.js');return S.list('entry',e=>e.body.includes('[x] Read today')).length===1 && S.list('task',t=>t.title==='Read today'&&t.status==='done').length===1}""")
  print('Today goals and journal checkboxes OK')
  def resume(p):
   p.evaluate("""()=>{let now=Date.now; Object.defineProperty(document,'hidden',{configurable:true,value:true});document.dispatchEvent(new Event('visibilitychange'));Date.now=()=>now()+1800000;delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));Date.now=now}""")

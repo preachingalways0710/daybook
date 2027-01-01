@@ -39,7 +39,7 @@ Locking makes new attachment records. The old ones become `deleted, gone, goneTo
 **Importing notes already locked:** a file with `"app": "daybook-lock"`, otherwise shaped like an import file (`records` of type `folder`, `note`, `attachment` with `noteId`, and `files`: attachment id to `data:` URL), readable text and all. Settings › Backup › Import backup asks for the notes password and seals everything before storing it. An ordinary import and older app versions refuse the file. Only known fields are kept. Notes whose id is already in Daybook are skipped; attachments get new ids.
 
 ## Journal entry (`entry`, Journal add-on)
-`title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, weather {t °C, code WMO} (from Open-Meteo when the entry is made), madeTodos[] (list lines already turned into to-dos), template (true = the daily template)`
+`title, body (Markdown), date 'YYYY-MM-DD', time 'HH:MM', starred, tags[], place, lat, lng, weather {t °C, code WMO} (from Open-Meteo when the entry is made), madeTodos[] (list lines already turned into to-dos), goalTasks[] (goal lines and their to-dos: {id, text, done} as last agreed, js/daygoals.js), template (true = the daily template)`
 
 Private to its owner (no project scope on the server). Photos are `attachment` records with `entryId` instead of `taskId`; they are deleted when their entry is.
 

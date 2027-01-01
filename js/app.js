@@ -33,7 +33,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.81.0';
+export const APP_VERSION = '1.82.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -683,16 +683,6 @@ function todayTop(tasks) {
 // ---------- three goals for the week (`goal` records, week = that week's Monday) ----------
 const weekOf = d => { const x = D(d); return S.addDays(d, -((x.getDay() + 6) % 7)); };
 const goalsNow = () => S.list('goal', g => g.week === weekOf(T()) && g.kind !== 'year' && g.kind !== 'review');
-// Journal checkboxes stay linked to their original lines, without creating duplicate tasks.
-function dailyGoalRows(goals) {
-  return '<section class="group" aria-label="Goals for today">' + goals.map(g =>
-    `<button type="button" class="day-goal${g.done ? ' done' : ''}" role="checkbox" aria-checked="${g.done}"
-      data-jact="goal" data-id="${esc(g.entryId)}" data-i="${g.i}">
-      <span class="cb${g.done ? ' on' : ''}">${I.check}</span>
-      <span class="t-body"><span class="t-title">${esc(g.text)}</span></span>
-    </button>`).join('') + '</section>';
-}
-
 function goalPins(list) {
   const ys = feat('todayGoals') && VO.on(list, 'yearGoals') ? Gl.pinRows() : [], ws = feat('goals') && VO.on(list, 'weekGoals') ? goalsNow() : [];
   const prompt = feat('goals') && !goalsNow().length && VO.on(list, 'weekPrompt') ? `<button class="goals-empty" data-act="goals-edit">${I.target}Set up to 3 goals for this week</button>` : '';
@@ -843,6 +833,7 @@ function renderMain() {
 }
 function renderMainNow() {
   const r = state.route;
+  if (r.name === 'today' || r.name === 'planner') Jr.syncGoals();   // goals just written in the journal are to-dos here
   const main = $('#main');
   if (!Jr.ROUTES.includes(r.name)) Jr.leaveEditor();
   // Notes and Journal scroll inside their own columns; every other screen scrolls the pane itself.
@@ -933,11 +924,6 @@ function renderMainNow() {
     if (prefs.somedayHidden) { h += '</div>'; main.innerHTML = h; return; }
   }
   let shown = (v.stale || (state.reviewEarlier && v.left) || []).length;
-  if (r.name === 'today' && !state.tags.size && feat('journal') && VO.on('today', 'dayGoals')) {
-    const goals = Jr.dayGoals();
-    if (goals.length) h += dailyGoalRows(goals);
-    shown += goals.length;
-  }
   const board = v.project && feat('board') && prefs.boards?.[v.project.id];
   if (board) {   // Board view: one column per heading; drag cards between columns (Mac) or move them from the to-do
     h += `<div class="board">`;
@@ -2793,7 +2779,7 @@ VO.initViewOpts({ esc, I, feat, get prefs() { return prefs; }, savePrefs, render
 Gl.initGoals({ esc, I, toast, go, ask, feat, render: () => renderMain(), organize: () => { state.dayPanel = 'org'; go('#/today'); renderMain(); } });
 A.initAI({ esc, I, toast, feat, fmtDate, go, render: () => renderMain(), todayEvents: () => feat('todayEvents') ? Cal.eventsOn(T()) : [] });
 A.initHoldToRamble();
-Jr.initJournal({ prayerOn: () => feat('prayer'), toPrayer: t => Pr.addToInbox(t), esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
+Jr.initJournal({ goalsOn: () => feat('journal'), goalsToToday: () => VO.on('today', 'dayGoals'), prayerOn: () => feat('prayer'), toPrayer: t => Pr.addToInbox(t), esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile: MAX_FILE, fmtSize, render: () => renderMain(), isJournal: () => state.mode === 'journal' && !$('#sheet').open && !$('#prompt').open });
 initFileDrop({ toast, zones: [
   { sel: '#sheet[open]', label: 'Drop to attach to this to-do', drop: files => {
     const a = document.activeElement;   // save what was being typed: the card is redrawn
@@ -2826,6 +2812,7 @@ document.addEventListener('visibilitychange', () => {
     go({ today: '#/today', lists: '#/' }[prefs.openScreen] || '#/inbox');
 });
 await S.init();
+Jr.syncGoals();
 if (S.firstRun) { prefs.light = 'new'; savePrefs(); }
 const sideButton = $('#sidebar-toggle');
 function syncSideButton() {
