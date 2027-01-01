@@ -9,7 +9,9 @@
 // #/entry/<id> (one entry).
 import * as S from './store.js';
 import * as E from './noteeditor.js';
-import { GOAL_H, tidyRows } from './dayrows.js';
+import { tidyRows } from './dayrows.js';
+import { planGoals, plain as goalText } from './daygoals.js';
+import { GAP, between } from './order.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 let C = null;   // context from app.js: esc, linkify, I, toast, go, ask, fileBlob, shrinkImage, uploadSoon, attUrls, openAttachment, maxFile, fmtSize, isJournal
@@ -392,26 +394,44 @@ export function openWindow(id) {
   if (!w) C.toast('Your browser blocked the window. Allow pop-ups for Daybook.');
 }
 
-// ---------- goals for the day: checkbox lines under a "goals" heading in today's entry, shown on Today ----------
-export function dayGoals(date = S.today()) {
-  return entries().filter(e => e.date === date).flatMap(entryGoals);
+// ---------- goals for the day: each line is an ordinary to-do on Today (js/daygoals.js) ----------
+// Entries whose lines and to-dos can still change each other: today's, and older ones with a to-do not finished yet.
+let syncing = false, syncTimer;
+export function syncGoals() {
+  if (syncing || !C?.goalsOn()) return;
+  const today = S.today(), make = C.goalsToToday();
+  syncing = true;
+  try {
+    S.quietly(() => {
+      for (const e of entries()) {
+        const links = e.goalTasks || [];
+        if (e.date === today ? make || links.length : links.length) syncEntry(e, links, make && e.date === today);
+      }
+    });
+  } finally { syncing = false; }
 }
-function entryGoals(e) {
-  const lines = pageBody(e).split('\n'), out = [];
-  let inGoals = false;
-  lines.forEach((l, i) => {
-    const h = l.match(/^#{1,6}\s+(.*)$/) || l.match(/^\*\*(.+)\*\*\s*$/);
-    if (h) { inGoals = GOAL_H.test(h[1]); return; }
-    const m = inGoals && l.match(/^\s*[-*]\s+\[( |x|X)\]\s*(.*)$/);
-    if (m && m[2].trim()) out.push({ i, text: m[2].trim(), done: m[1] !== ' ' });
-  });
-  return out.map(g => ({ ...g, entryId: e.id }));
-}
-function toggleGoal(id, i) {
-  const e = S.get(id); if (!e) return;
-  const lines = pageBody(e).split('\n'); if (!lines[i]) return;
-  lines[i] = lines[i].replace(/\[( |x|X)\]/, (_, c) => c === ' ' ? '[x]' : '[ ]');
-  S.update(id, { body: lines.join('\n') });
+function syncEntry(e, links, create) {
+  const body = pageBody(e);
+  const p = planGoals({ entryId: e.id, body, links, create, get: S.peek,
+    find: (title, used) => S.list('task', t => t.status === 'open' && !t._received && !used.has(t.id) && t.when && t.when <= S.today() && goalText(t.title) === title)[0]?.id });
+  // Typing in this entry right now: its text waits, or the caret would jump (the next pass does it).
+  if (p.body !== body && edId === e.id && $('[data-entry-ed]')?.contains(document.activeElement)) return;
+  const at = e.createdAt;   // older than any later change, so a to-do another device already checked off or moved stays that way
+  // New lines go under the goal above them; the first ones go on top of the list, in order.
+  const open = S.list('task', t => t.status === 'open' && t.when && t.when <= S.today()), fresh = new Set(p.make.map(m => m.id));
+  let top = S.topOrder() - GAP * p.make.length, prev = null;
+  for (const m of p.make) {
+    const near = m.after && !fresh.has(m.after) ? open.find(t => t.id === m.after) : prev;
+    const order = near ? between(near, open.filter(t => t.order > near.order).sort((a, b) => a.order - b.order)[0]) : (top += GAP);
+    prev = S.create('task', { id: m.id, title: m.title, when: S.today(), order }, at); open.push(prev);
+  }
+  for (const [id, x] of p.set) S.update(id, 'status' in x ? { ...x, completedAt: x.status === 'done' ? Date.now() : null } : x);
+  for (const id of p.drop) S.remove(id);
+  for (const id of p.took) {   // written again today: it belongs to today's entry now
+    S.update(id, { when: S.today() });
+    for (const o of entries()) if (o.id !== e.id && o.goalTasks?.some(l => l.id === id)) S.update(o.id, { goalTasks: o.goalTasks.filter(l => l.id !== id) });
+  }
+  S.update(e.id, { goalTasks: p.links, ...(p.body !== body ? { body: p.body } : {}) });
 }
 
 // ---------- daily template ----------
@@ -474,7 +494,10 @@ async function makeTodos(id) {
   const marked = picked; picked = [];
   if (ed && edId === id) ed.flush();   // what was typed a moment ago counts
   const e = S.get(id); if (!e) return;
-  const lines = marked.length ? marked : todoLines(e), made = new Set(e.madeTodos || []);
+  syncGoals();
+  const goals = new Set((S.get(id).goalTasks || []).map(l => goalText(l.text)));   // these are to-dos already
+  const all = marked.length ? marked : todoLines(S.get(id)), lines = all.filter(l => !goals.has(goalText(l.text))), made = new Set(e.madeTodos || []);
+  if (all.length && !lines.length) { C.toast('Your goals are already to-dos.'); return; }
   if (!lines.length) { C.toast('Highlight the lines you want as to-dos, or write them in your goals for the day.'); return; }
   let h = '<div class="jr-mklist">', sec = null;
   lines.forEach((l, i) => {
@@ -639,7 +662,6 @@ export function initJournal(ctx) {
       case 'otd-today': ui.otd = null; C.render(); break;
       case 'todos': makeTodos(edId); break;
       case 'window': if (edId) openWindow(edId); break;
-      case 'goal': toggleGoal(id, +b.dataset.i); break;
       case 'here': if (edId) locate(edId, false); break;
       case 'star': { const e = S.get(edId); if (e) S.update(e.id, { starred: !e.starred }); break; }
       case 'photo-open': C.openAttachment(id); break;
@@ -692,6 +714,10 @@ export function initJournal(ctx) {
     seen = e.title + '\u0000' + e.body;
     if (root.contains(document.activeElement)) { root.innerHTML = entryHTML(e); E.normalize(root); ed.reset(); }
   });
+  // Lines and to-dos follow each other shortly after a change on either side, from any device.
+  const soon = () => { if (syncing) return; clearTimeout(syncTimer); syncTimer = setTimeout(syncGoals, 1200); };
+  S.subscribe(soon);
+  document.addEventListener('focusout', ev => { if (ev.target.matches?.('[data-entry-ed]')) soon(); });
   // N writes a new entry while you are in the Journal.
   window.addEventListener('keydown', ev => {
     if (!C.isJournal() || ev.metaKey || ev.ctrlKey || ev.altKey) return;

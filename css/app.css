@@ -87,8 +87,7 @@ textarea.h1-input { font-family: inherit; line-height: 1.2; resize: none; overfl
 .g-head:hover .icon-btn, .g-head:focus-within .icon-btn { opacity: 1; }
 @media (hover: none) { .g-head .icon-btn { opacity: 1; } }
 
-.day-goal { width: calc(100% + 24px); text-align: left; }
-.day-goal, .task { display: flex; align-items: flex-start; gap: 12px; margin: 0 -12px; padding: 4px 12px; border-radius: 10px; }
+.task { display: flex; align-items: flex-start; gap: 12px; margin: 0 -12px; padding: 4px 12px; border-radius: 10px; }
 .cb { flex: none; width: 20px; height: 20px; margin-top: 7px; border-radius: 6px; border: 1.5px solid var(--cbline); display: grid; place-items: center; background: var(--card); transition: background .15s, border-color .15s; }
 .cb svg { width: 12px; height: 12px; opacity: 0; }
 .task.done .cb, .cb.on { background: var(--blue); border-color: var(--blue); }
@@ -96,7 +95,7 @@ textarea.h1-input { font-family: inherit; line-height: 1.2; resize: none; overfl
 .task.canceled .cb { background: var(--ink3); border-color: var(--ink3); }
 .t-body { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 2px; padding: 5px 0; min-height: 34px; }
 .t-title { font-size: var(--fs-md); line-height: 1.35; overflow-wrap: anywhere; }
-.day-goal.done .t-title, .task.done .t-title { color: var(--ink3); text-decoration: line-through; }
+.task.done .t-title { color: var(--ink3); text-decoration: line-through; }
 .t-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--ink3); }
 .m-proj { color: var(--ink3); }
 .m-icon { display: inline-flex; align-items: center; gap: 3px; }

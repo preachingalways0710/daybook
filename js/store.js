@@ -153,12 +153,13 @@ const DEFAULTS = {
   time: { taskId: null, projectId: null, date: '', min: 0, startedAt: null, by: '', order: 0 },
   prayerlist: { title: '', icon: '', perDay: 1, pick: 'turn', always: false, inbox: false, hidden: false, order: 0 },
   prayer: { listId: null, title: '', notes: '', points: [], phone: '', email: '', icon: '', on: null, history: [], every: 'rotate', dow: 0, dom: 1, dows: [], doms: [], dates: [], priority: 0, added: null, contacted: null, lastPrayed: null, count: 0, answered: false, answeredAt: null, answer: '', archived: false, order: 0 },
-  entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], template: false, order: 0 },
+  entry: { title: '', body: '', date: '', time: '', starred: false, tags: [], place: '', lat: null, lng: null, weather: null, madeTodos: [], goalTasks: [], template: false, order: 0 },
 };
 
 export const defaultsOf = type => structuredClone(DEFAULTS[type]);
-export function create(type, fields = {}) {
-  const t = stamp();
+// `at`: the time the new record counts as written. A copy another device made and changed since then wins over it.
+export function create(type, fields = {}, at = 0) {
+  const t = at || stamp();
   if (type === 'task' && fields.when && fields.nextAt) fields = { ...fields, nextAt: null };
   const rec = { ...structuredClone(DEFAULTS[type]), ...fields, id: fields.id || uuid(), type, createdAt: t, updatedAt: t, deviceId, deleted: false, clock: {} };
   if (rec.order === 0) rec.order = t;
@@ -268,6 +269,8 @@ export function forgetUndo(ids) {
   }
   step = null;
 }
+// Changes that only follow from another change (a to-do keeping up with its journal line) are not undo steps of their own.
+export function quietly(fn) { const was = replaying; replaying = true; try { return fn(); } finally { replaying = was; } }
 export function canUndo() { return undoStack.length > 0; }
 export function canRedo() { return redoStack.length > 0; }
 export function undo() { const s = undoStack.pop(); if (!s) return false; step = null; redoStack.push(replay(s)); return true; }
@@ -296,6 +299,7 @@ export function moveTask(taskId, kind, id) { update(taskId, taskHome(kind, id));
 export const isNext = t => !!t.nextAt && !t.when;
 export const toNext = () => ({ when: null, evening: false, nextAt: Date.now() });
 
+export const peek = id => records.get(id);   // deleted ones too
 export const wasDeleted = id => !!records.get(id)?.deleted;
 export function get(id) { const r = records.get(id); return r && !r.deleted ? r : null; }
 
