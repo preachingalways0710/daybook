@@ -33,7 +33,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.82.0';
+export const APP_VERSION = '1.83.0';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2727,24 +2727,40 @@ matchMedia(PHONE_MQ).addEventListener('change', () => {
 addEventListener('orientationchange', () => setTimeout(() => { if (window.scrollX) window.scrollTo(0, window.scrollY); }, 300));
 
 // Re-render on data change, but never while typing in the main pane (it would steal focus).
-let pending = false, dirty = false, pointerDown = false;
+// While someone types in another Daybook window, this one waits for a pause (unless it is the one in use).
+let pending = false, dirty = false, pointerDown = false, waiting = null;
+let changed = new Set();   // ids changed since the last redraw; null = could be anything
 S.subscribe(() => { queueMicrotask(sweepCaptured); queueMicrotask(sweepRepeats); queueMicrotask(sweepAttachments); });
-S.subscribe(() => {
-  if (pending) return; pending = true;
+S.subscribe(ids => {
+  if (!ids) changed = null; else if (changed) for (const id of ids) changed.add(id);
+  refreshSoon();
+});
+function refreshSoon() {
+  if (pending || waiting) return; pending = true;
   requestAnimationFrame(() => {
     pending = false;
+    const wait = document.hasFocus() ? 0 : S.peerTypingFor();
+    if (wait) { waiting = setTimeout(() => { waiting = null; refreshSoon(); }, wait + 20); return; }
     renderSidebar();
     if (state.openTask && !S.get(state.openTask) && $('#sheet').open) $('#sheet').close();
     openFromHash();
     if (typingInMain()) { dirty = true; return; }
-    renderMain();
+    redraw();
   });
-});
+}
+addEventListener('focus', () => { if (waiting) { clearTimeout(waiting); waiting = null; refreshSoon(); } });
+document.addEventListener('input', () => S.sayTyping(), true);
+// The Journal can update just the entry that changed; every other screen is drawn again.
+function redraw() {
+  const ids = changed; changed = new Set();
+  if (ids && Jr.ROUTES.includes(state.route.name) && Jr.refreshEntries(ids)) return;
+  renderMain();
+}
 function typingInMain() {
   const a = document.activeElement;
   return a && a.closest('#main') && a.matches('input:not([type=date]):not(.quick input), textarea, select, [contenteditable="true"]');
 }
-function flush() { if (dirty && !typingInMain()) { dirty = false; renderMain(); } }
+function flush() { if (dirty && !typingInMain()) { dirty = false; redraw(); } }
 // After typing in the main pane, refresh once focus leaves (after any click finishes).
 document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
 document.addEventListener('pointerup', () => { pointerDown = false; setTimeout(flush, 0); }, true);
@@ -2762,7 +2778,7 @@ SD.initSidebarDrag({ renderSidebar, prefs, savePrefs });
 Sheet.initSheet({ $, D, DOW, I, T, attBlock, autoGrow, blocker, contactActions, deleteTask, duplicateTasks, editNote, esc, feat, fmtDate, fmtMins, fmtTime, go, hydrateAtt, inToday, isDated, isPhone, isTablet: Tab.isTablet, linkify, mentionFmt, newNote, notesBlock, projectOf, pullTags, repeatText, setReminder, sinceText, state, toast, toggleTask, turnIntoNote, waitPool, waitWho, whenText });
 Lock.initLock({ ask, toast, esc, feat, fileBlob, uploadSoon, signedIn: () => !!Y.user(),
   render: () => { document.activeElement?.closest?.('[data-note-ed]')?.blur(); render(); },
-  refresh: () => { renderSidebar(); if (typingInMain()) dirty = true; else renderMain(); },
+  refresh: () => { renderSidebar(); if (typingInMain()) { dirty = true; changed = null; } else renderMain(); },
   flushEditor: () => { if (noteEd && $('[data-note-ed]')) noteEd.flush(); },
   dropUrls: ids => ids.forEach(id => { if (attUrls.has(id)) { URL.revokeObjectURL(attUrls.get(id)); attUrls.delete(id); } }) });
 Settings.initSettings({ $, esc, I, toast, ask, pickColor, download, renderMain, typingInMain, state, prefs, feat, fmtDate, fmtSize, syncText, T,

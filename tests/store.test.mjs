@@ -33,3 +33,15 @@ test('a note file line becomes a file block that keeps its Markdown', () => {
   assert.match(h, /data-id="12345678-abcd"/);
 });
 test('a note photo line points to its attachment', () => assert.match(bodyHTML('![](att:12345678-abcd)', ctx), /<img data-att-img="12345678-abcd"/));
+
+import { subscribe, mergeMany, mergeRemote } from '../js/store.js';
+test('listeners hear which records changed', () => {
+  const rec = (id, at) => ({ id, type: 'entry', body: 'b' + at, updatedAt: at, deviceId: 'd', deleted: false, clock: { body: at, deleted: at } });
+  const heard = [], stop = subscribe(ids => heard.push(ids));
+  globalThis.indexedDB ??= { open: () => ({}) };
+  mergeMany([rec('e1', 1), rec('e2', 1)]);
+  mergeMany([rec('e1', 1), rec('e2', 2)]);   // e1 is the same as before
+  mergeRemote(rec('e1', 3));
+  stop();
+  assert.deepEqual(heard, [['e1', 'e2'], ['e2'], ['e1']]);
+});
