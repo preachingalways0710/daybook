@@ -488,7 +488,7 @@ export function settingsView() {
   const ai = A.settingsCard(), touch = matchMedia('(pointer: coarse)').matches;
   return `<div class="view settings">
     <a class="back set-lists" href="#/">${I.back}Lists</a>
-    <a class="set-back" href="#/settings">‹ Settings</a>
+    <a class="set-back" href="#/settings" aria-label="Back to Settings">${I.back}Back</a>
     <header class="v-head"><span class="v-ic">${I.settings}</span><h1>Settings</h1></header>
     <div class="set-summary"><span><b>${esc(Y.user()?.email || 'On this device')}</b>
       <small>${Y.user() ? esc(syncText()) : 'Not signed in'} · Daybook v${APP_VERSION}</small></span>
