@@ -91,7 +91,19 @@ async function persist(rec) {
   return reqP((await tx('records', 'readwrite')).put(rec));
 }
 
-function emit() { listeners.forEach(fn => fn()); }
+// Listeners get the ids of the records that changed, or nothing when it could be any of them.
+function emit(ids) { listeners.forEach(fn => fn(ids)); }
+
+// Typing in one window holds back redraws in the others: windows opened from each other share one
+// thread, so a big redraw there would freeze the typing here.
+const TYPING_PAUSE = 1500;
+let peerTypedAt = -Infinity, saidAt = -Infinity;
+export function sayTyping() {
+  const now = Date.now(); if (!peers || now - saidAt < 300) return;
+  saidAt = now; try { peers.postMessage({ typing: true }); } catch {}
+}
+// How long (ms) until typing in another window counts as paused; 0 when nobody is typing there.
+export const peerTypingFor = () => Math.max(0, peerTypedAt + TYPING_PAUSE - Date.now());
 
 export async function init() {
   await reopen();
@@ -169,7 +181,7 @@ export function create(type, fields = {}, at = 0) {
   persist(rec);
   track(rec.id, null, true, null);
   hooks.forEach(fn => fn(rec, Object.keys(fields), true));
-  emit();
+  emit([rec.id]);
   return rec;
 }
 
@@ -196,7 +208,7 @@ export function update(id, patch) {
   rec.updatedAt = t; rec.deviceId = deviceId; rec._dirty = true;
   persist(rec);
   hooks.forEach(fn => fn(rec, keys, false));
-  emit();
+  emit([id]);
   return rec;
 }
 
@@ -353,13 +365,14 @@ function mergeFields(remote, markDirty) {
   }
   return changed;
 }
-export function mergeRemote(remote, markDirty = false) { if (mergeOne(remote, markDirty)) emit(); }
+export function mergeRemote(remote, markDirty = false) { if (mergeOne(remote, markDirty)) emit([remote.id]); }
 if (peers) peers.onmessage = ev => {
-  const r = ev.data; if (!r || !r.id || !r.type) return;
+  const r = ev.data; if (r?.typing) { peerTypedAt = Date.now(); return; }
+  if (!r || !r.id || !r.type) return;
   fromPeer = true;
   let changed = false;
   try { changed = mergeOne(r, !!r._dirty); } finally { fromPeer = false; }
-  if (changed) emit();
+  if (changed) emit([r.id]);
 };
 export async function reconcileDirect(snapshot) {
   const ids = new Set(snapshot.map(t => t.id));
@@ -374,10 +387,10 @@ export async function reconcileDirect(snapshot) {
 }
 
 export function mergeMany(list, markDirty = false) {
-  let any = false;
-  for (const r of list) if (mergeOne(r, markDirty)) any = true;
-  if (any) emit();
-  return any;
+  const ids = [];
+  for (const r of list) if (mergeOne(r, markDirty)) ids.push(r.id);
+  if (ids.length) emit(ids);
+  return ids.length > 0;
 }
 
 // ---------- sync helpers (used by sync.js) ----------

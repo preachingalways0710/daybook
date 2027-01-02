@@ -40,13 +40,24 @@ const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'Au
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const D = s => new Date(s + 'T12:00:00');
 const nowTime = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-const fmtTime = hhmm => { if (!hhmm) return ''; const [h, m] = hhmm.split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
-const longDate = s => D(s).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+// One formatter each: making a new one per entry is slow in a long journal.
+const TIME = new Intl.DateTimeFormat([], { hour: 'numeric', minute: '2-digit' });
+const LONG = new Intl.DateTimeFormat([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const fmtTime = hhmm => { if (!hhmm) return ''; const [h, m] = hhmm.split(':').map(Number); return TIME.format(new Date(2000, 0, 1, h, m)); };
+const longDate = s => LONG.format(D(s));
 
 // ---------- data ----------
 const key = e => (e.date || '') + ' ' + (e.time || '');
 export const entries = () => S.list('entry', e => !e.template).sort((a, b) => key(b).localeCompare(key(a)) || b.createdAt - a.createdAt);
-const photosOf = id => S.list('attachment', a => a.entryId === id && a.mime.startsWith('image/'));
+let photoIndex = null;   // entry id -> its photos, until something changes
+S.subscribe(() => { photoIndex = null; });
+function photosOf(id) {
+  if (!photoIndex) {
+    photoIndex = new Map();
+    for (const a of S.list('attachment', a => a.entryId && a.mime.startsWith('image/'))) photoIndex.has(a.entryId) ? photoIndex.get(a.entryId).push(a) : photoIndex.set(a.entryId, [a]);
+  }
+  return photoIndex.get(id) || [];
+}
 const IMG_MD = /!\[[^\]]*\]\([^)]*\)/g;
 const plain = s => s.replace(IMG_MD, '').replace(/^\s*\|?\s*:?-{2,}.*$/gm, '').replace(/^[#>\s]+|^\s*[-*]\s+(\[.\]\s*)?|^\s*\d+[.)]\s+/gm, '').replace(/[*_`~|]/g, '');
 function entryTitle(e) { return longDate(e.date); }
@@ -120,10 +131,11 @@ function column() {
 
 const thumbs = ph => ph.length > 1 ? `<span class="jr-thumbs n${Math.min(ph.length, 4)}">${ph.slice(0, 4).map(p => `<img data-jimg="${p.id}" alt="">`).join('')}</span>` : `<img class="jr-thumb" data-jimg="${ph[0].id}" alt="">`;
 function checks(e) { const all = e.body.match(/^\s*[-*]\s+\[( |x|X)\][ \t]*\S/gm) || []; return all.length ? `☑ ${all.filter(x => /\[x/i.test(x)).length}/${all.length}` : ''; }
+const placeKey = e => C.esc(key(e) + (e.starred ? ' *' : ''));   // what decides where its row is
 function rowHTML(e, showDay) {
   const ph = photosOf(e.id), t = entryTitle(e), sn = snippet(e), d = D(e.date);
   const meta = [e.starred && J.star(true), fmtTime(e.time), checks(e), e.place && C.esc(e.place), e.weather && weatherText(e.weather), ...(e.tags || []).map(x => C.esc(x))].filter(Boolean);
-  return `<a class="jr-row${ph.length ? ' has-ph' : ''}${ui.sel === e.id && wide() ? ' sel' : ''}" href="#/entry/${e.id}">
+  return `<a class="jr-row${ph.length ? ' has-ph' : ''}${ui.sel === e.id && wide() ? ' sel' : ''}" href="#/entry/${e.id}" data-place="${placeKey(e)}">
     <span class="jr-day">${showDay ? `<span class="jr-badge"><span class="jr-dow">${DOW[d.getDay()]}</span><span class="jr-dnum">${String(d.getDate()).padStart(2, '0')}</span></span>` : ''}</span>
     <span class="jr-main">${t ? `<span class="jr-rtitle">${C.esc(t)}</span>` : ''}
       ${sn ? `<span class="jr-snip">${C.esc(sn)}</span>` : t ? '' : '<span class="jr-snip muted">Empty entry</span>'}
@@ -311,6 +323,29 @@ async function fetchWeather(id, lat, lng) {
     const j = await r.json();
     if (j.current && S.get(id)) S.update(id, { weather: { t: j.current.temperature_2m, code: j.current.weather_code } });
   } catch {}
+}
+
+// Only these records changed: redraw those rows and the open entry instead of the whole journal.
+// False when that isn't enough (a new, moved or deleted entry, photos, another tab): draw it all.
+export function refreshEntries(ids) {
+  const list = $('#jr-list');
+  if (!list || ui.q.trim()) return false;
+  const rowsToDo = [];
+  for (const id of ids) {
+    const r = S.peek(id);
+    if (!r || r.type === 'attachment') return false;
+    if (r.type !== 'entry') continue;   // nothing else shows in the Journal
+    const row = list.querySelector(`.jr-row[href="#/entry/${CSS.escape(id)}"]`);
+    if (!row || r.deleted || r.template || C.esc(row.dataset.place) !== placeKey(r)) return false;
+    rowsToDo.push([row, r]);
+  }
+  for (const [row, e] of rowsToDo) {
+    row.outerHTML = rowHTML(e, !!$('.jr-badge', row));
+    const pane = $('.jr-pane');
+    if (e.id === edId && pane) { const top = pane.scrollTop; pane.innerHTML = editorView(e.id); mount(); pane.scrollTop = top; }
+  }
+  hydrate();
+  return true;
 }
 
 let ed = null, edId = null, focusNew = null, blank = null, seen = null;
