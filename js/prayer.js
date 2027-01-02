@@ -156,11 +156,13 @@ const msgLang = () => { const l = msgPrefs().lang; return l === 'en' || l === 'p
 const LANG = { en: 'English', pt: 'Português' };
 const firstName = p => (p.title || '').split(/\s+(and|e|&)\s+|\s+/)[0] || '';
 const fill = (t, p) => t.replace(/\{name\}/g, firstName(p)).replace(/,\s*\./g, '.').replace(/\s{2,}/g, ' ');
+const onPhone = () => matchMedia('(pointer: coarse)').matches;
 function contactHref(p, via, text) {
   const t = encodeURIComponent(text), ph = digits(p.phone);
   if (via === 'sms') return `sms:${ph ? '+' + ph : ''}&body=${t}`;
   if (via === 'mail') return `mailto:${encodeURIComponent(p.email || '')}?subject=${encodeURIComponent(msgLang() === 'pt' ? 'Orando por você' : 'Praying for you')}&body=${t}`;
-  return `https://wa.me/${ph}?text=${t}`;
+  // On a phone, straight into the app: a wa.me page would be left open on top of Daybook when you come back.
+  return onPhone() ? `whatsapp://send?${ph ? `phone=${ph}&` : ''}text=${t}` : `https://wa.me/${ph}?text=${t}`;
 }
 function contactButtons(p) {
   let h = `<button type="button" class="pr-cbtn wa" data-pact="contact" data-via="wa" data-id="${p.id}" title="Tell them on WhatsApp that you prayed">${P.wa}<span>WhatsApp</span></button>`;
@@ -174,13 +176,15 @@ const contactedText = p => p.contacted?.at ? `Last contacted ${shortD(p.contacte
 async function chooseMessage(id, via) {
   const p = S.get(id); if (!p) return;
   const m = msgPrefs(), here = msgLang(), other = here === 'pt' ? 'en' : 'pt';
-  const opts = lang => m[lang].map(t => fill(t, p)).map(t => `<a class="pr-msgopt" href="${C.esc(contactHref(p, via, t))}" target="_blank" rel="noopener" data-pcontact="${p.id}" data-via="${via}">${C.esc(t)}</a>`).join('');
+  // Only web pages get a new tab: with one, sms: and whatsapp: links leave an empty page over the iPhone app.
+  const opts = lang => m[lang].map(t => contactHref(p, via, fill(t, p))).map((href, i) => `<a class="pr-msgopt" href="${C.esc(href)}"${href.startsWith('https:') ? ' target="_blank" rel="noopener"' : ''} data-pcontact="${p.id}" data-via="${via}">${C.esc(fill(m[lang][i], p))}</a>`).join('');
   const why = m.lang === 'auto' ? (here === 'pt' ? ' · you’re in a Portuguese-speaking country' : ' · from where you are now') : '';
   await C.ask({ title: `Send a message on ${VIA[via]}`, ok: 'Close', info: true,
     extra: `<div class="pr-msgs"><div class="pr-msg-h">${LANG[here]}<small>${why}</small></div>${opts(here)}
       <details class="pr-msg-other"><summary>${LANG[other]}</summary>${opts(other)}</details>
       ${!digits(p.phone) && via !== 'mail' ? '<p class="muted small">No number saved, so you’ll pick the person in the app. Add their number under Settings on their page.</p>' : ''}
       ${contactedText(p) ? `<p class="muted small">${C.esc(contactedText(p))}</p>` : ''}
+      ${IOS ? '<p class="pr-msg-back">To come back to your prayer list, tap <b>◀&nbsp;Daybook</b> at the top left of the screen, or swipe right along the bottom edge.</p>' : ''}
       <button type="button" class="linkish" data-pact="msg-set">Edit these messages</button></div>` });
 }
 async function editMessages() {
@@ -199,10 +203,34 @@ async function editMessages() {
 // ---------- module state ----------
 let idx = 0, sessionDay = null, subTab = 'items', pIdx = 0;
 
+// ---------- coming back after a message ----------
+// Leaving Daybook from a Prayer screen (to text someone) remembers the spot, because an iPhone may close
+// the app meanwhile, and it would then open on the Inbox. Kept on this device, for two hours of the same day.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const spotKey = 'daybook.praySpot', SPOT_MS = 2 * 3600000;
+let resumeCard = null;
+function saveSpot() {
+  if (!/^#\/prayer(\/|$)/.test(location.hash)) { localStorage.removeItem(spotKey); return; }
+  const card = location.hash === '#/prayer/go' ? session()[idx]?.id || 'end' : null;
+  localStorage.setItem(spotKey, JSON.stringify({ at: Date.now(), day: S.today(), hash: location.hash, card, subTab }));
+}
+// The Prayer screen to reopen, or null. Its card is found once the data has loaded.
+export function lastSpot() {
+  const s = readLS(spotKey), age = s ? Date.now() - s.at : -1;
+  if (!s || s.day !== S.today() || !(age >= 0 && age < SPOT_MS) || !/^#\/prayer(\/|$)/.test(s.hash)) return null;
+  resumeCard = s.card; subTab = s.subTab || 'items';
+  return s.hash;
+}
+
 // ---------- pages ----------
 export function view(r) {
   const id = r.id || '';
   if (sessionDay !== S.today()) { sessionDay = S.today(); idx = 0; }
+  if (resumeCard) {
+    const s = session(), i = s.findIndex(p => p.id === resumeCard);
+    if (id === 'go') idx = resumeCard === 'end' ? s.length : Math.max(0, i);
+    resumeCard = null;
+  }
   if (id === 'go') return `<div class="prm pr-go">${goView()}</div>`;
   if (id === 'praise') return `<div class="prm pr-go">${praiseView()}</div>`;
   if (id.startsWith('p:')) return `<div class="prm pr-sub">${subjectView(id.slice(2))}</div>`;
@@ -546,6 +574,7 @@ async function importBackup(buf) {
 
 export function initPrayer(ctx) {
   C = ctx;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); });
   document.addEventListener('click', async ev => {
     const c = ev.target.closest('[data-pcontact]');
     if (c) {   // a message was picked: remember when, and close the chooser (the link opens WhatsApp / SMS / mail)

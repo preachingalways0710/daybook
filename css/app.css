@@ -2174,6 +2174,7 @@ body.ai-holding .fab { transform: scale(1.35); background: var(--red, #e5484d); 
 .pr-msg-h small { font-weight: 400; color: var(--ink3); }
 .pr-msgopt { display: block; padding: 10px 12px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); color: var(--ink); text-decoration: none; line-height: 1.4; }
 .pr-msgopt:hover { border-color: #25a55f; }
+.pr-msg-back { margin: 6px 0 0; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink2, var(--ink)); }
 .pr-msg-other summary { cursor: pointer; font-weight: 700; font-size: var(--fs-sm); margin: 4px 0; }
 .pr-msg-other .pr-msgopt { margin-top: 8px; }
 .pr-field.col { flex-direction: column; align-items: stretch; gap: 4px; }

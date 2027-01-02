@@ -33,7 +33,7 @@ import { initFileDrop } from './filedrop.js';
 
 // Phone layout: narrow screens, and phones turned sideways (so rotating never switches layouts).
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const APP_VERSION = '1.82.0';
+export const APP_VERSION = '1.82.1';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2797,8 +2797,10 @@ const openingScreen = ['inbox', 'today', 'lists'].includes(prefs.openScreen) ? p
 const openingHash = openingScreen === 'lists' ? '#/' : '#/' + openingScreen;
 const keepLaunchLink = /^#\/(?:join(?:\/|$)|open\/|add(?:\?|$)|project\/[^/]+\/[^/]+)/.test(location.hash);
 const reloaded = !!sessionStorage.getItem('daybook-session') && location.hash.length > 2;   // a reload keeps the current view
+// Back from texting someone you prayed for: the same prayer card, even if the phone closed Daybook meanwhile.
+const praySpot = !Jr.WIN && !keepLaunchLink && feat('prayer') ? Pr.lastSpot() : null;
 if (!Jr.WIN && !keepLaunchLink && !reloaded)
-  history.replaceState(null, '', openingHash);
+  history.replaceState(null, '', praySpot || openingHash);
 takeOpenHash();
 sessionStorage.setItem('daybook-session', '1');
 let hiddenAt = null, hiddenHash;
@@ -2806,7 +2808,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); hiddenHash = location.hash; return; }
   const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
   hiddenAt = null;
-  if (away >= 30 * 60000 && hiddenHash === location.hash && !openPending &&
+  if (away >= 30 * 60000 && hiddenHash === location.hash && !openPending && !(state.route.name === 'prayer' && Pr.lastSpot()) &&
       !/^#\/(?:project\/[^/]+\/.|join|add|open)/.test(location.hash) &&
       state.mode === 'tasks' && !$('dialog[open]') && !typingInMain() && !state.openTask)
     go({ today: '#/today', lists: '#/' }[prefs.openScreen] || '#/inbox');
